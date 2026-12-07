@@ -91,7 +91,19 @@
       <button class="btn btn-ghost" id="btnAbrirDatos" title="Exportar, importar, Excel, CSV">
         <span class="icon">📁</span> Data
       </button>
-      <a class="btn btn-ghost" href="docs/Guia_de_uso_Costeo_de_Platos.pdf" target="_blank" rel="noopener" title="Abrir la guía de uso en PDF">📖 Guía de uso</a>
+      <div class="ayuda-menu-wrap">
+        <button type="button" class="btn btn-ghost" id="btnAyuda" title="Ayuda" aria-haspopup="true" aria-expanded="false" aria-controls="menuAyuda">❔ Ayuda</button>
+        <div class="ayuda-menu" id="menuAyuda" role="menu" hidden>
+          <button type="button" class="ayuda-menu-item" id="ayudaOpcionRecorrido" role="menuitem">
+            <span class="ayuda-menu-titulo">🧭 Recorrido guiado</span>
+            <span class="ayuda-menu-desc">Paso a paso por lo principal de la app</span>
+          </button>
+          <a class="ayuda-menu-item" id="ayudaOpcionManual" role="menuitem" href="docs/Guia_de_uso_Costeo_de_Platos.pdf" target="_blank" rel="noopener">
+            <span class="ayuda-menu-titulo">📖 Manual completo</span>
+            <span class="ayuda-menu-desc">Se abre en otra pestaña</span>
+          </a>
+        </div>
+      </div>
       <button class="btn btn-ghost" id="btnAuditoria" title="Historial de actividad">📋 Actividad</button>
       <div class="cuenta-icono-wrap">
         <button class="btn-avatar" id="btnCuenta" title="Mi cuenta">
@@ -1360,5 +1372,6 @@
 <script src="js/vendor/xlsx.full.min.js"></script>
 <script src="js/vendor/chart.js"></script>
 <script src="js/app.js"></script>
+<script src="js/tour.js"></script>
 </body>
 </html>
