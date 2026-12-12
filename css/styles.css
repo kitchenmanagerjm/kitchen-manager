@@ -963,3 +963,42 @@ body.caja-cobrando #modalPedido{visibility:hidden}
 .caja-subgrupo-titulo{margin:4px 0 6px;font-size:12px;font-weight:600;color:var(--text-muted);padding-left:8px;border-left:3px solid var(--border)}
 .caja-grid + .caja-subgrupo-titulo{margin-top:12px}
 .caja-lista-precios .caja-precio-grupo{padding:10px 4px 4px;border-bottom:none;font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--text-muted)}
+
+/* =========================================================
+   PESTAÑAS EN DOS GRUPOS: Operación y Administración
+   ========================================================= */
+.tabs{
+  gap:0;align-items:flex-end;
+  /* si no entran, se desplazan a los lados dentro de la barra (la página no se ensancha) */
+  overflow-x:auto;overflow-y:hidden;overscroll-behavior-x:contain;scrollbar-width:thin;
+  -webkit-overflow-scrolling:touch;
+}
+.tab-grupo{display:flex;flex-direction:column;flex:none;padding-top:8px}
+.tab-grupo + .tab-grupo{margin-left:16px;padding-left:16px;border-left:2px solid var(--border)}
+.tab-grupo-titulo{
+  /* queda visible al desplazar la barra mientras se vea alguna pestaña de su grupo */
+  position:sticky;left:0;align-self:flex-start;
+  margin-left:12px;padding:2px 8px;border-radius:999px;
+  font-size:10.5px;font-weight:800;letter-spacing:.09em;text-transform:uppercase;line-height:1.4;
+}
+.tab-grupo-botones{display:flex;gap:5px}
+.tab-grupo-operacion .tab-grupo-titulo{color:var(--accent-dark);background:var(--accent-soft)}
+.tab-grupo-admin .tab-grupo-titulo{color:var(--info);background:var(--info-soft)}
+.tab-grupo-operacion .tab-btn.active{color:var(--accent);border-bottom-color:var(--accent)}
+.tab-grupo-admin .tab-btn.active{color:var(--info);border-bottom-color:var(--info)}
+.tab-grupo-admin .tab-btn:focus-visible{outline-color:var(--info)}
+.tab-btn{white-space:nowrap}
+
+@media (max-width:640px){
+  .tabs{padding:0 8px}
+  .tab-grupo + .tab-grupo{margin-left:8px;padding-left:8px}
+  .tab-grupo-titulo{margin-left:6px}
+  .tab-btn{padding:12px 12px;font-size:15.5px}
+  /* barra de arriba: que no mida más que la pantalla */
+  .topbar{padding:10px 12px;gap:8px}
+  .topbar-icon{font-size:44px}
+  .topbar-icon img{width:56px;height:56px}
+  .topbar-right{width:100%}
+  .topbar-actions{gap:6px;flex-wrap:wrap;width:100%}
+  .topbar-actions .btn{padding-left:10px;padding-right:10px}
+}

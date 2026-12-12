@@ -23,23 +23,13 @@
     },
     {
       vista: null, objetivo: 'nav.tabs',
-      titulo: 'Las secciones de la app',
-      texto: 'Cada pestaña es una parte del negocio: calendario, insumos, recetas, pedidos, 💳 Caja, clientes, finanzas y compras. Se ve una sola a la vez.',
+      titulo: 'Las pestañas en dos grupos',
+      texto: 'Operación (💳 Caja, Pedidos, Calendario y Clientes) es para el día a día. Administración (Insumos, Recetas, Compras y Finanzas) es para organizar y costear tu negocio.',
     },
     {
-      vista: 'insumos', objetivo: '#btnNuevoInsumo',
-      titulo: 'Carga tus insumos',
-      texto: 'Empieza por aquí: cada ingrediente que compras, con su unidad, precio y merma. Ese precio es la base de todos los costos de tus recetas.',
-    },
-    {
-      vista: 'insumos', objetivo: '#tablaInsumos',
-      titulo: 'Tu lista de insumos',
-      texto: 'Aquí ves todos tus insumos; búscalos o fíltralos por categoría. Con los íconos de Acciones los editas o ves su historial de precios.',
-    },
-    {
-      vista: 'recetas', objetivo: '#btnNuevaReceta',
-      titulo: 'Arma tus recetas',
-      texto: 'Cada receta es un plato: eliges sus ingredientes, porciones y otros costos. La app calcula el costo por porción y el precio según tu margen.',
+      vista: 'caja', objetivo: '#view-caja .caja-toolbar',
+      titulo: 'Vende rápido en la Caja',
+      texto: 'Toca los productos y cobra con un botón; al cobrar sale la nota de entrega numerada para imprimir. Con «Elegir productos» decides qué se vende hoy y con «Consultar precios» buscas un precio sin salir de la venta.',
     },
     {
       vista: 'pedidos', objetivo: '#btnNuevoPedido',
@@ -57,14 +47,29 @@
       texto: 'En la tabla, un clic en Pago, Tipo de pago o Preparación cambia su estado sin abrir el pedido. Así sabes qué falta cobrar y entregar.',
     },
     {
-      vista: 'caja', objetivo: '#view-caja .caja-toolbar',
-      titulo: 'Vende rápido en la Caja',
-      texto: 'Toca los productos y cobra con un botón; al cobrar sale la nota de entrega numerada para imprimir. Con «Elegir productos» decides qué se vende hoy y con «Consultar precios» buscas un precio sin salir de la venta.',
+      vista: 'calendario', objetivo: '#calendarioGrid',
+      titulo: 'Calendario de entregas',
+      texto: 'Cada día muestra cuántos pedidos se entregan y los eventos programados. Toca un día para ver sus pedidos.',
     },
     {
       vista: 'clientes', objetivo: '#tablaClientes',
       titulo: 'Conoce a tus clientes',
       texto: 'Tu lista de clientes con cuántos pedidos hicieron y cuánto compraron en total. El ícono de historial muestra todos sus pedidos.',
+    },
+    {
+      vista: 'insumos', objetivo: '#btnNuevoInsumo',
+      titulo: 'Carga tus insumos',
+      texto: 'Empieza por aquí: cada ingrediente que compras, con su unidad, precio y merma. Ese precio es la base de todos los costos de tus recetas.',
+    },
+    {
+      vista: 'insumos', objetivo: '#tablaInsumos',
+      titulo: 'Tu lista de insumos',
+      texto: 'Aquí ves todos tus insumos; búscalos o fíltralos por categoría. Con los íconos de Acciones los editas o ves su historial de precios.',
+    },
+    {
+      vista: 'recetas', objetivo: '#btnNuevaReceta',
+      titulo: 'Arma tus recetas',
+      texto: 'Cada receta es un plato: eliges sus ingredientes, porciones y otros costos. La app calcula el costo por porción y el precio según tu margen.',
     },
     {
       vista: 'compras', objetivo: '#tablaCarritoConsolidado',
@@ -75,11 +80,6 @@
       vista: 'finanzas', objetivo: '#subtabsFinanzas',
       titulo: 'Finanzas del negocio',
       texto: 'Resumen, jornadas y eventos, gastos, capital y rentabilidad. Te muestra cuánto ganas de verdad y qué plato te deja más.',
-    },
-    {
-      vista: 'calendario', objetivo: '#calendarioGrid',
-      titulo: 'Calendario de entregas',
-      texto: 'Cada día muestra cuántos pedidos se entregan y los eventos programados. Toca un día para ver sus pedidos.',
     },
     {
       vista: null, objetivo: '#btnAbrirDatos',
