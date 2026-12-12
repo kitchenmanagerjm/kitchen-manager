@@ -876,3 +876,22 @@ body.caja-cobrando #modalPedido{visibility:hidden}
 @media print{
   .caja-barra{display:none!important}
 }
+
+/* =========================================================
+   FILTRO POR CATEGORÍA (Insumos y Recetas) + estado del número de nota (Caja)
+   ========================================================= */
+.view-toolbar .filtro-categoria{
+  flex:0 1 220px;min-width:170px;min-height:38px;padding:8px 10px;border-radius:8px;
+  border:1px solid var(--border);background:var(--surface);color:var(--text);font-size:13.5px;font-family:inherit;
+}
+.view-toolbar .filtro-categoria:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.caja-nota-estado{
+  margin-bottom:10px;padding:10px 12px;border-radius:10px;font-size:13.5px;
+  background:var(--info-soft);color:var(--info);border:1px solid var(--border);
+  display:flex;flex-wrap:wrap;align-items:center;gap:10px;justify-content:space-between;
+}
+.caja-nota-estado.error{background:var(--bad-soft);color:var(--bad)}
+.caja-modal-pie .btn:disabled{opacity:.45;cursor:not-allowed}
+@media (max-width:640px){
+  .view-toolbar .filtro-categoria{flex:1 1 100%}
+}

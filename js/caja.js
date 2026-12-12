@@ -75,7 +75,6 @@
       <h2 class="caja-titulo">💳 Caja</h2>
       <button type="button" class="btn btn-ghost caja-btn-tactil" id="cajaBtnPrecios">🔍 Consultar precios</button>
       <button type="button" class="btn btn-ghost caja-btn-tactil" id="cajaBtnElegir">✅ Elegir productos</button>
-      <button type="button" class="btn btn-ghost caja-btn-tactil empuja-derecha" id="cajaBtnDuplicados" title="Revisar insumos con nombre parecido">🧩 Insumos duplicados</button>
     </div>
     <div class="caja-layout">
       <div class="caja-productos" id="cajaProductos" aria-live="polite"></div>
@@ -379,7 +378,9 @@
     if (ok) {
       const nuevo = leerLS('costeo_pedidos_v1').find(p => !idsAntes.has(p.id));
       ultimaNota = {
-        numeroPedido: nuevo ? nuevo.numeroPedido : null,
+        pedidoId: nuevo ? nuevo.id : null,
+        numeroNota: null,      // lo asigna Supabase (asignar_numero_nota); nunca se inventa acá
+        estadoNumero: 'pendiente',
         fecha: new Date(),
         cliente: cliente ? cliente.toUpperCase() : '',
         items,
@@ -391,7 +392,7 @@
       formaPago = 'efectivo';
       renderFormaPago();
       renderClientes();
-      mostrarNota();
+      emitirNota();
     }
     renderPedido();
   }
@@ -409,8 +410,7 @@
     return `
       <div class="nota">
         <div class="nota-negocio">${esc(nombreNegocio())}</div>
-        <div class="nota-tipo">NOTA DE ENTREGA</div>
-        <div class="nota-dato"><span>Pedido N.°</span><b>${n.numeroPedido ? '#' + esc(n.numeroPedido) : '—'}</b></div>
+        <div class="nota-tipo">NOTA DE ENTREGA N.° ${n.numeroNota ? esc(n.numeroNota) : '…'}</div>
         <div class="nota-dato"><span>Fecha</span><b>${fechaHora(n.fecha)}</b></div>
         <div class="nota-dato"><span>Cliente</span><b>${esc(n.cliente || 'Sin nombre')}</b></div>
         <table class="nota-tabla">
@@ -422,9 +422,50 @@
         <p class="nota-aviso">ESTE DOCUMENTO NO ES UNA FACTURA.<br>Es solo un comprobante de entrega.</p>
       </div>`;
   }
+  // ---- número de la nota: lo da Supabase con asignar_numero_nota(pedido_id) ----
+  // La función guarda el número en pedidos.numero_nota y, si el pedido ya tenía uno, devuelve
+  // ese mismo: por eso se vuelve a llamar antes de cada impresión (reimprimir repite el número).
+  async function pedirNumeroNota(pedidoId) {
+    if (!pedidoId) throw new Error('no se encontró el pedido recién guardado');
+    let res = await window.supabaseClient.rpc('asignar_numero_nota', { pedido_id: pedidoId });
+    // por si el parámetro de la función se llama p_pedido_id (convención del resto de las RPC)
+    if (res.error && res.error.code === 'PGRST202') res = await window.supabaseClient.rpc('asignar_numero_nota', { p_pedido_id: pedidoId });
+    if (res.error) throw res.error;
+    let v = res.data;
+    if (Array.isArray(v)) v = v[0];
+    if (v && typeof v === 'object') v = v.numero_nota !== undefined ? v.numero_nota : v.asignar_numero_nota;
+    const n = Number(v);
+    if (v === null || v === undefined || !Number.isInteger(n) || n <= 0) throw new Error('la respuesta no trae un número válido');
+    return n;
+  }
+  async function emitirNota() {
+    const nota = ultimaNota;
+    if (!nota) return;
+    nota.estadoNumero = 'pendiente';
+    mostrarNota();
+    try {
+      nota.numeroNota = await pedirNumeroNota(nota.pedidoId);
+      nota.estadoNumero = 'ok';
+    } catch (err) {
+      console.error('Caja: no se pudo numerar la nota', err);
+      nota.estadoNumero = 'error';
+      aviso('No se pudo numerar la nota');
+    }
+    if (nota === ultimaNota) mostrarNota();
+  }
   function mostrarNota() {
     if (!ultimaNota) return;
-    document.getElementById('cajaNotaVista').innerHTML = notaHTML(ultimaNota);
+    const n = ultimaNota;
+    const estado = n.estadoNumero === 'ok' ? ''
+      : n.estadoNumero === 'error'
+        ? `<div class="caja-nota-estado error" role="alert">⚠ No se pudo numerar la nota. La venta sí quedó registrada; la nota no se imprime hasta tener número.
+             <button type="button" class="btn btn-ghost caja-btn-tactil" id="cajaNotaReintentar">Reintentar</button></div>`
+        : '<div class="caja-nota-estado" role="status">Numerando la nota...</div>';
+    document.getElementById('cajaNotaVista').innerHTML = estado + notaHTML(n);
+    document.getElementById('cajaModalNotaTitulo').textContent = n.numeroNota ? `🧾 Nota de entrega N.° ${n.numeroNota}` : '🧾 Nota de entrega';
+    ['cajaNotaA4', 'cajaNotaTicket', 'cajaNotaPDF'].forEach(id => { document.getElementById(id).disabled = n.estadoNumero !== 'ok'; });
+    const reintentar = document.getElementById('cajaNotaReintentar');
+    if (reintentar) reintentar.addEventListener('click', emitirNota);
     abrirModal('cajaModalNota');
   }
 
@@ -451,13 +492,28 @@
     .nota-negocio{font-size:12pt}.nota-tipo{font-size:10pt}.nota-total{font-size:12pt}
     .nota-tabla th:nth-child(3),.nota-tabla td:nth-child(3){display:none}`;
 
-  function abrirImpresion(formato) {
-    if (!ultimaNota) return;
-    const css = CSS_NOTA_BASE + (formato === 'ticket' ? CSS_TICKET : CSS_A4);
-    const titulo = `Nota de entrega ${ultimaNota.numeroPedido ? '#' + ultimaNota.numeroPedido : ''}`.trim();
-    const html = `<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8"><title>${esc(titulo)}</title><style>${css}</style></head><body data-formato="${formato}">${notaHTML(ultimaNota)}</body></html>`;
+  async function abrirImpresion(formato) {
+    const nota = ultimaNota;
+    if (!nota || nota.estadoNumero !== 'ok') return;
+    // la ventana se abre ya (dentro del toque) para que el navegador no la bloquee; se llena
+    // recién cuando Supabase confirma el número de la nota
     const ventana = window.open('', '_blank');
     if (!ventana) { aviso('El navegador bloqueó la ventana. Permite ventanas emergentes para imprimir la nota.'); return; }
+    try { ventana.document.write('<p style="font-family:sans-serif">Preparando la nota...</p>'); } catch (e) {}
+    try {
+      nota.numeroNota = await pedirNumeroNota(nota.pedidoId); // mismo número si ya tenía uno
+    } catch (err) {
+      console.error('Caja: no se pudo numerar la nota', err);
+      try { ventana.close(); } catch (e) {}
+      nota.estadoNumero = 'error';
+      aviso('No se pudo numerar la nota');
+      if (nota === ultimaNota) mostrarNota();
+      return;
+    }
+    if (nota === ultimaNota) mostrarNota();
+    const css = CSS_NOTA_BASE + (formato === 'ticket' ? CSS_TICKET : CSS_A4);
+    const titulo = `Nota de entrega N.° ${nota.numeroNota}`;
+    const html = `<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8"><title>${esc(titulo)}</title><style>${css}</style></head><body data-formato="${formato}">${notaHTML(nota)}</body></html>`;
     ventana.document.open();
     ventana.document.write(html);
     ventana.document.close();
@@ -479,6 +535,7 @@
   document.getElementById('cajaNotaA4').addEventListener('click', () => abrirImpresion('a4'));
   document.getElementById('cajaNotaTicket').addEventListener('click', () => abrirImpresion('ticket'));
   document.getElementById('cajaNotaPDF').addEventListener('click', () => {
+    if (!ultimaNota || ultimaNota.estadoNumero !== 'ok') return;
     aviso('En la ventana de impresión elige “Guardar como PDF” como impresora.');
     abrirImpresion('a4');
   });
@@ -563,9 +620,16 @@
     unidad: { base: 'unidad', factor: 1 }, docena: { base: 'unidad', factor: 12 },
   };
   const PALABRAS_VACIAS = new Set(['de', 'del', 'la', 'el', 'los', 'las', 'en', 'con', 'y', 'para']);
+  // plural -> singular en español: limones->limon, nueces->nuez, tomates->tomate, huevos->huevo
+  function singular(w) {
+    if (w.length > 4 && w.endsWith('ces')) return w.slice(0, -3) + 'z';
+    if (w.length > 4 && w.endsWith('es') && 'lnrdj'.includes(w[w.length - 3])) return w.slice(0, -2);
+    if (w.length > 3 && w.endsWith('s') && !w.endsWith('ss')) return w.slice(0, -1);
+    return w;
+  }
   function claveNombre(s) {
     return norm(s).replace(/[^a-z0-9 ]+/g, ' ').split(/\s+/).filter(w => w && !PALABRAS_VACIAS.has(w))
-      .map(w => w.length > 4 && w.endsWith('es') ? w.slice(0, -2) : (w.length > 3 && w.endsWith('s') ? w.slice(0, -1) : w))
+      .map(singular)
       .join(' ');
   }
   function levenshtein(a, b) {
@@ -587,8 +651,12 @@
     const max = Math.max(a.length, b.length);
     if (max >= 4 && 1 - levenshtein(a, b) / max >= 0.8) return true;
     // mismas palabras en otro orden ("pollo pechuga" / "pechuga pollo")
-    const ta = a.split(' ').sort().join(' '), tb = b.split(' ').sort().join(' ');
-    return ta === tb;
+    const pa = a.split(' '), pb = b.split(' ');
+    if (pa.slice().sort().join(' ') === pb.slice().sort().join(' ')) return true;
+    // el nombre corto es el comienzo del largo ("harina" / "harina trigo", "aceite" / "aceite vegetal");
+    // una palabra suelta en otra posición no cuenta ("tomate" / "salsa tomate" son cosas distintas)
+    const [corto, largo] = pa.length <= pb.length ? [pa, pb] : [pb, pa];
+    return corto.join('').length >= 3 && corto.every((w, k) => largo[k] === w);
   }
   function gruposDuplicados(insumos) {
     const claves = insumos.map(i => claveNombre(i.nombre));
@@ -641,7 +709,9 @@
     else elegidosDuplicados.set(gi, b.dataset.dupId);
     renderDuplicados();
   });
-  document.getElementById('cajaBtnDuplicados').addEventListener('click', () => {
+  // el botón vive en la barra de Insumos (index.html); la ventana de revisión se arma acá
+  const btnDuplicados = document.getElementById('btnDuplicadosInsumos');
+  if (btnDuplicados) btnDuplicados.addEventListener('click', () => {
     elegidosDuplicados.clear();
     renderDuplicados();
     abrirModal('cajaModalDuplicados');

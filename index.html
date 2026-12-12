@@ -92,7 +92,7 @@
         <span class="icon">📁</span> Data
       </button>
       <div class="ayuda-menu-wrap">
-        <button type="button" class="btn btn-ghost" id="btnAyuda" title="Ayuda" aria-haspopup="true" aria-expanded="false" aria-controls="menuAyuda">❔ Ayuda</button>
+        <button type="button" class="btn btn-ghost" id="btnAyuda" title="Guía" aria-haspopup="true" aria-expanded="false" aria-controls="menuAyuda">❔ Guía</button>
         <div class="ayuda-menu" id="menuAyuda" role="menu" hidden>
           <button type="button" class="ayuda-menu-item" id="ayudaOpcionRecorrido" role="menuitem">
             <span class="ayuda-menu-titulo">🧭 Recorrido guiado</span>
@@ -147,11 +147,13 @@
   <section id="view-insumos" class="view">
     <div class="view-toolbar">
       <input type="search" id="buscarInsumo" placeholder="Buscar insumo por nombre o categoría...">
+      <select id="filtroCategoriaInsumo" class="filtro-categoria" aria-label="Filtrar insumos por categoría"><option value="">Todas las categorías</option></select>
       <button class="btn btn-ghost" id="btnCategoriasInsumo">⚙ Categorías</button>
       <button class="btn btn-primary" id="btnNuevoInsumo">+ Nuevo insumo</button>
       <button class="btn btn-ghost empuja-derecha" id="btnExportarInsumosPDF">🖨 Exportar PDF</button>
       <button class="btn btn-ghost" id="btnPapeleraInsumos">🗑 Papelera</button>
       <button class="btn btn-ghost" id="btnRestablecerAnchoInsumos" title="Volver los anchos de columna de la tabla a los valores por defecto">↺ Restablecer anchos</button>
+      <button class="btn btn-ghost" id="btnDuplicadosInsumos" title="Revisar insumos con nombre parecido">🧩 Insumos duplicados</button>
       <button class="btn btn-ghost" id="btnAyudaInsumos" title="Ayuda">❓ Ayuda</button>
     </div>
 
@@ -180,6 +182,7 @@
   <section id="view-recetas" class="view active">
     <div class="view-toolbar">
       <input type="search" id="buscarReceta" placeholder="Buscar receta por nombre o categoría...">
+      <select id="filtroCategoriaReceta" class="filtro-categoria" aria-label="Filtrar recetas por categoría"><option value="">Todas las categorías</option></select>
       <button class="btn btn-ghost" id="btnCategoriasReceta">⚙ Categorías</button>
       <button class="btn btn-primary" id="btnNuevaReceta">+ Nueva receta</button>
       <button class="btn btn-ghost empuja-derecha" id="btnAyudaRecetas" title="Ayuda">❓ Ayuda</button>

@@ -19,32 +19,32 @@
     {
       vista: null, objetivo: '.topbar-brand',
       titulo: 'Te damos la bienvenida',
-      texto: 'Este recorrido te muestra lo principal de la app en 15 pasos. Avanzá con «Siguiente» o con las flechas del teclado.',
+      texto: 'Este recorrido te muestra lo principal de la app en 16 pasos. Avanza con «Siguiente» o con las flechas del teclado.',
     },
     {
       vista: null, objetivo: 'nav.tabs',
       titulo: 'Las secciones de la app',
-      texto: 'Cada pestaña es una parte del negocio: calendario, insumos, recetas, pedidos, clientes, finanzas y compras. Se ve una sola a la vez.',
+      texto: 'Cada pestaña es una parte del negocio: calendario, insumos, recetas, pedidos, 💳 Caja, clientes, finanzas y compras. Se ve una sola a la vez.',
     },
     {
       vista: 'insumos', objetivo: '#btnNuevoInsumo',
-      titulo: 'Cargá tus insumos',
-      texto: 'Empezá por acá: cada ingrediente que comprás, con su unidad, precio y merma. Ese precio es la base de todos los costos de tus recetas.',
+      titulo: 'Carga tus insumos',
+      texto: 'Empieza por aquí: cada ingrediente que compras, con su unidad, precio y merma. Ese precio es la base de todos los costos de tus recetas.',
     },
     {
       vista: 'insumos', objetivo: '#tablaInsumos',
       titulo: 'Tu lista de insumos',
-      texto: 'Acá ves todos tus insumos. Con los íconos de Acciones los editás o ves su historial de precios, y tocando un encabezado ordenás la tabla.',
+      texto: 'Aquí ves todos tus insumos; búscalos o fíltralos por categoría. Con los íconos de Acciones los editas o ves su historial de precios.',
     },
     {
       vista: 'recetas', objetivo: '#btnNuevaReceta',
-      titulo: 'Armá tus recetas',
-      texto: 'Cada receta es un plato: elegís sus ingredientes, porciones y otros costos. La app calcula el costo por porción y el precio según tu margen.',
+      titulo: 'Arma tus recetas',
+      texto: 'Cada receta es un plato: eliges sus ingredientes, porciones y otros costos. La app calcula el costo por porción y el precio según tu margen.',
     },
     {
       vista: 'pedidos', objetivo: '#btnNuevoPedido',
-      titulo: 'Registrá tus pedidos',
-      texto: 'Anotá cada venta con cliente, fecha de entrega y platos. Si el cliente todavía no existe, se crea solo al guardar.',
+      titulo: 'Registra tus pedidos',
+      texto: 'Anota cada venta con cliente, fecha de entrega y platos. Si el cliente todavía no existe, se crea solo al guardar.',
     },
     {
       vista: 'pedidos', objetivo: '#btnVentaMostrador',
@@ -53,43 +53,48 @@
     },
     {
       vista: 'pedidos', objetivo: '#tablaPedidos',
-      titulo: 'Seguí cobro y preparación',
-      texto: 'En la tabla, un clic en Pago, Tipo de pago o Preparación cambia su estado sin abrir el pedido. Así sabés qué falta cobrar y entregar.',
+      titulo: 'Sigue cobro y preparación',
+      texto: 'En la tabla, un clic en Pago, Tipo de pago o Preparación cambia su estado sin abrir el pedido. Así sabes qué falta cobrar y entregar.',
+    },
+    {
+      vista: 'caja', objetivo: '#view-caja .caja-toolbar',
+      titulo: 'Vende rápido en la Caja',
+      texto: 'Toca los productos y cobra con un botón; al cobrar sale la nota de entrega numerada para imprimir. Con «Elegir productos» decides qué se vende hoy y con «Consultar precios» buscas un precio sin salir de la venta.',
     },
     {
       vista: 'clientes', objetivo: '#tablaClientes',
-      titulo: 'Conocé a tus clientes',
+      titulo: 'Conoce a tus clientes',
       texto: 'Tu lista de clientes con cuántos pedidos hicieron y cuánto compraron en total. El ícono de historial muestra todos sus pedidos.',
     },
     {
       vista: 'compras', objetivo: '#tablaCarritoConsolidado',
-      titulo: 'Planificá tus compras',
-      texto: 'Desde una receta usá «🧮 Calcular compra» y agregala al carrito. Acá se suman los insumos de todos los platos para saber qué comprar.',
+      titulo: 'Planifica tus compras',
+      texto: 'Desde una receta usa «🧮 Calcular compra» y agrégala al carrito. Aquí se suman los insumos de todos los platos para saber qué comprar.',
     },
     {
       vista: 'finanzas', objetivo: '#subtabsFinanzas',
       titulo: 'Finanzas del negocio',
-      texto: 'Resumen, jornadas y eventos, gastos, capital y rentabilidad. Te muestra cuánto ganás de verdad y qué plato te deja más.',
+      texto: 'Resumen, jornadas y eventos, gastos, capital y rentabilidad. Te muestra cuánto ganas de verdad y qué plato te deja más.',
     },
     {
       vista: 'calendario', objetivo: '#calendarioGrid',
       titulo: 'Calendario de entregas',
-      texto: 'Cada día muestra cuántos pedidos se entregan y los eventos programados. Tocá un día para ver sus pedidos.',
+      texto: 'Cada día muestra cuántos pedidos se entregan y los eventos programados. Toca un día para ver sus pedidos.',
     },
     {
       vista: null, objetivo: '#btnAbrirDatos',
-      titulo: 'Respaldá tus datos',
-      texto: 'En «Data» descargás una copia de todo en JSON, Excel o CSV, y podés volver a cargarla desde un archivo JSON.',
+      titulo: 'Respalda tus datos',
+      texto: 'En «Data» descargas una copia de todo en JSON, Excel o CSV, y puedes volver a cargarla desde un archivo JSON.',
     },
     {
       vista: null, objetivo: '.cuenta-icono-wrap',
       titulo: 'Tu cuenta y apariencia',
-      texto: 'En tu foto cambiás tus datos y tu contraseña, o cerrás sesión. El engranaje ⚙ junto al nombre elige tema claro, oscuro o automático.',
+      texto: 'En tu foto cambias tus datos y tu contraseña, o cierras sesión. El engranaje ⚙ junto al nombre elige tema claro, oscuro o automático.',
     },
     {
       vista: null, objetivo: '#btnAyuda',
-      titulo: 'Volvé a ver esta guía',
-      texto: 'Cuando quieras, abrí «Ayuda» para repetir este recorrido o leer el manual completo. Cada sección tiene además su propio botón ❓ Ayuda.',
+      titulo: 'Vuelve a ver esta guía',
+      texto: 'Cuando quieras, abre «Guía» para repetir este recorrido o leer el manual completo. Cada sección tiene además su propio botón ❓ Ayuda.',
     },
   ];
 
@@ -97,7 +102,7 @@
   const MARGEN = 12;              // distancia mínima del cuadrito a los bordes de la ventana
   const RELLENO_FOCO = 6;         // aire alrededor del elemento iluminado
 
-  // ---------------- menú Ayuda ----------------
+  // ---------------- menú Guía (botón #btnAyuda de la barra) ----------------
   const btnAyuda = document.getElementById('btnAyuda');
   const menu = document.getElementById('menuAyuda');
   const opcionRecorrido = document.getElementById('ayudaOpcionRecorrido');

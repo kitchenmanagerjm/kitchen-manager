@@ -1056,14 +1056,40 @@
   // filtro compartido entre la tabla en pantalla y "Exportar PDF" -- así el PDF siempre coincide
   // exactamente con lo que se ve (mismo buscador y mismo orden), sin duplicar el criterio de
   // filtrado/orden en dos sitios.
+  // ---------------- filtro por categoría (Insumos y Recetas) ----------------
+  // El <select> vive en la barra de cada pestaña; las pestañas solo se ocultan (no se vuelven
+  // a crear), así que la elección se mantiene al ir y volver. Las opciones se rearman en cada
+  // render con las categorías en uso, conservando la que estaba elegida.
+  const FILTRO_SIN_CATEGORIA = '__sin_categoria__';
+  function poblarFiltroCategoria(selectEl, items) {
+    const actual = selectEl.value;
+    const cats = [...new Set(items.map(x => (x.categoria || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+    // si la categoría elegida no está en uso en este momento (ej. durante una sincronización),
+    // se mantiene igual en la lista para no perder la elección
+    if (actual && actual !== FILTRO_SIN_CATEGORIA && !cats.includes(actual)) cats.push(actual);
+    const haySinCategoria = items.some(x => !(x.categoria || '').trim()) || actual === FILTRO_SIN_CATEGORIA;
+    selectEl.innerHTML = '<option value="">Todas las categorías</option>' +
+      cats.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join('') +
+      (haySinCategoria ? `<option value="${FILTRO_SIN_CATEGORIA}">Sin categoría</option>` : '');
+    selectEl.value = actual;
+  }
+  function cumpleFiltroCategoria(item, valor) {
+    if (!valor) return true;
+    const cat = (item.categoria || '').trim();
+    return valor === FILTRO_SIN_CATEGORIA ? !cat : cat === valor;
+  }
+
   function insumosFiltrados() {
     const term = document.getElementById('buscarInsumo').value.trim().toLowerCase();
+    const cat = document.getElementById('filtroCategoriaInsumo').value;
     return insumos.filter(i =>
-      !term || i.nombre.toLowerCase().includes(term) || (i.categoria || '').toLowerCase().includes(term)
+      (!term || i.nombre.toLowerCase().includes(term) || (i.categoria || '').toLowerCase().includes(term)) &&
+      cumpleFiltroCategoria(i, cat)
     ).sort(compararInsumos);
   }
 
   function renderInsumos() {
+    poblarFiltroCategoria(document.getElementById('filtroCategoriaInsumo'), insumos);
     const filtrados = insumosFiltrados();
     actualizarIndicadoresOrdenInsumos();
 
@@ -1272,6 +1298,7 @@
   }
 
   document.getElementById('buscarInsumo').addEventListener('input', renderInsumos);
+  document.getElementById('filtroCategoriaInsumo').addEventListener('change', renderInsumos);
 
   // =========================================================
   //  CÁLCULO DE COSTOS
@@ -1715,8 +1742,11 @@
 
   function renderRecetas() {
     const term = document.getElementById('buscarReceta').value.trim().toLowerCase();
+    const filtroCat = document.getElementById('filtroCategoriaReceta');
+    poblarFiltroCategoria(filtroCat, recetas);
     const filtradas = recetas.filter(r =>
-      !term || r.nombre.toLowerCase().includes(term) || (r.categoria || '').toLowerCase().includes(term)
+      (!term || r.nombre.toLowerCase().includes(term) || (r.categoria || '').toLowerCase().includes(term)) &&
+      cumpleFiltroCategoria(r, filtroCat.value)
     ).sort((a, b) => {
       // favoritas primero; dentro de cada grupo (favorita / no favorita), el mismo orden de
       // siempre (alfabético) -- no se inventa un criterio de orden secundario nuevo.
@@ -2049,6 +2079,7 @@
   }
 
   document.getElementById('buscarReceta').addEventListener('input', renderRecetas);
+  document.getElementById('filtroCategoriaReceta').addEventListener('change', renderRecetas);
   document.getElementById('btnNuevaReceta').addEventListener('click', () => openRecetaModal(null));
 
   // =========================================================
