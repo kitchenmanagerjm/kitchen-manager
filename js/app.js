@@ -3763,6 +3763,8 @@
           <td><button class="btn-pago ${p.cancelado ? 'cancelado' : 'no-cancelado'}" data-toggle-cancelado="${p.id}">${p.cancelado ? '🚫 Cancelado' : 'Cancelar'}</button></td>
           <td class="pedido-notas" title="${esc(p.notas)}">${esc(p.notas) || '<span class="cell-muted">—</span>'}</td>
           <td class="col-actions">
+            <button class="btn-icon" title="Imprimir comanda" aria-label="Imprimir comanda" data-comanda-pedido="${p.id}">🍳</button>
+            <button class="btn-icon" title="Nota de entrega" aria-label="Nota de entrega" data-nota-pedido="${p.id}">🧾</button>
             <button class="btn-icon" title="Descargar detalle" data-descargar-pedido="${p.id}">⬇</button>
             <button class="btn-icon" title="Editar" data-edit-pedido="${p.id}">✎</button>
             <button class="btn-icon danger" title="Eliminar" data-del-pedido="${p.id}">🗑</button>
@@ -3834,7 +3836,7 @@
   }
 
   const TIPO_PAGO_ORDEN = ['', 'efectivo', 'deposito'];
-  const TIPO_PAGO_LABEL = { '': 'Sin especificar', efectivo: '💵 Efectivo', deposito: '🏦 Depósito' };
+  const TIPO_PAGO_LABEL = { '': 'Sin especificar', efectivo: '💵 Efectivo', deposito: '📱 QR / Depósito' };
 
   async function toggleTipoPagoPedido(id) {
     const p = pedidos.find(x => x.id === id);
@@ -6552,7 +6554,7 @@
         <li>Fecha y hora de entrega.</li>
         <li><strong>Jornada / Evento</strong> (opcional): si no eliges nada, el pedido se asigna solo al "Día normal" de esa fecha. Si eliges un Evento, la fecha se autocompleta y se bloquea con la fecha de ese Evento.</li>
         <li><strong>Platos</strong>: el precio queda "congelado" al momento de guardar — si luego cambias el precio de venta de esa receta, este pedido conserva el precio original con el que se vendió.</li>
-        <li><strong>"Ya cobrado"</strong> (checkbox) y <strong>"Método de pago"</strong> (Efectivo/Depósito) son INDEPENDIENTES: puedes indicar el método sin que eso signifique que ya se cobró (ej. "pagará en efectivo al recoger", todavía pendiente).</li>
+        <li><strong>"Ya cobrado"</strong> (checkbox) y <strong>"Método de pago"</strong> (Efectivo / QR / Depósito) son INDEPENDIENTES: puedes indicar el método sin que eso signifique que ya se cobró (ej. "pagará en efectivo al recoger", todavía pendiente).</li>
       </ul>
       <h4>Venta de mostrador</h4>
       <p>Botón <strong>"⚡ Venta de mostrador"</strong> para ventas rápidas sin cliente identificado — fecha/hora se llenan solas con el momento actual.</p>
@@ -8490,5 +8492,75 @@
     actualizarBadgeCarrito(); // insignia del carrito -- tampoco depende de la cadena de arriba
   }
   window.iniciarSincronizacionConSupabase = iniciarSincronizacionConSupabase;
+
+  // =========================================================
+  //  API MÍNIMA PARA js/caja.js (Caja ágil)
+  //  Solo expone lógica que ya existe acá, para no duplicarla en la Caja.
+  // =========================================================
+  function datosPedidoParaCaja(p) {
+    const c = calcPedido(p);
+    const cliente = clienteDePedido(p);
+    return {
+      id: p.id,
+      numeroPedido: p.numeroPedido || null,
+      esMostrador: !!p.esMostrador,
+      cliente: p.clienteId ? (cliente.nombre || '') : '',
+      telefono: p.clienteId ? (cliente.telefono || '') : '',
+      fechaEntrega: p.fechaEntrega || '',
+      horaEntrega: p.horaEntrega || '',
+      pagado: !!p.pagado,
+      tipoPago: p.tipoPago || '',
+      etiquetaTipoPago: TIPO_PAGO_LABEL[p.tipoPago || ''] || '',
+      estadoPreparacion: p.estadoPreparacion || 'sin_accion',
+      cancelado: !!p.cancelado,
+      notas: p.notas || '',
+      items: c.items.map(it => ({ recetaId: it.recetaId, nombre: it.nombre, cantidad: it.cantidad || 0, precio: it.precioUnitario, subtotal: it.subtotal })),
+      total: c.total,
+    };
+  }
+  window.kmApp = {
+    // misma actualización que usa el botón "Preparación" de la tabla de Pedidos
+    // (actualizarCamposPedidoEnSupabase + token de secuencia), fijando directamente "entregado"
+    async marcarPedidoEntregado(id) {
+      const p = pedidos.find(x => x.id === id);
+      if (!p) throw new Error('No se encontró el pedido.');
+      const clave = `prep:${id}`;
+      const miToken = siguienteTokenToggle(clave);
+      if (esUuid(id)) await actualizarCamposPedidoEnSupabase(id, { estado_preparacion: 'entregado' });
+      if (!esTokenVigente(clave, miToken)) return;
+      p.estadoPreparacion = 'entregado';
+      savePedidos();
+      renderPedidos();
+    },
+    clienteExacto(nombre) {
+      const n = (nombre || '').trim().toLowerCase();
+      return clientes.find(c => c.nombre.trim().toLowerCase() === n) || null;
+    },
+    // mismo criterio que buscarClienteSimilarPorNombre, pero devuelve TODOS los parecidos
+    clientesParecidos(nombre) {
+      const norm = normalizarNombreParaSimilitud(nombre);
+      return clientes
+        .map(c => ({ c, d: distanciaLevenshtein(norm, normalizarNombreParaSimilitud(c.nombre)) }))
+        .filter(x => x.d <= UMBRAL_SIMILITUD_NOMBRE)
+        .sort((a, b) => a.d - b.d || a.c.nombre.localeCompare(b.c.nombre))
+        .map(x => ({ id: x.c.id, nombre: x.c.nombre, telefono: x.c.telefono || '' }));
+    },
+    // misma creación que resolverOCrearClientePorNombre (Supabase primero, luego local)
+    async crearCliente(nombre, telefono) {
+      const nuevoId = crypto.randomUUID();
+      const data = { nombre: nombre.trim().toUpperCase(), telefono: (telefono || '').trim(), direccion: '', notas: '' };
+      await crearClienteEnSupabase(nuevoId, data);
+      const cliente = { id: nuevoId, ...data };
+      clientes.push(cliente);
+      saveClientes();
+      renderClientes();
+      return { id: cliente.id, nombre: cliente.nombre, telefono: cliente.telefono };
+    },
+    nombresClientes() { return clientes.map(c => c.nombre); },
+    pedido(id) { const p = pedidos.find(x => x.id === id); return p ? datosPedidoParaCaja(p) : null; },
+    pedidosDeFecha(fecha) { return pedidos.filter(p => p.fechaEntrega === fecha).map(datosPedidoParaCaja); },
+    sincronizarPedidos() { return sincronizarPedidosDesdeSupabase(); },
+  };
+
   if (window.registrarInicioSincronizacion) window.registrarInicioSincronizacion(iniciarSincronizacionConSupabase);
 })();

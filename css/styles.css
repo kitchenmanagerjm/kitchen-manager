@@ -755,14 +755,14 @@ body.resizing-cols *{cursor:col-resize !important}
 .caja-pedido{
   position:sticky;top:130px;background:var(--surface);border:1px solid var(--border);border-radius:14px;
   box-shadow:var(--shadow);padding:16px;display:flex;flex-direction:column;gap:10px;
-  max-height:calc(100vh - 150px);overflow:auto;
+  max-height:max(360px, calc(100vh - 290px));overflow:auto;
 }
 .caja-pedido-cabecera{display:flex;justify-content:space-between;align-items:center}
 .caja-pedido-cabecera h3{margin:0;font-size:16px}
 .caja-items{display:flex;flex-direction:column;gap:8px}
 .caja-vacio{margin:6px 0;color:var(--text-muted);font-size:13.5px;text-align:center;padding:16px 0}
 .caja-item{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px;border:1px solid var(--border);border-radius:10px;background:var(--surface-alt)}
-.caja-item-info{flex:1 1 130px;min-width:0;display:flex;flex-direction:column;gap:2px}
+.caja-item-info{flex:1 1 90px;min-width:0;display:flex;flex-direction:column;gap:2px}
 .caja-item-nombre{font-weight:600;font-size:14px;overflow-wrap:anywhere}
 .caja-item-sub{font-size:12.5px;color:var(--text-muted)}
 .caja-item-sub strong{color:var(--text)}
@@ -780,7 +780,7 @@ body.resizing-cols *{cursor:col-resize !important}
   background:var(--surface);color:var(--text);font-size:15px;font-family:inherit;
 }
 #cajaCliente::placeholder{text-transform:none}
-.caja-pagos{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.caja-pagos{display:grid;grid-template-columns:repeat(2,1fr);gap:6px}
 .caja-pago{
   min-height:52px;padding:8px 4px;border-radius:10px;border:1px solid var(--border);background:var(--surface);
   color:var(--text);font-size:13.5px;font-weight:600;cursor:pointer;font-family:inherit;touch-action:manipulation;
@@ -894,4 +894,68 @@ body.caja-cobrando #modalPedido{visibility:hidden}
 .caja-modal-pie .btn:disabled{opacity:.45;cursor:not-allowed}
 @media (max-width:640px){
   .view-toolbar .filtro-categoria{flex:1 1 100%}
+}
+
+/* =========================================================
+   CAJA: vuelto, cliente rápido, comanda y cierre del día
+   ========================================================= */
+.caja-link{align-self:flex-start;background:none;border:none;padding:6px 0;min-height:36px;color:var(--accent);font-weight:600;font-size:14px;cursor:pointer;font-family:inherit}
+.caja-link:hover{text-decoration:underline}
+.caja-efectivo{display:flex;flex-direction:column;gap:8px}
+.caja-billetes{display:grid;grid-template-columns:repeat(5,1fr);gap:6px}
+.caja-billete{
+  min-height:48px;border-radius:10px;border:1px solid var(--border);background:var(--surface);color:var(--text);
+  font-size:16px;font-weight:700;cursor:pointer;font-family:inherit;touch-action:manipulation;
+}
+.caja-billete.activo{border-color:var(--accent);background:var(--accent-soft);color:var(--accent-dark)}
+.caja-vuelto{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:4px 10px;border-radius:10px}
+.caja-vuelto:empty{display:none}
+.caja-vuelto span{font-size:15px;font-weight:700}
+.caja-vuelto strong{font-size:32px;line-height:1.1}
+.caja-vuelto small{flex-basis:100%;font-size:12.5px}
+.caja-vuelto.ok{padding:10px 12px;background:var(--good-soft);color:var(--good)}
+.caja-vuelto.falta{padding:10px 12px;background:var(--bad-soft);color:var(--bad)}
+.caja-barra-vuelto{font-size:13px;font-weight:700;color:var(--good)}
+.caja-barra-vuelto:empty{display:none}
+.caja-barra-vuelto.falta{color:var(--bad)}
+.caja-form{display:flex;flex-direction:column;gap:8px}
+.caja-error{margin:0;color:var(--bad);font-size:13px}
+.caja-parecidos{display:flex;flex-direction:column;gap:10px}
+.caja-parecidos p{margin:0;font-size:14px}
+.caja-parecidos-lista{display:flex;flex-direction:column;gap:8px}
+.caja-parecido{
+  display:flex;flex-direction:column;align-items:flex-start;gap:2px;width:100%;min-height:56px;padding:10px 14px;
+  border:1px solid var(--border);border-radius:10px;background:var(--surface-alt);color:var(--text);cursor:pointer;
+  font-family:inherit;text-align:left;
+}
+.caja-parecido:hover{border-color:var(--accent)}
+.caja-parecido-nombre{font-weight:700;font-size:15px}
+.caja-parecido-tel{font-size:12.5px;color:var(--text-muted)}
+.caja-cierre-filtros,.caja-cierre-contado{display:flex;flex-direction:column;gap:6px}
+.caja-cierre-filtros .caja-input,.caja-cierre-contado .caja-input{max-width:260px}
+.caja-cierre-diferencia{font-size:15px;font-weight:700;padding:8px 12px;border-radius:10px;background:var(--surface-alt);color:var(--text)}
+.caja-cierre-diferencia.ok{background:var(--good-soft);color:var(--good)}
+.caja-cierre-diferencia.sobra{background:var(--warn-soft);color:var(--warn)}
+.caja-cierre-diferencia.falta{background:var(--bad-soft);color:var(--bad)}
+.caja-modal .cierre{font-size:14px;color:var(--text)}
+.caja-modal .ci-cab{text-align:center;font-weight:800;font-size:16px;border-bottom:2px solid var(--border);padding-bottom:6px;margin-bottom:8px}
+.caja-modal .ci-cab span{font-size:13px;color:var(--text-muted)}
+.caja-modal .cierre h4{margin:14px 0 6px;font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--text-muted)}
+.caja-modal .ci-fila{display:flex;justify-content:space-between;gap:10px;padding:4px 0;border-bottom:1px solid var(--border)}
+.caja-modal .ci-fila.fuerte{font-size:16px}
+.caja-modal .ci-tabla{width:100%;border-collapse:collapse}
+.caja-modal .ci-tabla th,.caja-modal .ci-tabla td{padding:5px 4px;border-bottom:1px solid var(--border);text-align:left}
+.caja-modal .ci-tabla .n{text-align:right;white-space:nowrap}
+.caja-modal .ci-nada{margin:4px 0;color:var(--text-muted)}
+@media (max-width:760px){
+  .caja-billete{min-height:52px}
+  .caja-cierre-filtros .caja-input,.caja-cierre-contado .caja-input{max-width:none}
+}
+.caja-pie{
+  position:sticky;bottom:-16px;margin:0 -16px -16px;padding:10px 16px 16px;display:flex;flex-direction:column;gap:8px;
+  background:var(--surface);border-top:1px solid var(--border);
+}
+.caja-pie .caja-total{border-top:none;padding-top:0;margin-top:0}
+@media (max-width:760px){
+  .caja-pie{position:static;margin:0;padding:0;border-top:none}
 }

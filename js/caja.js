@@ -19,13 +19,13 @@
   if (!vista) return;
 
   // forma de pago de la caja -> valor de tipo_pago que entiende el resto de la app.
-  // La app hoy solo conoce "efectivo" y "deposito": QR y transferencia se guardan como
-  // "deposito" y el detalle exacto queda escrito en las notas del pedido.
+  // QR se guarda como "deposito", que en toda la app se muestra como "QR / Depósito".
   const FORMAS_PAGO = {
-    efectivo: { etiqueta: '💵 Efectivo', tipoPago: 'efectivo' },
-    qr: { etiqueta: '📱 QR', tipoPago: 'deposito' },
-    transferencia: { etiqueta: '🏦 Transferencia', tipoPago: 'deposito' },
+    efectivo: { etiqueta: '💵 Efectivo', texto: 'Efectivo', tipoPago: 'efectivo' },
+    qr: { etiqueta: '📱 QR', texto: 'QR / Depósito', tipoPago: 'deposito' },
   };
+  const BILLETES = [10, 20, 50, 100, 200];
+  const TEXTO_TIPO_PAGO = { efectivo: 'Efectivo', deposito: 'QR / Depósito' };
 
   let productos = [];          // { id, nombre, categoria, precio (número o null), disponible }
   let cargando = false;
@@ -34,6 +34,7 @@
   let formaPago = 'efectivo';
   let cobrando = false;
   let ultimaNota = null;
+  let cobrarAlElegirCliente = false; // si el cliente se eligió desde la pregunta previa al cobro
 
   // ---------------- utilidades ----------------
   function esc(s) {
@@ -68,6 +69,24 @@
     return (el && el.textContent.trim()) || 'Kitchen Manager';
   }
   function precioValido(p) { return typeof p === 'number' && isFinite(p) && p > 0; }
+  function hoyISO() {
+    const d = new Date(), p = n => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+  }
+  function fechaLarga(iso, hora) {
+    if (!iso) return '—';
+    const [y, m, d] = iso.split('-');
+    let h = '';
+    if (hora) {
+      const [hh, mm] = hora.split(':').map(Number);
+      h = ` ${((hh + 11) % 12) + 1}:${String(mm).padStart(2, '0')} ${hh < 12 ? 'a. m.' : 'p. m.'}`;
+    }
+    return `${d}/${m}/${y}${h}`;
+  }
+  function api() {
+    if (!window.kmApp) throw new Error('La app todavía no terminó de cargar. Recarga la página.');
+    return window.kmApp;
+  }
 
   // ---------------- estructura de la pantalla ----------------
   vista.innerHTML = `
@@ -75,6 +94,7 @@
       <h2 class="caja-titulo">💳 Caja</h2>
       <button type="button" class="btn btn-ghost caja-btn-tactil" id="cajaBtnPrecios">🔍 Consultar precios</button>
       <button type="button" class="btn btn-ghost caja-btn-tactil" id="cajaBtnElegir">✅ Elegir productos</button>
+      <button type="button" class="btn btn-ghost caja-btn-tactil" id="cajaBtnCierre">📊 Cierre del día</button>
     </div>
     <div class="caja-layout">
       <div class="caja-productos" id="cajaProductos" aria-live="polite"></div>
@@ -87,16 +107,29 @@
         <label class="caja-label" for="cajaCliente">Cliente (opcional)</label>
         <input type="text" id="cajaCliente" class="input-mayusculas caja-input" list="cajaListaClientes" placeholder="Escribe el nombre o déjalo vacío" autocomplete="off">
         <datalist id="cajaListaClientes"></datalist>
+        <button type="button" class="caja-link" id="cajaBtnNuevoCliente">+ Nuevo cliente</button>
         <span class="caja-label">Forma de pago</span>
         <div class="caja-pagos" role="radiogroup" aria-label="Forma de pago">
           ${Object.keys(FORMAS_PAGO).map(k => `<button type="button" class="caja-pago" role="radio" data-pago="${k}">${FORMAS_PAGO[k].etiqueta}</button>`).join('')}
         </div>
-        <div class="caja-total"><span>Total</span><strong id="cajaTotal">Bs 0</strong></div>
-        <button type="button" class="btn btn-primary caja-cobrar" id="cajaBtnCobrar">Cobrar</button>
+        <div class="caja-efectivo" id="cajaEfectivo">
+          <label class="caja-label" for="cajaRecibido">Recibido (opcional)</label>
+          <input type="number" id="cajaRecibido" class="caja-input" inputmode="decimal" min="0" step="any" placeholder="¿Con cuánto paga?" autocomplete="off">
+          <div class="caja-billetes" aria-label="Montos rápidos">
+            ${BILLETES.map(b => `<button type="button" class="caja-billete" data-billete="${b}">${b}</button>`).join('')}
+          </div>
+        </div>
+        <button type="button" class="btn btn-ghost caja-btn-tactil" id="cajaBtnComanda">🍳 Imprimir comanda</button>
+        <!-- pie fijo del panel: vuelto, total y Cobrar siempre a la vista -->
+        <div class="caja-pie">
+          <div class="caja-vuelto" id="cajaVuelto" aria-live="polite"></div>
+          <div class="caja-total"><span>Total</span><strong id="cajaTotal">Bs 0</strong></div>
+          <button type="button" class="btn btn-primary caja-cobrar" id="cajaBtnCobrar">Cobrar</button>
+        </div>
       </aside>
     </div>
     <div class="caja-barra" id="cajaBarra">
-      <a href="#cajaPedido" class="caja-barra-total" id="cajaBarraVer"><span id="cajaBarraCant">0 productos</span><strong id="cajaBarraTotal">Bs 0</strong></a>
+      <a href="#cajaPedido" class="caja-barra-total" id="cajaBarraVer"><span id="cajaBarraCant">0 productos</span><strong id="cajaBarraTotal">Bs 0</strong><span class="caja-barra-vuelto" id="cajaBarraVuelto"></span></a>
       <button type="button" class="btn btn-primary caja-cobrar" id="cajaBarraCobrar">Cobrar</button>
     </div>
   `;
@@ -139,7 +172,47 @@
     `<button type="button" class="btn btn-ghost caja-btn-tactil" id="cajaNotaA4">🖨 Imprimir A4</button>
      <button type="button" class="btn btn-ghost caja-btn-tactil" id="cajaNotaTicket">🧾 Ticket 80 mm</button>
      <button type="button" class="btn btn-ghost caja-btn-tactil" id="cajaNotaPDF">📄 Guardar PDF</button>
+     <button type="button" class="btn btn-ghost caja-btn-tactil" id="cajaNotaComanda">🍳 Comanda</button>
      <button type="button" class="btn btn-primary caja-btn-tactil" id="cajaNotaNueva">Nueva venta</button>`, true);
+
+  crearModal('cajaModalCliente', '👤 Nuevo cliente', `
+      <div id="cajaClienteForm" class="caja-form">
+        <label class="caja-label" for="cajaNuevoNombre">Nombre</label>
+        <input type="text" id="cajaNuevoNombre" class="caja-input input-mayusculas" autocomplete="off" placeholder="Ej: MARÍA GÓMEZ">
+        <label class="caja-label" for="cajaNuevoTelefono">Teléfono (opcional)</label>
+        <input type="tel" id="cajaNuevoTelefono" class="caja-input" inputmode="tel" autocomplete="off" placeholder="Ej: 70000000">
+        <p class="caja-error" id="cajaNuevoError" role="alert" hidden></p>
+      </div>
+      <div id="cajaParecidos" class="caja-parecidos" hidden>
+        <p id="cajaParecidosTexto"></p>
+        <div id="cajaParecidosLista" class="caja-parecidos-lista"></div>
+        <button type="button" class="btn btn-ghost caja-btn-tactil" id="cajaCrearIgual"></button>
+        <button type="button" class="caja-link" id="cajaCorregirNombre">← Corregir el nombre</button>
+      </div>`,
+    `<button type="button" class="btn btn-ghost caja-btn-tactil" data-caja-cerrar="cajaModalCliente">Cancelar</button>
+     <button type="button" class="btn btn-primary caja-btn-tactil" id="cajaGuardarCliente">Guardar y elegir</button>`);
+
+  crearModal('cajaModalFormato', '🍳 Imprimir comanda', `
+      <p id="cajaFormatoTexto">Elige el formato de la hoja.</p>`,
+    `<button type="button" class="btn btn-ghost caja-btn-tactil" data-caja-cerrar="cajaModalFormato">Cancelar</button>
+     <button type="button" class="btn btn-ghost caja-btn-tactil" data-formato="a4">🖨 Hoja A4</button>
+     <button type="button" class="btn btn-primary caja-btn-tactil" data-formato="ticket">🧾 Ticket 80 mm</button>`);
+
+  crearModal('cajaModalCierre', '📊 Cierre del día', `
+      <div class="caja-cierre-filtros">
+        <label class="caja-label" for="cajaCierreFecha">Fecha</label>
+        <input type="date" id="cajaCierreFecha" class="caja-input">
+      </div>
+      <div id="cajaCierreContenido"></div>
+      <div class="caja-cierre-contado">
+        <label class="caja-label" for="cajaCierreContado">Efectivo contado</label>
+        <input type="number" id="cajaCierreContado" class="caja-input" inputmode="decimal" min="0" step="any" placeholder="Bs que hay en la caja" autocomplete="off">
+        <div id="cajaCierreDiferencia" class="caja-cierre-diferencia" aria-live="polite"></div>
+      </div>
+      <p class="field-note">Solo lectura: este cierre no guarda nada. Cuenta los pedidos con entrega en la fecha elegida (sin los cancelados).</p>`,
+    `<button type="button" class="btn btn-ghost caja-btn-tactil" id="cajaCierreA4">🖨 Imprimir A4</button>
+     <button type="button" class="btn btn-ghost caja-btn-tactil" id="cajaCierreTicket">🧾 Ticket 80 mm</button>
+     <button type="button" class="btn btn-primary caja-btn-tactil" data-caja-cerrar="cajaModalCierre">Cerrar</button>`, true);
 
   crearModal('cajaModalDuplicados', '🧩 Insumos con nombre parecido', `
       <p class="field-note">Revisión de solo lectura: compara insumos que podrían ser el mismo. Marca con cuál te quedarías; por ahora no se fusiona ni se borra nada.</p>
@@ -259,16 +332,58 @@
           <button type="button" class="caja-quitar" data-accion="quitar" aria-label="Quitar ${esc(it.nombre)} del pedido" title="Quitar">🗑</button>
         </div>`).join('');
     }
+    renderTotales();
+    renderProductos();
+  }
+
+  // ---- vuelto en efectivo ----
+  const inputRecibido = document.getElementById('cajaRecibido');
+  function recibido() {
+    const v = parseFloat(String(inputRecibido.value).replace(',', '.'));
+    return isFinite(v) && v >= 0 && inputRecibido.value !== '' ? v : null;
+  }
+  // { ok, vuelto, falta } — "Recibido" es opcional: vacío no bloquea el cobro
+  function estadoVuelto() {
+    const total = totalPedido();
+    const r = recibido();
+    if (formaPago !== 'efectivo' || r === null || !pedido.length) return { ok: true, vuelto: null, falta: 0 };
+    const dif = Math.round((r - total) * 100) / 100;
+    return dif < 0 ? { ok: false, vuelto: null, falta: -dif } : { ok: true, vuelto: dif, falta: 0 };
+  }
+  function renderTotales() {
     const total = money(totalPedido());
     const cant = cantidadPedido();
     document.getElementById('cajaTotal').textContent = total;
     document.getElementById('cajaBarraTotal').textContent = total;
     document.getElementById('cajaBarraCant').textContent = cant === 1 ? '1 producto' : `${cant} productos`;
-    const deshab = !pedido.length || cobrando;
+    const ev = estadoVuelto();
+    const cajaVuelto = document.getElementById('cajaVuelto');
+    const barraVuelto = document.getElementById('cajaBarraVuelto');
+    cajaVuelto.className = 'caja-vuelto';
+    barraVuelto.className = 'caja-barra-vuelto';
+    if (!ev.ok) {
+      cajaVuelto.innerHTML = `<span>Falta</span><strong>${money(ev.falta)}</strong><small>Lo recibido es menor al total.</small>`;
+      cajaVuelto.classList.add('falta'); barraVuelto.classList.add('falta');
+      barraVuelto.textContent = `Falta ${money(ev.falta)}`;
+    } else if (ev.vuelto !== null) {
+      cajaVuelto.innerHTML = `<span>Vuelto</span><strong>${money(ev.vuelto)}</strong>`;
+      cajaVuelto.classList.add('ok');
+      barraVuelto.textContent = `Vuelto ${money(ev.vuelto)}`;
+    } else {
+      cajaVuelto.innerHTML = '';
+      barraVuelto.textContent = '';
+    }
+    vista.querySelectorAll('.caja-billete').forEach(b => b.classList.toggle('activo', recibido() === Number(b.dataset.billete)));
+    const deshab = !pedido.length || cobrando || !ev.ok;
     document.getElementById('cajaBtnCobrar').disabled = deshab;
     document.getElementById('cajaBarraCobrar').disabled = deshab;
-    renderProductos();
+    document.getElementById('cajaBtnComanda').disabled = !pedido.length || cobrando;
   }
+  inputRecibido.addEventListener('input', renderTotales);
+  vista.querySelectorAll('.caja-billete').forEach(b => b.addEventListener('click', () => {
+    inputRecibido.value = b.dataset.billete;
+    renderTotales();
+  }));
   contItems.addEventListener('click', e => {
     const b = e.target.closest('[data-accion]');
     if (!b || cobrando) return;
@@ -293,19 +408,121 @@
       b.classList.toggle('activo', activo);
       b.setAttribute('aria-checked', activo ? 'true' : 'false');
     });
+    document.getElementById('cajaEfectivo').hidden = formaPago !== 'efectivo';
+    renderTotales();
   }
   vista.querySelectorAll('.caja-pago').forEach(b => b.addEventListener('click', () => { formaPago = b.dataset.pago; renderFormaPago(); }));
 
   function renderClientes() {
-    const nombres = leerLS('costeo_clientes_v1').map(c => c && c.nombre).filter(Boolean).sort((a, b) => a.localeCompare(b));
+    let nombres = [];
+    try { nombres = api().nombresClientes(); } catch (e) { nombres = leerLS('costeo_clientes_v1').map(c => c && c.nombre); }
+    nombres = nombres.filter(Boolean).sort((a, b) => a.localeCompare(b));
     document.getElementById('cajaListaClientes').innerHTML = nombres.map(n => `<option value="${esc(n)}">`).join('');
   }
+
+  // ---------------- cliente rápido ----------------
+  // Usa la lógica de clientes de la app (kmApp): mismo criterio de "nombre parecido" y misma
+  // creación en Supabase. Los parecidos se muestran acá para elegir, sin cuadros del navegador.
+  const inputCliente = document.getElementById('cajaCliente');
+  const inNombre = document.getElementById('cajaNuevoNombre');
+  const inTelefono = document.getElementById('cajaNuevoTelefono');
+  const errNuevo = document.getElementById('cajaNuevoError');
+  const btnGuardarCliente = document.getElementById('cajaGuardarCliente');
+  function modoFormularioCliente() {
+    document.getElementById('cajaClienteForm').hidden = false;
+    document.getElementById('cajaParecidos').hidden = true;
+    btnGuardarCliente.hidden = false;
+    document.getElementById('cajaModalClienteTitulo').textContent = '👤 Nuevo cliente';
+  }
+  function abrirNuevoCliente() {
+    cobrarAlElegirCliente = false;
+    inNombre.value = inputCliente.value.trim();
+    inTelefono.value = '';
+    errNuevo.hidden = true;
+    modoFormularioCliente();
+    abrirModal('cajaModalCliente');
+    inNombre.focus();
+  }
+  function elegirCliente(nombre) {
+    inputCliente.value = nombre;
+    renderClientes();
+    cerrarModal('cajaModalCliente');
+    if (cobrarAlElegirCliente) { cobrarAlElegirCliente = false; cobrar(); }
+  }
+  function mostrarParecidos(nombre, parecidos, conTelefono) {
+    document.getElementById('cajaClienteForm').hidden = true;
+    document.getElementById('cajaParecidos').hidden = false;
+    btnGuardarCliente.hidden = true;
+    document.getElementById('cajaModalClienteTitulo').textContent = '👤 ¿Es alguno de estos clientes?';
+    document.getElementById('cajaParecidosTexto').innerHTML = `Ya hay clientes con un nombre parecido a <strong>${esc(nombre.toUpperCase())}</strong>. Toca el que corresponda:`;
+    document.getElementById('cajaParecidosLista').innerHTML = parecidos.map(c => `
+      <button type="button" class="caja-parecido" data-elegir-cliente="${esc(c.nombre)}">
+        <span class="caja-parecido-nombre">${esc(c.nombre)}</span>
+        <span class="caja-parecido-tel">${c.telefono ? '📞 ' + esc(c.telefono) : 'Sin teléfono'}</span>
+      </button>`).join('');
+    const crear = document.getElementById('cajaCrearIgual');
+    crear.textContent = `No, crear «${nombre.toUpperCase()}» como cliente nuevo`;
+    crear.onclick = () => crearYElegir(nombre, conTelefono);
+    abrirModal('cajaModalCliente');
+  }
+  document.getElementById('cajaParecidosLista').addEventListener('click', e => {
+    const b = e.target.closest('[data-elegir-cliente]');
+    if (b) { elegirCliente(b.dataset.elegirCliente); aviso(`Cliente elegido: ${b.dataset.elegirCliente}`); }
+  });
+  document.getElementById('cajaCorregirNombre').addEventListener('click', () => {
+    cobrarAlElegirCliente = false;
+    modoFormularioCliente();
+    inNombre.focus();
+  });
+  async function crearYElegir(nombre, telefono) {
+    const botones = document.querySelectorAll('#cajaModalCliente button');
+    botones.forEach(b => { b.disabled = true; });
+    try {
+      const c = await api().crearCliente(nombre, telefono);
+      aviso(`Cliente creado y elegido: ${c.nombre}`);
+      elegirCliente(c.nombre);
+    } catch (err) {
+      console.error('Caja: no se pudo crear el cliente', err);
+      modoFormularioCliente();
+      errNuevo.textContent = `No se pudo crear el cliente: ${err.message || err}`;
+      errNuevo.hidden = false;
+      cobrarAlElegirCliente = false;
+    } finally {
+      botones.forEach(b => { b.disabled = false; });
+    }
+  }
+  btnGuardarCliente.addEventListener('click', () => {
+    const nombre = inNombre.value.trim();
+    const telefono = inTelefono.value.trim();
+    errNuevo.hidden = true;
+    if (!nombre) { errNuevo.textContent = 'Escribe el nombre del cliente.'; errNuevo.hidden = false; inNombre.focus(); return; }
+    let exacto, parecidos;
+    try { exacto = api().clienteExacto(nombre); parecidos = api().clientesParecidos(nombre); } catch (err) { errNuevo.textContent = err.message; errNuevo.hidden = false; return; }
+    if (exacto) { aviso(`Ese cliente ya existía: lo elegí (${exacto.nombre})`); elegirCliente(exacto.nombre); return; }
+    if (parecidos.length) { mostrarParecidos(nombre, parecidos, telefono); return; }
+    crearYElegir(nombre, telefono);
+  });
+  [inNombre, inTelefono].forEach(i => i.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); btnGuardarCliente.click(); } }));
+  document.getElementById('cajaBtnNuevoCliente').addEventListener('click', abrirNuevoCliente);
 
   // ---------------- cobrar (usa el formulario de Venta de mostrador) ----------------
   function esperar(ms) { return new Promise(r => setTimeout(r, ms)); }
 
   async function cobrar() {
     if (cobrando || !pedido.length) return;
+    const ev = estadoVuelto();
+    if (!ev.ok) { aviso(`Lo recibido es menor al total: faltan ${money(ev.falta)}.`); inputRecibido.focus(); return; }
+    // cliente escrito a mano y parecido a otro: se pregunta acá (no con el cuadro del navegador)
+    const nombreEscrito = inputCliente.value.trim();
+    if (nombreEscrito) {
+      try {
+        const a = api();
+        if (!a.clienteExacto(nombreEscrito)) {
+          const parecidos = a.clientesParecidos(nombreEscrito);
+          if (parecidos.length) { cobrarAlElegirCliente = true; mostrarParecidos(nombreEscrito, parecidos, ''); return; }
+        }
+      } catch (err) { aviso(err.message); return; }
+    }
     const btnMostrador = document.getElementById('btnVentaMostrador');
     const modalPedido = document.getElementById('modalPedido');
     const form = document.getElementById('formPedido');
@@ -348,7 +565,8 @@
       document.getElementById('pedidoClienteNombre').value = cliente;
       document.getElementById('pedidoPagado').checked = true;
       document.getElementById('pedidoTipoPago').value = fp.tipoPago;
-      document.getElementById('pedidoNotas').value = `Caja · Forma de pago: ${fp.etiqueta.replace(/^\S+\s/, '')}`;
+      document.getElementById('pedidoNotas').value = `Caja · Pago: ${fp.texto}` +
+        (ev.vuelto !== null ? ` · Recibido ${money(recibido())} · Vuelto ${money(ev.vuelto)}` : '');
 
       const btnGuardar = form.querySelector('button[type="submit"]');
       form.requestSubmit();
@@ -377,18 +595,34 @@
 
     if (ok) {
       const nuevo = leerLS('costeo_pedidos_v1').find(p => !idsAntes.has(p.id));
+      const recibidoTxt = ev.vuelto !== null ? recibido() : null;
+      // la venta de la Caja se entrega en el momento: queda "Entregado" con la misma
+      // actualización que el botón "Preparación" de Pedidos (los demás pedidos no cambian)
+      if (nuevo) {
+        try { await api().marcarPedidoEntregado(nuevo.id); }
+        catch (err) { console.error('Caja: no se pudo marcar Entregado', err); aviso(`La venta se registró, pero no se pudo marcar como Entregado: ${err.message || err}`); }
+      }
+      let datos = null;
+      try { datos = nuevo ? api().pedido(nuevo.id) : null; } catch (e) { datos = null; }
       ultimaNota = {
+        origen: 'caja',
         pedidoId: nuevo ? nuevo.id : null,
         numeroNota: null,      // lo asigna Supabase (asignar_numero_nota); nunca se inventa acá
         estadoNumero: 'pendiente',
         fecha: new Date(),
-        cliente: cliente ? cliente.toUpperCase() : '',
+        cliente: datos ? datos.cliente : (cliente ? cliente.toUpperCase() : ''),
+        telefono: datos ? datos.telefono : '',
+        entrega: null,
         items,
         total,
-        formaPago: fp.etiqueta.replace(/^\S+\s/, ''),
+        formaPago: fp.texto,
+        cobrado: true,
+        recibido: recibidoTxt,
+        vuelto: ev.vuelto,
       };
       pedido = [];
-      document.getElementById('cajaCliente').value = '';
+      inputCliente.value = '';
+      inputRecibido.value = '';
       formaPago = 'efectivo';
       renderFormaPago();
       renderClientes();
@@ -413,12 +647,16 @@
         <div class="nota-tipo">NOTA DE ENTREGA N.° ${n.numeroNota ? esc(n.numeroNota) : '…'}</div>
         <div class="nota-dato"><span>Fecha</span><b>${fechaHora(n.fecha)}</b></div>
         <div class="nota-dato"><span>Cliente</span><b>${esc(n.cliente || 'Sin nombre')}</b></div>
+        ${n.telefono ? `<div class="nota-dato"><span>Teléfono</span><b>${esc(n.telefono)}</b></div>` : ''}
+        ${n.entrega ? `<div class="nota-dato"><span>Entrega</span><b>${esc(n.entrega)}</b></div>` : ''}
         <table class="nota-tabla">
           <thead><tr><th class="c">Cant.</th><th>Detalle</th><th class="n">P. unit.</th><th class="n">Subtotal</th></tr></thead>
           <tbody>${filas}</tbody>
         </table>
         <div class="nota-total"><span>TOTAL</span><b>${money(n.total)}</b></div>
-        <div class="nota-dato"><span>Forma de pago</span><b>${esc(n.formaPago)}</b></div>
+        ${n.formaPago ? `<div class="nota-dato"><span>Forma de pago</span><b>${esc(n.formaPago)}</b></div>` : ''}
+        ${n.recibido !== null && n.recibido !== undefined ? `<div class="nota-dato"><span>Recibido</span><b>${money(n.recibido)}</b></div><div class="nota-dato"><span>Vuelto</span><b>${money(n.vuelto)}</b></div>` : ''}
+        <div class="nota-dato"><span>Estado de pago</span><b>${n.cobrado ? 'COBRADO' : 'PENDIENTE DE COBRO'}</b></div>
         <p class="nota-aviso">ESTE DOCUMENTO NO ES UNA FACTURA.<br>Es solo un comprobante de entrega.</p>
       </div>`;
   }
@@ -466,7 +704,34 @@
     ['cajaNotaA4', 'cajaNotaTicket', 'cajaNotaPDF'].forEach(id => { document.getElementById(id).disabled = n.estadoNumero !== 'ok'; });
     const reintentar = document.getElementById('cajaNotaReintentar');
     if (reintentar) reintentar.addEventListener('click', emitirNota);
+    document.getElementById('cajaNotaNueva').textContent = n.origen === 'pedido' ? 'Cerrar' : 'Nueva venta';
     abrirModal('cajaModalNota');
+  }
+
+  // nota de entrega de un pedido normal (botón 🧾 de la tabla de Pedidos): mismo diseño y mismo
+  // correlativo (asignar_numero_nota); si el pedido ya tiene número, Supabase devuelve el mismo
+  function abrirNotaPedido(id) {
+    let d;
+    try { d = api().pedido(id); } catch (err) { aviso(err.message); return; }
+    if (!d) { aviso('No se encontró el pedido.'); return; }
+    if (d.cancelado) { aviso('Este pedido está cancelado: no se emite nota de entrega.'); return; }
+    ultimaNota = {
+      origen: 'pedido',
+      pedidoId: d.id,
+      numeroNota: null,
+      estadoNumero: 'pendiente',
+      fecha: new Date(),
+      cliente: d.cliente,
+      telefono: d.telefono,
+      entrega: fechaLarga(d.fechaEntrega, d.horaEntrega),
+      items: d.items,
+      total: d.total,
+      formaPago: TEXTO_TIPO_PAGO[d.tipoPago] || '',
+      cobrado: d.pagado,
+      recibido: null,
+      vuelto: null,
+    };
+    emitirNota();
   }
 
   // estilos de la nota impresa: A4 (hoja completa) o ticketera de 80 mm (rollo continuo)
@@ -492,6 +757,33 @@
     .nota-negocio{font-size:12pt}.nota-tipo{font-size:10pt}.nota-total{font-size:12pt}
     .nota-tabla th:nth-child(3),.nota-tabla td:nth-child(3){display:none}`;
 
+  // escribe un documento en una ventana ya abierta y lanza la impresión. En ticket, el largo de
+  // la hoja se ajusta al contenido (Chrome no acepta 'auto' como alto de página).
+  function imprimirEnVentana(ventana, titulo, cuerpo, css, formato) {
+    const html = `<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8"><title>${esc(titulo)}</title><style>${css}</style></head><body data-formato="${formato}">${cuerpo}</body></html>`;
+    ventana.document.open();
+    ventana.document.write(html);
+    ventana.document.close();
+    setTimeout(() => {
+      try {
+        if (formato === 'ticket') {
+          const doc = ventana.document.body.firstElementChild;
+          const altoMm = Math.ceil(doc.getBoundingClientRect().height * 25.4 / 96) + 10;
+          const st = ventana.document.createElement('style');
+          st.textContent = '@page{size:80mm ' + altoMm + 'mm;margin:3mm}';
+          ventana.document.head.appendChild(st);
+        }
+        ventana.focus();
+        ventana.print();
+      } catch (e) {}
+    }, 300);
+  }
+  function abrirVentana() {
+    const v = window.open('', '_blank');
+    if (!v) aviso('El navegador bloqueó la ventana. Permite ventanas emergentes para imprimir.');
+    return v;
+  }
+
   async function abrirImpresion(formato) {
     const nota = ultimaNota;
     if (!nota || nota.estadoNumero !== 'ok') return;
@@ -512,25 +804,7 @@
     }
     if (nota === ultimaNota) mostrarNota();
     const css = CSS_NOTA_BASE + (formato === 'ticket' ? CSS_TICKET : CSS_A4);
-    const titulo = `Nota de entrega N.° ${nota.numeroNota}`;
-    const html = `<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8"><title>${esc(titulo)}</title><style>${css}</style></head><body data-formato="${formato}">${notaHTML(nota)}</body></html>`;
-    ventana.document.open();
-    ventana.document.write(html);
-    ventana.document.close();
-    setTimeout(() => {
-      try {
-        if (formato === 'ticket') {
-          // largo exacto del ticket: alto del contenido (px a 96 dpi -> mm) + márgenes
-          const nota = ventana.document.querySelector('.nota');
-          const altoMm = Math.ceil(nota.getBoundingClientRect().height * 25.4 / 96) + 10;
-          const st = ventana.document.createElement('style');
-          st.textContent = '@page{size:80mm ' + altoMm + 'mm;margin:3mm}';
-          ventana.document.head.appendChild(st);
-        }
-        ventana.focus();
-        ventana.print();
-      } catch (e) {}
-    }, 300);
+    imprimirEnVentana(ventana, `Nota de entrega N.° ${nota.numeroNota}`, notaHTML(nota), css, formato);
   }
   document.getElementById('cajaNotaA4').addEventListener('click', () => abrirImpresion('a4'));
   document.getElementById('cajaNotaTicket').addEventListener('click', () => abrirImpresion('ticket'));
@@ -540,6 +814,230 @@
     abrirImpresion('a4');
   });
   document.getElementById('cajaNotaNueva').addEventListener('click', () => cerrarModal('cajaModalNota'));
+  document.getElementById('cajaNotaComanda').addEventListener('click', () => {
+    if (!ultimaNota || !ultimaNota.pedidoId) return;
+    let d = null;
+    try { d = api().pedido(ultimaNota.pedidoId); } catch (e) { d = null; }
+    if (d) pedirFormatoComanda(datosComandaDePedido(d));
+  });
+
+  // ---------------- comanda para cocina ----------------
+  // hoja corta para leer de lejos: número, cliente, entrega, platos con cantidad y notas
+  function notasParaCocina(notas) {
+    // la nota automática de la Caja ("Caja · Pago: ...") no le sirve a la cocina
+    return (notas || '').split('\n').filter(l => !/^Caja · Pago:/.test(l.trim())).join('\n').trim();
+  }
+  function datosComandaDePedido(d) {
+    return {
+      numero: d.numeroPedido ? '#' + d.numeroPedido : '',
+      cliente: d.cliente || (d.esMostrador ? 'Mostrador' : ''),
+      entrega: fechaLarga(d.fechaEntrega, d.horaEntrega),
+      items: d.items.map(it => ({ nombre: it.nombre, cantidad: it.cantidad })),
+      notas: notasParaCocina(d.notas),
+    };
+  }
+  function datosComandaEnCurso() {
+    const d = new Date(), p = n => String(n).padStart(2, '0');
+    return {
+      numero: '',
+      cliente: inputCliente.value.trim().toUpperCase() || 'Mostrador',
+      entrega: `Ahora (${p(d.getHours())}:${p(d.getMinutes())})`,
+      items: pedido.map(it => ({ nombre: it.nombre, cantidad: it.cantidad })),
+      notas: '',
+      enCurso: true,
+    };
+  }
+  function comandaHTML(c) {
+    return `
+      <div class="comanda">
+        <div class="cm-cab"><span class="cm-tit">COMANDA</span><span class="cm-num">${c.numero ? esc(c.numero) : 'SIN COBRAR'}</span></div>
+        <div class="cm-dato"><span>Cliente</span><b>${esc(c.cliente || '—')}</b></div>
+        <div class="cm-dato"><span>Entrega</span><b>${esc(c.entrega || '—')}</b></div>
+        <ul class="cm-platos">${c.items.map(it => `<li><b>${it.cantidad} ×</b> ${esc(it.nombre)}</li>`).join('')}</ul>
+        ${c.notas ? `<div class="cm-notas"><b>NOTAS:</b> ${esc(c.notas)}</div>` : ''}
+        <div class="cm-pie">Impreso ${fechaHora(new Date())}</div>
+      </div>`;
+  }
+  const CSS_COMANDA_BASE = `
+    *{box-sizing:border-box} body{margin:0;font-family:-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;color:#000;background:#fff}
+    .cm-cab{display:flex;justify-content:space-between;align-items:baseline;border-bottom:3px solid #000;padding-bottom:4px;margin-bottom:8px;font-weight:800}
+    .cm-dato{display:flex;justify-content:space-between;gap:10px;margin:3px 0}
+    .cm-platos{list-style:none;margin:10px 0;padding:8px 0;border-top:2px solid #000;border-bottom:2px solid #000}
+    .cm-platos li{margin:4px 0;line-height:1.2;break-inside:avoid}
+    .cm-notas{border:2px dashed #000;padding:6px;margin-top:8px;white-space:pre-wrap}
+    .cm-pie{margin-top:8px;font-size:.75em;text-align:right}`;
+  const CSS_COMANDA_A4 = `@page{size:A4;margin:15mm}
+    .comanda{max-width:180mm;margin:0 auto;font-size:18pt}
+    .cm-cab{font-size:30pt}.cm-platos{font-size:28pt}`;
+  const CSS_COMANDA_TICKET = `@page{size:80mm 200mm;margin:3mm}
+    html,body{width:74mm}
+    .comanda{width:72mm;margin:0 auto;font-size:11pt}
+    .cm-cab{font-size:17pt}.cm-platos{font-size:16pt}`;
+  let comandaPendiente = null;
+  function pedirFormatoComanda(c) {
+    if (!c.items.length) { aviso('No hay platos para la comanda.'); return; }
+    comandaPendiente = c;
+    document.getElementById('cajaFormatoTexto').textContent = `Comanda ${c.numero || '(venta sin cobrar)'} · ${c.items.reduce((s, i) => s + i.cantidad, 0)} platos. Elige el formato de la hoja.`;
+    abrirModal('cajaModalFormato');
+  }
+  document.querySelectorAll('#cajaModalFormato [data-formato]').forEach(b => b.addEventListener('click', () => {
+    const c = comandaPendiente;
+    cerrarModal('cajaModalFormato');
+    if (!c) return;
+    const v = abrirVentana();
+    if (!v) return;
+    const f = b.dataset.formato;
+    imprimirEnVentana(v, `Comanda ${c.numero}`.trim(), comandaHTML(c), CSS_COMANDA_BASE + (f === 'ticket' ? CSS_COMANDA_TICKET : CSS_COMANDA_A4), f);
+  }));
+  document.getElementById('cajaBtnComanda').addEventListener('click', () => { if (pedido.length) pedirFormatoComanda(datosComandaEnCurso()); });
+
+  // botones 🍳 y 🧾 de cada fila de Pedidos (la tabla la dibuja app.js)
+  const tbodyPedidos = document.getElementById('tbodyPedidos');
+  if (tbodyPedidos) tbodyPedidos.addEventListener('click', e => {
+    const bc = e.target.closest('[data-comanda-pedido]');
+    if (bc) {
+      let d = null;
+      try { d = api().pedido(bc.dataset.comandaPedido); } catch (err) { aviso(err.message); return; }
+      if (d) pedirFormatoComanda(datosComandaDePedido(d));
+      return;
+    }
+    const bn = e.target.closest('[data-nota-pedido]');
+    if (bn) abrirNotaPedido(bn.dataset.notaPedido);
+  });
+
+  // ---------------- cierre del día (solo lectura) ----------------
+  const inputCierreFecha = document.getElementById('cajaCierreFecha');
+  const inputContado = document.getElementById('cajaCierreContado');
+  let cierreActual = null;
+  function calcularCierre(fecha) {
+    const todos = api().pedidosDeFecha(fecha);
+    const activos = todos.filter(p => !p.cancelado);
+    const cobrados = activos.filter(p => p.pagado);
+    const pendientes = activos.filter(p => !p.pagado);
+    const suma = l => l.reduce((s, p) => s + p.total, 0);
+    const porPago = { efectivo: 0, deposito: 0, sin: 0 };
+    cobrados.forEach(p => { porPago[p.tipoPago === 'efectivo' ? 'efectivo' : p.tipoPago === 'deposito' ? 'deposito' : 'sin'] += p.total; });
+    const origen = (l, caja) => l.filter(p => p.esMostrador === caja);
+    const productos = new Map();
+    activos.forEach(p => p.items.forEach(it => {
+      const x = productos.get(it.nombre) || { nombre: it.nombre, cantidad: 0, total: 0 };
+      x.cantidad += it.cantidad; x.total += it.subtotal;
+      productos.set(it.nombre, x);
+    }));
+    return {
+      fecha,
+      ventas: activos.length,
+      cancelados: todos.length - activos.length,
+      totalVendido: suma(activos),
+      totalCobrado: suma(cobrados),
+      porPago,
+      origen: {
+        caja: { n: origen(activos, true).length, vendido: suma(origen(activos, true)), cobrado: suma(origen(cobrados, true)) },
+        pedidos: { n: origen(activos, false).length, vendido: suma(origen(activos, false)), cobrado: suma(origen(cobrados, false)) },
+      },
+      productos: Array.from(productos.values()).sort((a, b) => b.cantidad - a.cantidad || a.nombre.localeCompare(b.nombre)),
+      pendientes,
+      totalPendiente: suma(pendientes),
+    };
+  }
+  function diferenciaCierre(c) {
+    const v = parseFloat(String(inputContado.value).replace(',', '.'));
+    if (inputContado.value === '' || !isFinite(v)) return null;
+    const dif = Math.round((v - c.porPago.efectivo) * 100) / 100;
+    return { contado: v, dif };
+  }
+  function textoDiferencia(d) {
+    if (!d) return '';
+    if (d.dif === 0) return 'Cuadra: el efectivo contado es igual al esperado.';
+    return d.dif > 0 ? `Sobran ${money(d.dif)}` : `Faltan ${money(-d.dif)}`;
+  }
+  function cierreHTML(c, d) {
+    const fila = (a, b, clase) => `<div class="ci-fila ${clase || ''}"><span>${a}</span><b>${b}</b></div>`;
+    return `
+      <div class="cierre">
+        <div class="ci-cab">${esc(nombreNegocio())}<br><span>CIERRE DEL DÍA · ${fechaLarga(c.fecha)}</span></div>
+        <div class="ci-sec">
+          ${fila('Ventas', c.ventas)}
+          ${fila('Total vendido', money(c.totalVendido))}
+          ${fila('Total cobrado', money(c.totalCobrado), 'fuerte')}
+          ${fila('Pendiente de cobro', money(c.totalPendiente))}
+          ${c.cancelados ? fila('Cancelados (no se cuentan)', c.cancelados) : ''}
+        </div>
+        <h4>Cobrado por forma de pago</h4>
+        <div class="ci-sec">
+          ${fila('Efectivo', money(c.porPago.efectivo))}
+          ${fila('QR / Depósito', money(c.porPago.deposito))}
+          ${c.porPago.sin ? fila('Sin forma de pago', money(c.porPago.sin)) : ''}
+        </div>
+        <h4>Por origen</h4>
+        <div class="ci-sec">
+          ${fila(`Caja / mostrador (${c.origen.caja.n})`, `${money(c.origen.caja.cobrado)} cobrado de ${money(c.origen.caja.vendido)}`)}
+          ${fila(`Pedidos (${c.origen.pedidos.n})`, `${money(c.origen.pedidos.cobrado)} cobrado de ${money(c.origen.pedidos.vendido)}`)}
+        </div>
+        <h4>Productos vendidos</h4>
+        <table class="ci-tabla"><thead><tr><th>Producto</th><th class="n">Cant.</th><th class="n">Total</th></tr></thead>
+          <tbody>${c.productos.length ? c.productos.map(p => `<tr><td>${esc(p.nombre)}</td><td class="n">${p.cantidad}</td><td class="n">${money(p.total)}</td></tr>`).join('') : '<tr><td colspan="3">Sin ventas</td></tr>'}</tbody></table>
+        <h4>Pendiente de cobro</h4>
+        ${c.pendientes.length ? `<table class="ci-tabla"><tbody>${c.pendientes.map(p => `<tr><td>${p.numeroPedido ? '#' + esc(p.numeroPedido) : '—'}</td><td>${esc(p.cliente || 'Mostrador')}</td><td class="n">${money(p.total)}</td></tr>`).join('')}</tbody></table>` : '<p class="ci-nada">Nada pendiente.</p>'}
+        <h4>Arqueo de efectivo</h4>
+        <div class="ci-sec">
+          ${fila('Efectivo esperado', money(c.porPago.efectivo))}
+          ${fila('Efectivo contado', d ? money(d.contado) : '—')}
+          ${fila('Diferencia', d ? (d.dif === 0 ? 'Cuadra' : (d.dif > 0 ? '+' : '−') + money(Math.abs(d.dif))) : '—', 'fuerte')}
+        </div>
+      </div>`;
+  }
+  function renderCierre() {
+    const cont = document.getElementById('cajaCierreContenido');
+    try { cierreActual = calcularCierre(inputCierreFecha.value || hoyISO()); }
+    catch (err) { cont.innerHTML = `<p class="empty-state">${esc(err.message)}</p>`; return; }
+    cont.innerHTML = cierreHTML(cierreActual, null);
+    renderDiferencia();
+  }
+  function renderDiferencia() {
+    if (!cierreActual) return;
+    const d = diferenciaCierre(cierreActual);
+    const el = document.getElementById('cajaCierreDiferencia');
+    el.className = 'caja-cierre-diferencia' + (d ? (d.dif === 0 ? ' ok' : d.dif > 0 ? ' sobra' : ' falta') : '');
+    el.textContent = d ? textoDiferencia(d) : `Efectivo esperado: ${money(cierreActual.porPago.efectivo)}`;
+  }
+  inputContado.addEventListener('input', renderDiferencia);
+  inputCierreFecha.addEventListener('change', renderCierre);
+  document.getElementById('cajaBtnCierre').addEventListener('click', async () => {
+    inputCierreFecha.value = hoyISO();
+    inputContado.value = '';
+    document.getElementById('cajaCierreContenido').innerHTML = '<p class="empty-state">Actualizando las ventas...</p>';
+    document.getElementById('cajaCierreDiferencia').textContent = '';
+    abrirModal('cajaModalCierre');
+    // trae las ventas de todos los dispositivos (solo lectura)
+    let ok = false;
+    try { ok = await api().sincronizarPedidos(); } catch (e) { ok = false; }
+    if (!ok) aviso('No se pudo actualizar desde Supabase: se muestran las ventas de este dispositivo.');
+    renderCierre();
+  });
+  const CSS_CIERRE_BASE = `
+    *{box-sizing:border-box} body{margin:0;font-family:-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;color:#000;background:#fff}
+    .ci-cab{text-align:center;font-weight:800;border-bottom:2px solid #000;padding-bottom:6px;margin-bottom:8px}
+    .ci-cab span{font-weight:700;font-size:.85em}
+    h4{margin:12px 0 4px;text-transform:uppercase;font-size:.8em;border-bottom:1px solid #000}
+    .ci-fila{display:flex;justify-content:space-between;gap:10px;margin:2px 0}
+    .ci-fila.fuerte{font-weight:800}
+    .ci-tabla{width:100%;border-collapse:collapse}
+    .ci-tabla th,.ci-tabla td{padding:2px;border-bottom:1px dotted #999;text-align:left;vertical-align:top}
+    .ci-tabla .n{text-align:right;white-space:nowrap}
+    .ci-nada{margin:2px 0}
+    .ci-sec,tr{break-inside:avoid}`;
+  function imprimirCierre(formato) {
+    if (!cierreActual) return;
+    const v = abrirVentana();
+    if (!v) return;
+    const css = CSS_CIERRE_BASE + (formato === 'ticket'
+      ? '@page{size:80mm 200mm;margin:3mm} html,body{width:74mm} .cierre{width:72mm;margin:0 auto;font-size:9pt}'
+      : '@page{size:A4;margin:18mm} .cierre{max-width:170mm;margin:0 auto;font-size:11pt} .ci-cab{font-size:16pt}');
+    imprimirEnVentana(v, `Cierre del día ${fechaLarga(cierreActual.fecha)}`, cierreHTML(cierreActual, diferenciaCierre(cierreActual)), css, formato);
+  }
+  document.getElementById('cajaCierreA4').addEventListener('click', () => imprimirCierre('a4'));
+  document.getElementById('cajaCierreTicket').addEventListener('click', () => imprimirCierre('ticket'));
 
   // ---------------- consulta rápida de precios ----------------
   const inputBuscarPrecio = document.getElementById('cajaBuscarPrecio');
@@ -727,7 +1225,8 @@
     new MutationObserver(() => {
       if (overlayLogin.hidden) return;
       pedido = []; productos = []; ultimaNota = null;
-      ['cajaModalPrecios', 'cajaModalElegir', 'cajaModalNota', 'cajaModalDuplicados'].forEach(cerrarModal);
+      ['cajaModalPrecios', 'cajaModalElegir', 'cajaModalNota', 'cajaModalDuplicados', 'cajaModalCliente', 'cajaModalFormato', 'cajaModalCierre'].forEach(cerrarModal);
+      inputRecibido.value = ''; inputCliente.value = '';
       renderPedido();
     }).observe(overlayLogin, { attributes: true, attributeFilter: ['hidden'] });
   }
