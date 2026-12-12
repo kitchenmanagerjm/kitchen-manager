@@ -1438,6 +1438,7 @@
       id: fila.id,
       nombre: fila.nombre,
       categoria: fila.categoria || '',
+      subcategoria: fila.subcategoria || '',
       porciones: Number(fila.porciones) || 1,
       ingredientes: filasIngredientes
         .filter(i => i.receta_id === fila.id)
@@ -1566,6 +1567,13 @@
       p_otros_costos: data.costosAdicionales.map(c => ({ concepto: c.concepto, cantidad: c.cantidad, precio_unitario: c.precioUnitario })),
     });
     if (error) throw error;
+    // guardar_receta_completa no recibe la subcategoría: se guarda aparte, justo después
+    const { error: errSub } = await window.supabaseClient.from('recetas')
+      .update({ subcategoria: (data.subcategoria || '').trim() }).eq('id', id);
+    if (errSub) {
+      console.error('No se pudo guardar la subcategoría:', errSub);
+      showToast(`La receta se guardó, pero no su subcategoría: ${errSub.message || errSub}`);
+    }
   }
 
   // Sube la foto (base64, recién ajustada en el canvas) como archivo real a Supabase Storage
@@ -1744,9 +1752,22 @@
     const term = document.getElementById('buscarReceta').value.trim().toLowerCase();
     const filtroCat = document.getElementById('filtroCategoriaReceta');
     poblarFiltroCategoria(filtroCat, recetas);
+    // subcategoría: depende de la categoría elegida ("Todas" = las de todas las categorías)
+    const filtroSub = document.getElementById('filtroSubcategoriaReceta');
+    const subActual = filtroSub.value;
+    const recetasDeCat = recetas.filter(r => cumpleFiltroCategoria(r, filtroCat.value));
+    const subs = subcategoriasDe(null, recetasDeCat);
+    if (subActual && subActual !== FILTRO_SIN_CATEGORIA && !subs.includes(subActual)) subs.push(subActual);
+    const haySinSub = recetasDeCat.some(r => !(r.subcategoria || '').trim()) || subActual === FILTRO_SIN_CATEGORIA;
+    filtroSub.innerHTML = '<option value="">Todas las subcategorías</option>' +
+      subs.map(s => `<option value="${esc(s)}">${esc(s)}</option>`).join('') +
+      (haySinSub && subs.length ? `<option value="${FILTRO_SIN_CATEGORIA}">Sin subcategoría</option>` : '');
+    filtroSub.value = subActual;
+    filtroSub.disabled = !subs.length && !subActual;
+    const cumpleSub = r => !filtroSub.value || (filtroSub.value === FILTRO_SIN_CATEGORIA ? !(r.subcategoria || '').trim() : (r.subcategoria || '').trim() === filtroSub.value);
     const filtradas = recetas.filter(r =>
       (!term || r.nombre.toLowerCase().includes(term) || (r.categoria || '').toLowerCase().includes(term)) &&
-      cumpleFiltroCategoria(r, filtroCat.value)
+      cumpleFiltroCategoria(r, filtroCat.value) && cumpleSub(r)
     ).sort((a, b) => {
       // favoritas primero; dentro de cada grupo (favorita / no favorita), el mismo orden de
       // siempre (alfabético) -- no se inventa un criterio de orden secundario nuevo.
@@ -1762,7 +1783,7 @@
           <div class="recipe-card-head">
             <div>
               <h3>${esc(r.nombre)}</h3>
-              <div class="recipe-card-cat">${esc(r.categoria) || 'Sin categoría'} · ${r.porciones} porción(es)</div>
+              <div class="recipe-card-cat">${esc(r.categoria) || 'Sin categoría'}${r.subcategoria ? ' · ' + esc(r.subcategoria) : ''} · ${r.porciones} porción(es)</div>
             </div>
             <span class="badge ${margenBadgeClass(c.margenReal)}">${pct(c.margenReal)}</span>
           </div>
@@ -2079,7 +2100,12 @@
   }
 
   document.getElementById('buscarReceta').addEventListener('input', renderRecetas);
-  document.getElementById('filtroCategoriaReceta').addEventListener('change', renderRecetas);
+  document.getElementById('filtroCategoriaReceta').addEventListener('change', () => {
+    // al cambiar de categoría, la subcategoría elegida puede no existir en la nueva: vuelve a "Todas"
+    document.getElementById('filtroSubcategoriaReceta').value = '';
+    renderRecetas();
+  });
+  document.getElementById('filtroSubcategoriaReceta').addEventListener('change', renderRecetas);
   document.getElementById('btnNuevaReceta').addEventListener('click', () => openRecetaModal(null));
 
   // =========================================================
@@ -2184,6 +2210,7 @@
     return {
       nombre: document.getElementById('recetaNombre').value.trim() || '(sin nombre)',
       categoria: document.getElementById('recetaCategoria').value,
+      subcategoria: document.getElementById('recetaSubcategoria').value.trim(),
       porciones: parseInt(document.getElementById('recetaPorciones').value, 10) || 1,
       ingredientes: readIngredientRows(),
       costosAdicionales: readCostosAdicionalesRows(),
@@ -2420,6 +2447,20 @@
     closeModal('modalInstrucciones');
   });
 
+  // ---------------- subcategorías de recetas ----------------
+  // texto libre: las sugerencias son las subcategorías que ya usan las recetas de esa categoría
+  function subcategoriasDe(categoria, lista) {
+    return [...new Set((lista || recetas)
+      .filter(r => categoria === null || (r.categoria || '') === categoria)
+      .map(r => (r.subcategoria || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  }
+  function actualizarSugerenciasSubcategoria() {
+    const cat = document.getElementById('recetaCategoria').value;
+    document.getElementById('listaSubcategoriasReceta').innerHTML =
+      subcategoriasDe(cat).map(s => `<option value="${esc(s)}">`).join('');
+  }
+  document.getElementById('recetaCategoria').addEventListener('change', actualizarSugerenciasSubcategoria);
+
   function openRecetaModal(id) {
     const form = document.getElementById('formReceta');
     form.reset();
@@ -2434,6 +2475,7 @@
       document.getElementById('recetaId').value = r.id;
       document.getElementById('recetaNombre').value = r.nombre;
       document.getElementById('recetaCategoria').value = r.categoria;
+      document.getElementById('recetaSubcategoria').value = r.subcategoria || '';
       document.getElementById('recetaPorciones').value = r.porciones;
       document.getElementById('recetaMargen').value = r.margenPct;
       document.getElementById('recetaPrecioVenta').value = r.precioVenta || '';
@@ -2455,6 +2497,7 @@
     renderFotoPreview();
     actualizarBotonesTexto();
     recalcResumenReceta();
+    actualizarSugerenciasSubcategoria();
     openModal('modalReceta');
   }
 
@@ -7754,7 +7797,8 @@
       }
       if (!confirm('Esto reemplazará todos los insumos y recetas actuales. ¿Continuar?')) return;
       insumos = data.insumos;
-      recetas = data.recetas;
+      // respaldos anteriores no traen subcategoria: queda vacía
+      recetas = data.recetas.map(r => ({ ...r, subcategoria: typeof r.subcategoria === 'string' ? r.subcategoria : '' }));
       if (Array.isArray(data.pedidos)) pedidos = data.pedidos;
       if (Array.isArray(data.clientes)) clientes = data.clientes;
       if (Array.isArray(data.categoriasInsumos)) categoriasInsumos = data.categoriasInsumos;
@@ -7824,7 +7868,7 @@
     const recetasOrdenadas = recetas.slice().sort((a, b) => a.nombre.localeCompare(b.nombre));
     const ingAOA = [['Receta', 'Insumo', 'Cantidad usada', 'Unidad usada', 'Factor unidad usada→base', 'Costo efectivo insumo (por unidad de compra, ya con merma)', 'Factor unidad insumo→base', 'Costo', 'ID Receta', 'ID Insumo']];
     const costAOA = [['Receta', 'Concepto', 'Cantidad', 'Precio unitario', 'Costo', 'ID Receta']];
-    const recetasAOA = [['Nombre', 'Categoría', 'Porciones', 'Costo ingredientes', 'Otros costos', 'Costo total', 'Costo por plato', 'Margen deseado (%)', 'Precio sugerido', 'Precio de venta (manual)', 'Precio de referencia', 'Utilidad por plato', 'Margen real (%)', 'ID']];
+    const recetasAOA = [['Nombre', 'Categoría', 'Porciones', 'Costo ingredientes', 'Otros costos', 'Costo total', 'Costo por plato', 'Margen deseado (%)', 'Precio sugerido', 'Precio de venta (manual)', 'Precio de referencia', 'Utilidad por plato', 'Margen real (%)', 'ID', 'Subcategoría']];
     const ingFormulas = [];
     const costFormulas = [];
     const recetasFormulas = [];
@@ -7868,7 +7912,7 @@
         r.nombre, r.categoria || '', r.porciones || 1,
         c.costoIngredientes, c.totalCostosAdicionales, c.costoTotal, c.costoPorPlato,
         r.margenPct || 0, c.precioSugerido, r.precioVenta || '', c.precioReferencia, c.utilidadPorPlato, c.margenReal,
-        r.id,
+        r.id, r.subcategoria || '',
       ]);
       const rIdx = recetasAOA.length - 2; // fila 0-indexada de esta receta dentro del AOA (sin contar encabezado)
       const excelRow = rIdx + 2;

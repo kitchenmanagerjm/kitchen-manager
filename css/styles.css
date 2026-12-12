@@ -959,3 +959,7 @@ body.caja-cobrando #modalPedido{visibility:hidden}
 @media (max-width:760px){
   .caja-pie{position:static;margin:0;padding:0;border-top:none}
 }
+/* subcategorías (Caja, Elegir productos, Consultar precios) */
+.caja-subgrupo-titulo{margin:4px 0 6px;font-size:12px;font-weight:600;color:var(--text-muted);padding-left:8px;border-left:3px solid var(--border)}
+.caja-grid + .caja-subgrupo-titulo{margin-top:12px}
+.caja-lista-precios .caja-precio-grupo{padding:10px 4px 4px;border-bottom:none;font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--text-muted)}

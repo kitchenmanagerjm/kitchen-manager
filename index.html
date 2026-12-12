@@ -183,6 +183,7 @@
     <div class="view-toolbar">
       <input type="search" id="buscarReceta" placeholder="Buscar receta por nombre o categoría...">
       <select id="filtroCategoriaReceta" class="filtro-categoria" aria-label="Filtrar recetas por categoría"><option value="">Todas las categorías</option></select>
+      <select id="filtroSubcategoriaReceta" class="filtro-categoria" aria-label="Filtrar recetas por subcategoría"><option value="">Todas las subcategorías</option></select>
       <button class="btn btn-ghost" id="btnCategoriasReceta">⚙ Categorías</button>
       <button class="btn btn-primary" id="btnNuevaReceta">+ Nueva receta</button>
       <button class="btn btn-ghost empuja-derecha" id="btnAyudaRecetas" title="Ayuda">❓ Ayuda</button>
@@ -529,6 +530,9 @@
         <div>
           <label>Categoría</label>
           <select id="recetaCategoria"></select>
+          <label for="recetaSubcategoria" style="margin-top:8px">Subcategoría (opcional)</label>
+          <input type="text" id="recetaSubcategoria" list="listaSubcategoriasReceta" autocomplete="off" placeholder="Ej: Calientes — o escribe una nueva">
+          <datalist id="listaSubcategoriasReceta"></datalist>
         </div>
       </div>
 

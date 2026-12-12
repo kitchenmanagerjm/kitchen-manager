@@ -234,7 +234,7 @@
     try {
       const { data, error } = await window.supabaseClient
         .from('recetas')
-        .select('id,nombre,categoria,precio_venta,disponible_caja,deleted_at')
+        .select('id,nombre,categoria,subcategoria,precio_venta,disponible_caja,deleted_at')
         .is('deleted_at', null)
         .order('nombre');
       if (error) throw error;
@@ -242,6 +242,7 @@
         id: f.id,
         nombre: f.nombre || '',
         categoria: (f.categoria || '').trim() || 'Otros',
+        subcategoria: (f.subcategoria || '').trim(),
         precio: f.precio_venta === null || f.precio_venta === undefined ? null : Number(f.precio_venta),
         disponible: !!f.disponible_caja,
       }));
@@ -267,6 +268,21 @@
     return grupos;
   }
 
+  // dentro de una categoría: grupos por subcategoría, las que no tienen van a "Otros" (al final).
+  // Si ninguna receta de la categoría tiene subcategoría, no se agrega ningún título extra.
+  function agruparPorSubcategoria(items) {
+    const conSub = items.some(p => p.subcategoria);
+    if (!conSub) return [[null, items]];
+    const grupos = new Map();
+    items.forEach(p => { const k = p.subcategoria || ''; if (!grupos.has(k)) grupos.set(k, []); grupos.get(k).push(p); });
+    return Array.from(grupos.entries())
+      .sort((a, b) => (a[0] === '') - (b[0] === '') || a[0].localeCompare(b[0]))
+      .map(([k, l]) => [k || 'Otros', l]);
+  }
+  function coincide(p, q) {
+    return !q || norm(p.nombre).includes(q) || norm(p.categoria).includes(q) || norm(p.subcategoria).includes(q);
+  }
+
   // ---------------- productos (botones) ----------------
   const contProductos = document.getElementById('cajaProductos');
   function renderProductos() {
@@ -283,16 +299,21 @@
     }
     let html = '';
     agruparPorCategoria(lista).forEach((items, cat) => {
-      html += `<section class="caja-grupo"><h3 class="caja-grupo-titulo">${esc(cat)}</h3><div class="caja-grid">`;
-      items.forEach(p => {
-        const enPedido = pedido.find(x => x.id === p.id);
-        html += `<button type="button" class="caja-producto${enPedido ? ' en-pedido' : ''}" data-producto="${esc(p.id)}">
-          <span class="caja-producto-nombre">${esc(p.nombre)}</span>
-          <span class="caja-producto-precio">${money(p.precio)}</span>
-          ${enPedido ? `<span class="caja-producto-cant" aria-label="En el pedido">${enPedido.cantidad}</span>` : ''}
-        </button>`;
+      html += `<section class="caja-grupo"><h3 class="caja-grupo-titulo">${esc(cat)}</h3>`;
+      agruparPorSubcategoria(items).forEach(([sub, lista]) => {
+        if (sub) html += `<h4 class="caja-subgrupo-titulo">${esc(sub)}</h4>`;
+        html += '<div class="caja-grid">';
+        lista.forEach(p => {
+          const enPedido = pedido.find(x => x.id === p.id);
+          html += `<button type="button" class="caja-producto${enPedido ? ' en-pedido' : ''}" data-producto="${esc(p.id)}">
+            <span class="caja-producto-nombre">${esc(p.nombre)}</span>
+            <span class="caja-producto-precio">${money(p.precio)}</span>
+            ${enPedido ? `<span class="caja-producto-cant" aria-label="En el pedido">${enPedido.cantidad}</span>` : ''}
+          </button>`;
+        });
+        html += '</div>';
       });
-      html += '</div></section>';
+      html += '</section>';
     });
     contProductos.innerHTML = html;
   }
@@ -1043,12 +1064,20 @@
   const inputBuscarPrecio = document.getElementById('cajaBuscarPrecio');
   function renderPrecios() {
     const q = norm(inputBuscarPrecio.value);
-    const lista = productos.filter(p => precioValido(p.precio) && (!q || norm(p.nombre).includes(q) || norm(p.categoria).includes(q)))
-      .sort((a, b) => a.nombre.localeCompare(b.nombre));
+    const lista = productos.filter(p => precioValido(p.precio) && coincide(p, q));
     const ul = document.getElementById('cajaListaPrecios');
-    ul.innerHTML = lista.length
-      ? lista.map(p => `<li><span><span class="caja-precio-nombre">${esc(p.nombre)}</span><span class="caja-precio-cat">${esc(p.categoria)}${p.disponible ? ' · en caja' : ''}</span></span><b>${money(p.precio)}</b></li>`).join('')
-      : `<li class="caja-precio-vacio">${productos.length ? 'No hay productos que coincidan.' : 'Cargando productos...'}</li>`;
+    if (!lista.length) {
+      ul.innerHTML = `<li class="caja-precio-vacio">${productos.length ? 'No hay productos que coincidan.' : 'Cargando productos...'}</li>`;
+      return;
+    }
+    let html = '';
+    agruparPorCategoria(lista).forEach((items, cat) => {
+      agruparPorSubcategoria(items).forEach(([sub, l]) => {
+        html += `<li class="caja-precio-grupo">${esc(cat)}${sub ? ' · ' + esc(sub) : ''}</li>`;
+        html += l.map(p => `<li><span><span class="caja-precio-nombre">${esc(p.nombre)}</span><span class="caja-precio-cat">${esc(p.categoria)}${p.subcategoria ? ' · ' + esc(p.subcategoria) : ''}${p.disponible ? ' · en caja' : ''}</span></span><b>${money(p.precio)}</b></li>`).join('');
+      });
+    });
+    ul.innerHTML = html;
   }
   inputBuscarPrecio.addEventListener('input', renderPrecios);
   document.getElementById('cajaBtnPrecios').addEventListener('click', () => {
@@ -1063,12 +1092,15 @@
   const contElegir = document.getElementById('cajaListaElegir');
   function renderElegir() {
     const q = norm(inputBuscarElegir.value);
-    const lista = productos.filter(p => !q || norm(p.nombre).includes(q) || norm(p.categoria).includes(q));
+    const lista = productos.filter(p => coincide(p, q));
     if (!lista.length) { contElegir.innerHTML = `<p class="empty-state">${productos.length ? 'No hay recetas que coincidan.' : 'No hay recetas todavía.'}</p>`; return; }
     let html = '';
     agruparPorCategoria(lista).forEach((items, cat) => {
-      html += `<h4 class="caja-grupo-titulo">${esc(cat)}</h4><ul class="caja-elegir-lista">`;
-      items.forEach(p => {
+      html += `<h4 class="caja-grupo-titulo">${esc(cat)}</h4>`;
+      agruparPorSubcategoria(items).forEach(([sub, l]) => {
+      if (sub) html += `<h5 class="caja-subgrupo-titulo">${esc(sub)}</h5>`;
+      html += '<ul class="caja-elegir-lista">';
+      l.forEach(p => {
         const conPrecio = precioValido(p.precio);
         html += `<li class="caja-elegir-item${conPrecio ? '' : ' sin-precio'}">
           <label class="caja-switch">
@@ -1080,6 +1112,7 @@
         </li>`;
       });
       html += '</ul>';
+      });
     });
     contElegir.innerHTML = html;
   }
