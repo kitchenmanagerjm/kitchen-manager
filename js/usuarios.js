@@ -3,7 +3,7 @@
 //  Todo pasa por la función de Supabase "gestionar-usuarios":
 //    supabaseClient.functions.invoke('gestionar-usuarios', { body: { accion, ... } })
 //  Acciones: listar; crear {email, nickname, password, nombre, rol}; cambiar_rol {user_id, rol};
-//  estado {user_id, activo}; resetear_clave {user_id, password}.
+//  estado {user_id, activo}; resetear_clave {user_id, password}; editar {user_id, nombre, nickname}.
 //  Respuestas: { ok: true, ... } o { error }: el error se muestra tal cual.
 //  Las contraseñas solo viven en el campo mientras se escriben: no se guardan, no se muestran
 //  en la tabla y nunca se escriben en la consola ni en el almacenamiento del navegador.
@@ -21,6 +21,8 @@
   ];
   const ETIQUETA = Object.fromEntries(ROLES.map(r => [r.valor, r.etiqueta]));
   const RE_NICK = /^[A-Za-z0-9.\-]{3,30}$/;
+  // al editar: de 3 a 30 entre minúsculas, números, punto, guion y guion bajo
+  const RE_NICK_EDITAR = /^[a-z0-9._-]{3,30}$/;
 
   let usuarios = [];
   let cargando = false;
@@ -151,6 +153,17 @@
     `<button type="button" class="btn btn-ghost" data-usuarios-cerrar="modalClaveUsuario">Cancelar</button>
      <button type="submit" class="btn btn-primary" id="btnGuardarClave">Guardar contraseña</button>`);
 
+  crearModal('modalEditarUsuario', 'Editar usuario', `
+      <p class="usuarios-para">Correo: <b id="editarUsuarioCorreo"></b></p>
+      <div class="form-row"><label for="editarUsuarioNombre">Nombre</label>
+        <input type="text" id="editarUsuarioNombre" autocomplete="off" required placeholder="Ej: María Gómez"></div>
+      <div class="form-row"><label for="editarUsuarioNick">Nombre de usuario</label>
+        <input type="text" id="editarUsuarioNick" class="sin-auto-mayuscula" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Ej: maria.gomez">
+        <p class="field-note">De 3 a 30 caracteres: letras minúsculas, números, punto, guion o guion bajo.</p></div>
+      <p class="auth-error" id="editarUsuarioError" role="alert" hidden></p>`,
+    `<button type="button" class="btn btn-ghost" data-usuarios-cerrar="modalEditarUsuario">Cancelar</button>
+     <button type="submit" class="btn btn-primary" id="btnGuardarEdicion">Guardar cambios</button>`);
+
   // ---------------- tabla ----------------
   const tbody = document.getElementById('tbodyUsuarios');
   const errorEl = document.getElementById('usuariosError');
@@ -174,6 +187,7 @@
         <td><span class="usuario-estado ${u.activo ? 'activo' : 'inactivo'}">${u.activo ? 'Activo' : 'Inactivo'}</span></td>
         <td class="cell-muted cell-nowrap">${fechaHora(u.ultimoIngreso)}</td>
         <td class="col-actions usuarios-acciones">
+          <button type="button" class="btn btn-ghost btn-sm" data-editar-de="${esc(u.id)}">Editar</button>
           <button type="button" class="btn btn-ghost btn-sm" data-estado-de="${esc(u.id)}">${u.activo ? 'Desactivar' : 'Activar'}</button>
           <button type="button" class="btn btn-ghost btn-sm" data-clave-de="${esc(u.id)}">Cambiar contraseña</button>
         </td>
@@ -223,6 +237,8 @@
 
   // activar / desactivar y cambiar contraseña
   let claveDe = null;
+  let editarDe = null;
+  let guardandoEdicion = false;
   tbody.addEventListener('click', async e => {
     const be = e.target.closest('[data-estado-de]');
     if (be) {
@@ -243,6 +259,19 @@
       }
       return;
     }
+    const bed = e.target.closest('[data-editar-de]');
+    if (bed) {
+      const u = usuarios.find(x => x.id === bed.dataset.editarDe);
+      if (!u) return;
+      editarDe = u;
+      document.getElementById('editarUsuarioCorreo').textContent = u.email || '—';
+      document.getElementById('editarUsuarioNombre').value = u.nombre || '';
+      document.getElementById('editarUsuarioNick').value = (u.nickname || '').toLowerCase();
+      document.getElementById('editarUsuarioError').hidden = true;
+      abrirModal('modalEditarUsuario');
+      document.getElementById('editarUsuarioNombre').focus();
+      return;
+    }
     const bc = e.target.closest('[data-clave-de]');
     if (bc) {
       const u = usuarios.find(x => x.id === bc.dataset.claveDe);
@@ -253,6 +282,60 @@
       abrirModal('modalClaveUsuario');
       document.getElementById('claveUsuarioNueva').focus();
     }
+  });
+
+  // ---- editar nombre y nombre de usuario ----
+  const inputNickEditar = document.getElementById('editarUsuarioNick');
+  inputNickEditar.addEventListener('input', () => {
+    // a minúsculas mientras escribes, sin mover el cursor
+    const ini = inputNickEditar.selectionStart, fin = inputNickEditar.selectionEnd;
+    const v = inputNickEditar.value.toLowerCase();
+    if (v !== inputNickEditar.value) { inputNickEditar.value = v; try { inputNickEditar.setSelectionRange(ini, fin); } catch (e) {} }
+  });
+  function bloquearPantalla(bloquear) {
+    // mientras se guarda no se puede tocar otra acción (tabla, Nuevo usuario, Actualizar ni la ventana)
+    tbody.querySelectorAll('select, button').forEach(el => { el.disabled = bloquear; });
+    ['btnNuevoUsuario', 'btnRecargarUsuarios'].forEach(id => { document.getElementById(id).disabled = bloquear; });
+    document.querySelectorAll('#modalEditarUsuario button, #modalEditarUsuario input').forEach(el => { el.disabled = bloquear; });
+  }
+  document.getElementById('modalEditarUsuarioForm').addEventListener('submit', async e => {
+    e.preventDefault();
+    if (guardandoEdicion || !editarDe) return; // un doble clic no envía dos veces
+    const err = document.getElementById('editarUsuarioError');
+    const nombre = document.getElementById('editarUsuarioNombre').value.trim();
+    const nickname = inputNickEditar.value.trim().toLowerCase();
+    let problema = '';
+    if (!nombre) problema = 'Escribe el nombre.';
+    else if (!RE_NICK_EDITAR.test(nickname)) problema = 'El nombre de usuario debe tener de 3 a 30 caracteres: letras minúsculas, números, punto, guion o guion bajo.';
+    if (problema) { err.textContent = problema; err.hidden = false; return; }
+    err.hidden = true;
+    guardandoEdicion = true;
+    const u = editarDe;
+    const btn = document.getElementById('btnGuardarEdicion');
+    btn.textContent = 'Guardando...';
+    bloquearPantalla(true);
+    let ok = false;
+    try {
+      await llamar('editar', { user_id: u.id, nombre, nickname });
+      ok = true;
+    } catch (ex) {
+      err.textContent = ex.message;
+      err.hidden = false;
+    } finally {
+      guardandoEdicion = false;
+      btn.textContent = 'Guardar cambios';
+      bloquearPantalla(false);
+    }
+    if (!ok) return;
+    cerrarModal('modalEditarUsuario');
+    // si es la persona con la sesión abierta, se actualiza el nombre de arriba sin volver a entrar
+    if (u.id === window.SUPABASE_USER_ID && window.KM_ROL) {
+      window.KM_ROL.nombre = nombre;
+      const el = document.getElementById('usuarioRolNombre');
+      if (el) el.textContent = nombre;
+    }
+    await cargar();
+    aviso(`Usuario actualizado: ${nombre}`);
   });
 
   document.getElementById('modalClaveUsuarioForm').addEventListener('submit', async e => {
@@ -322,7 +405,7 @@
     if (!ev.detail || ev.detail.rol !== 'administrador') {
       usuarios = [];
       render();
-      ['modalNuevoUsuario', 'modalClaveUsuario'].forEach(cerrarModal);
+      ['modalNuevoUsuario', 'modalClaveUsuario', 'modalEditarUsuario'].forEach(cerrarModal);
     }
   });
 })();

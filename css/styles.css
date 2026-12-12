@@ -1069,6 +1069,7 @@ tr.usuario-inactivo td{color:var(--text-muted)}
   .usuario-rol{align-items:flex-start;order:-1;width:100%;flex-direction:row;align-items:center;gap:8px}
   .usuarios-acciones{white-space:normal}
   .usuarios-acciones .btn{margin:2px 0;width:100%;min-height:40px}
+  .usuarios-form .modal-footer .btn{min-height:44px;flex:1 1 auto;justify-content:center}
 }
 
 /* =========================================================
