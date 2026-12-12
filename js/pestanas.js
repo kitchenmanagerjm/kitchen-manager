@@ -1,6 +1,7 @@
 // =========================================================
 //  PESTAÑA INICIAL
-//  - Al abrir la app y al iniciar sesión se abre la Caja.
+//  - Al abrir la app y al iniciar sesión se abre la Caja (o la primera pestaña que vea el rol:
+//    Pedidos para cocina).
 //  - Durante la sesión se recuerda la última pestaña usada (sessionStorage: se borra al
 //    cerrar el navegador/pestaña y también al cerrar sesión).
 //  Para cambiar de pestaña se usa el mismo botón .tab-btn de la app (su propio listener hace
@@ -22,7 +23,12 @@
   document.querySelectorAll('.tab-btn').forEach(b => b.addEventListener('click', () => guardar(b.dataset.view)));
 
   function abrirPestanaInicial() {
-    const b = boton(leer()) || boton(INICIAL);
+    // la pestaña recordada solo si el rol la puede ver; si no, la primera que sí (js/roles.js)
+    const roles = window.kmRoles;
+    const permitida = v => !!v && (!roles || roles.puede(v));
+    const guardada = leer();
+    const vista = permitida(guardada) ? guardada : (roles ? roles.primera() : INICIAL);
+    const b = boton(vista);
     if (b) b.click();
   }
 

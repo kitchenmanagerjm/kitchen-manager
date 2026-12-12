@@ -1002,3 +1002,71 @@ body.caja-cobrando #modalPedido{visibility:hidden}
   .topbar-actions{gap:6px;flex-wrap:wrap;width:100%}
   .topbar-actions .btn{padding-left:10px;padding-right:10px}
 }
+
+/* =========================================================
+   ROLES (js/roles.js + body[data-rol]) Y USUARIOS Y FUNCIONES (js/usuarios.js)
+   display:none: lo oculto tampoco se alcanza con el teclado.
+   ========================================================= */
+/* sin rol confirmado no se ve ninguna pantalla; la pestaña Usuarios es solo del administrador */
+body:not([data-rol]) main{visibility:hidden}
+body:not([data-rol="administrador"]) .tab-btn[data-view="usuarios"],
+body:not([data-rol="administrador"]) #view-usuarios{display:none!important}
+
+/* --- cajero y cocina: sin Data, Actividad ni Papelera --- */
+body[data-rol="cajero"] #btnAbrirDatos, body[data-rol="cocina"] #btnAbrirDatos,
+body[data-rol="cajero"] #btnAuditoria, body[data-rol="cocina"] #btnAuditoria,
+body[data-rol="cajero"] [id^="btnPapelera"], body[data-rol="cocina"] [id^="btnPapelera"]{display:none!important}
+/* el evento del Calendario abre el detalle de la Jornada (con gastos y utilidad): solo administrador */
+body[data-rol="cajero"] .calendario-badge-evento, body[data-rol="cocina"] .calendario-badge-evento{pointer-events:none;cursor:default}
+
+/* --- cajero: Caja, Pedidos (crear, cobrar, entregar), Clientes y Calendario --- */
+body[data-rol="cajero"] #view-insumos, body[data-rol="cajero"] #view-recetas,
+body[data-rol="cajero"] #view-compras, body[data-rol="cajero"] #view-finanzas{display:none!important}
+body[data-rol="cajero"] #tbodyPedidos [data-del-pedido],
+body[data-rol="cajero"] #tbodyPedidos [data-toggle-cancelado],
+body[data-rol="cajero"] #tbodyClientes [data-del-cliente]{display:none!important}
+
+/* --- cocina: Pedidos (solo Preparación), Calendario y Recetas en solo lectura, sin costos --- */
+body[data-rol="cocina"] #view-caja, body[data-rol="cocina"] #view-clientes, body[data-rol="cocina"] #view-insumos,
+body[data-rol="cocina"] #view-compras, body[data-rol="cocina"] #view-finanzas{display:none!important}
+body[data-rol="cocina"] #btnNuevoPedido, body[data-rol="cocina"] #btnVentaMostrador, body[data-rol="cocina"] #btnExportarPedidosPDF,
+body[data-rol="cocina"] #tbodyPedidos [data-toggle-pago], body[data-rol="cocina"] #tbodyPedidos [data-toggle-tipopago],
+body[data-rol="cocina"] #tbodyPedidos [data-toggle-cancelado], body[data-rol="cocina"] #tbodyPedidos [data-edit-pedido],
+body[data-rol="cocina"] #tbodyPedidos [data-del-pedido], body[data-rol="cocina"] #tbodyPedidos [data-nota-pedido]{display:none!important}
+body[data-rol="cocina"] #btnNuevaReceta, body[data-rol="cocina"] #btnCategoriasReceta,
+body[data-rol="cocina"] #cardsRecetas .recipe-card-metrics, body[data-rol="cocina"] #cardsRecetas .recipe-card-head .badge,
+body[data-rol="cocina"] #cardsRecetas .recipe-card-actions, body[data-rol="cocina"] #cardsRecetas .summary-warning,
+body[data-rol="cocina"] #statsRecetas .stat-card:not(:first-child),
+body[data-rol="cocina"] #btnPdfDesdeDetalle, body[data-rol="cocina"] #btnEditarDesdeDetalle{display:none!important}
+
+/* --- nombre y rol junto al usuario --- */
+.usuario-rol{display:flex;flex-direction:column;align-items:flex-end;gap:3px;min-width:0}
+.usuario-rol-nombre{font-size:13px;font-weight:700;color:var(--text);max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rol-chip{
+  display:inline-block;padding:2px 8px;border-radius:999px;font-size:10.5px;font-weight:800;
+  letter-spacing:.06em;text-transform:uppercase;background:var(--surface-alt);color:var(--text-muted);border:1px solid var(--border);
+}
+.rol-chip[data-rol="administrador"]{background:var(--info-soft);color:var(--info);border-color:transparent}
+.rol-chip[data-rol="cajero"]{background:var(--accent-soft);color:var(--accent-dark);border-color:transparent}
+.rol-chip[data-rol="cocina"]{background:var(--good-soft);color:var(--good);border-color:transparent}
+
+/* --- pantalla Usuarios y funciones --- */
+.usuarios-toolbar{align-items:center}
+.usuarios-roles{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;margin-bottom:14px}
+.usuarios-rol-card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:12px 14px}
+.usuarios-rol-card p{margin:6px 0 0;font-size:13px;color:var(--text-muted);line-height:1.45}
+.usuarios-error{margin:0 0 12px;padding:10px 12px;border-radius:8px;background:var(--bad-soft);color:var(--bad);font-size:13.5px}
+.usuarios-tabla-wrap{overflow-x:auto}
+.usuarios-rol-select{min-height:36px;padding:6px 8px;border-radius:8px;border:1px solid var(--border);background:var(--surface);color:var(--text);font-family:inherit}
+.usuario-estado{display:inline-block;padding:3px 9px;border-radius:999px;font-size:12px;font-weight:700}
+.usuario-estado.activo{background:var(--good-soft);color:var(--good)}
+.usuario-estado.inactivo{background:var(--bad-soft);color:var(--bad)}
+tr.usuario-inactivo td{color:var(--text-muted)}
+.usuarios-acciones{white-space:nowrap}
+.usuarios-acciones .btn{margin-left:4px}
+.usuarios-para{margin:0 0 10px;font-size:13.5px;color:var(--text-muted)}
+@media (max-width:640px){
+  .usuario-rol{align-items:flex-start;order:-1;width:100%;flex-direction:row;align-items:center;gap:8px}
+  .usuarios-acciones{white-space:normal}
+  .usuarios-acciones .btn{margin:2px 0;width:100%;min-height:40px}
+}

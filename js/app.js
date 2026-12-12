@@ -2573,18 +2573,20 @@
     detalleActualId = id;
     const r = recetas.find(x => x.id === id);
     const c = calcReceta(r);
+    // costos, precios y márgenes: solo el administrador (cocina ve nombre, foto, ingredientes y preparación)
+    const verCostos = rolActual() === 'administrador';
     document.getElementById('detalleTitulo').textContent = r.nombre;
 
     const tablaIngredientesHTML = `
       <div class="table-wrap">
         <table class="data-table">
-          <thead><tr><th>Insumo</th><th>Cantidad</th><th>Costo</th><th>Por plato</th></tr></thead>
+          <thead><tr><th>Insumo</th><th>Cantidad</th>${verCostos ? '<th>Costo</th>' : ''}<th>Por plato</th></tr></thead>
           <tbody>
             ${c.detalle.map(d => `
               <tr>
                 <td>${esc(d.nombre)}${!d.ok ? ' <span class="badge badge-bad">no encontrado</span>' : ''}</td>
                 <td>${d.cantidad} ${UNITS[d.unidad] ? UNITS[d.unidad].label : esc(d.unidad)}</td>
-                <td>${money(d.costo)}</td>
+                ${verCostos ? `<td>${money(d.costo)}</td>` : ''}
                 <td>${porPorcionBase(d.cantidad, d.unidad, r.porciones)}</td>
               </tr>`).join('')}
           </tbody>
@@ -2614,15 +2616,15 @@
       ${r.descripcion ? seccionColapsableHTML('Descripción', `<p class="detail-texto">${esc(r.descripcion)}</p>`) : ''}
       ${r.preparacion ? seccionColapsableHTML('Preparación', `<p class="detail-texto">${esc(r.preparacion)}</p>`) : ''}
       ${seccionColapsableHTML(`Ingredientes (${r.porciones} porción(es))`, tablaIngredientesHTML)}
-      ${c.costosAdicionales.length ? seccionColapsableHTML('Otros costos', tablaOtrosCostosHTML) : ''}
-      <div class="summary-panel" style="margin-top:0">
+      ${verCostos && c.costosAdicionales.length ? seccionColapsableHTML('Otros costos', tablaOtrosCostosHTML) : ''}
+      ${!verCostos ? '' : `<div class="summary-panel" style="margin-top:0">
         <div class="summary-item"><div class="summary-label">Costo ingredientes</div><div class="summary-value">${money(c.costoIngredientes)}</div></div>
         <div class="summary-item"><div class="summary-label">Otros costos</div><div class="summary-value">${money(c.totalCostosAdicionales)}</div></div>
         <div class="summary-item highlight"><div class="summary-label">Costo por plato</div><div class="summary-value">${money(c.costoPorPlato)}</div></div>
         <div class="summary-item highlight"><div class="summary-label">${c.precioVenta ? 'Precio de venta' : 'Precio sugerido'}</div><div class="summary-value">${money(c.precioReferencia)}</div></div>
         <div class="summary-item"><div class="summary-label">Utilidad por plato</div><div class="summary-value">${money(c.utilidadPorPlato)}</div></div>
         <div class="summary-item"><div class="summary-label">Margen real (sobre el costo)</div><div class="summary-value"><span class="badge ${margenBadgeClass(c.margenReal)}">${pct(c.margenReal)}</span></div></div>
-      </div>
+      </div>`}
     `;
 
     document.querySelectorAll('#detalleContenido [data-toggle-seccion]').forEach(header => {
@@ -8505,35 +8507,42 @@
   // (no debería pasar, pero por si acaso), cada sincronizarXDesdeSupabase simplemente fallará
   // con un error de permisos y quedará registrado en modulosFallidosSincronizacion, igual que
   // cualquier otro fallo de red -- no rompe nada, solo se queda con la copia local.
+  // Qué datos carga cada rol (js/auth.js deja el rol en window.KM_ROL antes de llamar acá): solo
+  // lo que ese rol ve. Insumos va también para cajero (precio sugerido de recetas sin precio de
+  // venta) y cocina (nombres de los ingredientes); Clientes/Jornadas para mostrar Pedidos y el
+  // Calendario. Mismo orden de siempre; un error de lectura no corta la cadena ni la pantalla.
+  const MODULOS_POR_ROL = {
+    administrador: ['Insumos', 'Recetas', 'Clientes', 'Jornadas', 'Gastos', 'Capital', 'Pedidos', 'Donaciones'],
+    cajero: ['Insumos', 'Recetas', 'Clientes', 'Jornadas', 'Pedidos'],
+    cocina: ['Insumos', 'Recetas', 'Clientes', 'Jornadas', 'Pedidos'],
+  };
+  function rolActual() { return (window.KM_ROL && window.KM_ROL.rol) || ''; }
   function iniciarSincronizacionConSupabase() {
     sincronizacionInicialEnCurso = true;
     modulosFallidosSincronizacion = [];
     actualizarBotonesExportar();
 
-    sincronizarInsumosDesdeSupabase()
-      .catch(err => { console.error('Falló la sincronización inicial de Insumos con Supabase:', err); return false; })
-      .then(ok => { if (!ok) modulosFallidosSincronizacion.push('Insumos'); return sincronizarRecetasDesdeSupabase(); })
-      .catch(err => { console.error('Falló la sincronización inicial de Recetas con Supabase:', err); return false; })
-      .then(ok => { if (!ok) modulosFallidosSincronizacion.push('Recetas'); return sincronizarClientesDesdeSupabase(); })
-      .catch(err => { console.error('Falló la sincronización inicial de Clientes con Supabase:', err); return false; })
-      .then(ok => { if (!ok) modulosFallidosSincronizacion.push('Clientes'); return sincronizarJornadasDesdeSupabase(); })
-      .catch(err => { console.error('Falló la sincronización inicial de Jornadas con Supabase:', err); return false; })
-      .then(ok => { if (!ok) modulosFallidosSincronizacion.push('Jornadas'); return sincronizarGastosDesdeSupabase(); })
-      .catch(err => { console.error('Falló la sincronización inicial de Gastos con Supabase:', err); return false; })
-      .then(ok => { if (!ok) modulosFallidosSincronizacion.push('Gastos'); return sincronizarCapitalDesdeSupabase(); })
-      .catch(err => { console.error('Falló la sincronización inicial de Capital con Supabase:', err); return false; })
-      .then(ok => { if (!ok) modulosFallidosSincronizacion.push('Capital'); return sincronizarPedidosDesdeSupabase(); })
-      .catch(err => { console.error('Falló la sincronización inicial de Pedidos con Supabase:', err); return false; })
-      .then(ok => { if (!ok) modulosFallidosSincronizacion.push('Pedidos'); return sincronizarDonacionesDesdeSupabase(); })
-      .catch(err => { console.error('Falló la sincronización inicial de Donaciones con Supabase:', err); return false; })
-      .then(ok => { if (!ok) modulosFallidosSincronizacion.push('Donaciones'); })
-      .finally(() => {
-        sincronizacionInicialEnCurso = false;
-        actualizarBotonesExportar();
-        renderStatsFinanzas(); // depende de Jornadas/Gastos/Capital ya sincronizados, por eso va al final
-      });
+    const SINCRONIZADORES = {
+      Insumos: sincronizarInsumosDesdeSupabase, Recetas: sincronizarRecetasDesdeSupabase,
+      Clientes: sincronizarClientesDesdeSupabase, Jornadas: sincronizarJornadasDesdeSupabase,
+      Gastos: sincronizarGastosDesdeSupabase, Capital: sincronizarCapitalDesdeSupabase,
+      Pedidos: sincronizarPedidosDesdeSupabase, Donaciones: sincronizarDonacionesDesdeSupabase,
+    };
+    const modulos = MODULOS_POR_ROL[rolActual()] || [];
+    (async () => {
+      for (const m of modulos) {
+        let ok = false;
+        try { ok = await SINCRONIZADORES[m](); }
+        catch (err) { console.error(`Falló la sincronización inicial de ${m} con Supabase:`, err); ok = false; }
+        if (!ok) modulosFallidosSincronizacion.push(m);
+      }
+    })().finally(() => {
+      sincronizacionInicialEnCurso = false;
+      actualizarBotonesExportar();
+      if (modulos.includes('Gastos')) renderStatsFinanzas(); // depende de Jornadas/Gastos/Capital ya sincronizados, por eso va al final
+    });
     refrescarCuentaUsuario(); // email + avatar del header -- no depende de la cadena de arriba, corre en paralelo
-    actualizarBadgeCarrito(); // insignia del carrito -- tampoco depende de la cadena de arriba
+    if (rolActual() === 'administrador') actualizarBadgeCarrito(); // insignia del carrito (Compras es solo del administrador)
   }
   window.iniciarSincronizacionConSupabase = iniciarSincronizacionConSupabase;
 

@@ -165,6 +165,12 @@
     errorEl.hidden = true;
     overlay.hidden = false;
     document.body.classList.add('auth-bloqueado');
+    // mensaje que dejó un intento de ingreso rechazado (sin rol, inactivo o rol ilegible)
+    if (mensajeLoginPendiente) {
+      errorEl.textContent = mensajeLoginPendiente;
+      errorEl.hidden = false;
+      mensajeLoginPendiente = '';
+    }
     // si el email ya viene precargado, el siguiente campo que hace falta llenar es la contraseña.
     (ultimoEmail ? inputPassword : inputEmail).focus();
   }
@@ -245,17 +251,60 @@
   // único punto donde se decide qué hacer con una sesión (o su ausencia) -- tanto
   // onAuthStateChange como el getSession() explícito de abajo pasan por acá, así nunca quedan
   // dos caminos separados que puedan decidir cosas distintas.
-  function manejarSesion(session) {
+  // ---------------- rol del usuario (usuarios_roles) ----------------
+  // Se lee ANTES de abrir la app: sin fila, inactivo o ilegible -> no entra (fail closed) y se
+  // cierra la sesión. Con rol válido queda en window.KM_ROL y se avisa con el evento "km:rol"
+  // (js/roles.js ajusta lo que se ve). Solo cuenta para la pantalla: la base es la que protege
+  // los datos de verdad.
+  const ROLES_VALIDOS = ['administrador', 'cajero', 'cocina'];
+  let mensajeLoginPendiente = '';
+  let rolCargandoPara = null;
+  function fijarRol(rol) {
+    window.KM_ROL = rol;
+    if (rol) document.body.dataset.rol = rol.rol; else delete document.body.dataset.rol;
+    document.dispatchEvent(new CustomEvent('km:rol', { detail: rol }));
+  }
+  async function leerRol(userId) {
+    const { data, error } = await window.supabaseClient
+      .from('usuarios_roles')
+      .select('rol, activo, nombre')
+      .eq('user_id', userId)
+      .maybeSingle();
+    if (error) return { ok: false, mensaje: `No se pudo verificar tu rol (${error.message || error}). Intenta de nuevo o habla con el administrador.` };
+    if (!data || data.activo === false || !ROLES_VALIDOS.includes(data.rol)) {
+      return { ok: false, mensaje: 'Tu usuario no tiene un rol asignado. Habla con el administrador.' };
+    }
+    return { ok: true, rol: data.rol, nombre: data.nombre || '' };
+  }
+
+  async function manejarSesion(session) {
     const nuevoUsuarioId = session ? session.user.id : null;
     window.SUPABASE_USER_ID = nuevoUsuarioId;
 
     if (!nuevoUsuarioId) {
       usuarioSincronizadoId = null;
+      rolCargandoPara = null;
+      fijarRol(null);
       mostrarOverlay();
       return;
     }
+    if (nuevoUsuarioId === usuarioSincronizadoId) { ocultarOverlay(); return; } // misma sesión (ej. TOKEN_REFRESHED): no re-sincronizar
+    if (rolCargandoPara === nuevoUsuarioId) return; // ya se está leyendo el rol de este usuario
+    rolCargandoPara = nuevoUsuarioId;
+    let r;
+    try { r = await leerRol(nuevoUsuarioId); }
+    catch (err) { r = { ok: false, mensaje: 'No se pudo verificar tu rol. Revisa tu conexión a internet e intenta de nuevo.' }; }
+    if (rolCargandoPara !== nuevoUsuarioId) return; // mientras tanto cambió la sesión
+    rolCargandoPara = null;
+    if (!r.ok) {
+      mensajeLoginPendiente = r.mensaje;
+      fijarRol(null);
+      await window.supabaseClient.auth.signOut(); // vuelve al login (SIGNED_OUT) y ahí se muestra el mensaje
+      if (mensajeLoginPendiente) mostrarOverlay(); // por si signOut no avisó: igual se muestra el motivo
+      return;
+    }
+    fijarRol({ rol: r.rol, nombre: r.nombre });
     ocultarOverlay();
-    if (nuevoUsuarioId === usuarioSincronizadoId) return; // misma sesión de siempre (ej. TOKEN_REFRESHED): no re-sincronizar
     usuarioSincronizadoId = nuevoUsuarioId;
     if (callbackInicioSincronizacion) callbackInicioSincronizacion();
   }

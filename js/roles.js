@@ -1,0 +1,56 @@
+// =========================================================
+//  ROLES EN PANTALLA (administrador, cajero, cocina)
+//  js/auth.js lee la fila propia de usuarios_roles al iniciar sesión, deja el rol en
+//  window.KM_ROL y avisa con el evento "km:rol". Acá se decide qué pestañas se ven; los botones
+//  y datos de cada pantalla se ocultan con CSS según body[data-rol] (display:none: tampoco se
+//  pueden alcanzar con el teclado). Esto es solo la pantalla: la protección real de los datos
+//  la da la base (RLS).
+// =========================================================
+(function () {
+  'use strict';
+
+  // el orden importa: la primera es la que se abre si la pestaña recordada no está permitida
+  const PESTANAS = {
+    administrador: ['caja', 'pedidos', 'calendario', 'clientes', 'insumos', 'recetas', 'compras', 'finanzas', 'usuarios'],
+    cajero: ['caja', 'pedidos', 'calendario', 'clientes'],
+    cocina: ['pedidos', 'calendario', 'recetas'],
+  };
+  const ETIQUETAS = { administrador: 'Administrador', cajero: 'Cajero', cocina: 'Cocina' };
+
+  function rol() { return (window.KM_ROL && window.KM_ROL.rol) || ''; }
+  function puede(vista) { return (PESTANAS[rol()] || []).includes(vista); }
+  function primera() { return (PESTANAS[rol()] || [])[0] || null; }
+
+  function aplicar() {
+    const r = rol();
+    document.querySelectorAll('.tab-btn').forEach(b => { b.hidden = !puede(b.dataset.view); });
+    document.querySelectorAll('.tab-grupo').forEach(g => { g.hidden = !g.querySelector('.tab-btn:not([hidden])'); });
+
+    const caja = document.getElementById('usuarioRol');
+    if (caja) {
+      caja.hidden = !r;
+      document.getElementById('usuarioRolNombre').textContent = (window.KM_ROL && window.KM_ROL.nombre) || '';
+      const chip = document.getElementById('usuarioRolChip');
+      chip.textContent = ETIQUETAS[r] || '';
+      chip.dataset.rol = r;
+    }
+
+    // si quedó abierta una pestaña que este rol no puede ver, se pasa a la primera permitida
+    const activa = document.querySelector('.tab-btn.active');
+    if (r && (!activa || !puede(activa.dataset.view))) {
+      const b = document.querySelector('.tab-btn[data-view="' + primera() + '"]');
+      if (b) b.click();
+    }
+  }
+
+  // ninguna pestaña no permitida se puede abrir, ni con un clic hecho por código
+  document.addEventListener('click', e => {
+    const b = e.target.closest && e.target.closest('.tab-btn');
+    if (b && !puede(b.dataset.view)) { e.preventDefault(); e.stopImmediatePropagation(); }
+  }, true);
+
+  document.addEventListener('km:rol', aplicar);
+  aplicar();
+
+  window.kmRoles = { rol, puede, primera, etiqueta: r => ETIQUETAS[r] || r };
+})();

@@ -19,12 +19,12 @@
     {
       vista: null, objetivo: '.topbar-brand',
       titulo: 'Te damos la bienvenida',
-      texto: 'Este recorrido te muestra lo principal de la app en 16 pasos. Avanza con «Siguiente» o con las flechas del teclado.',
+      texto: () => `Este recorrido te muestra lo principal de la app en ${pasos.length} pasos. Avanza con «Siguiente» o con las flechas del teclado.`,
     },
     {
       vista: null, objetivo: 'nav.tabs',
-      titulo: 'Las pestañas en dos grupos',
-      texto: 'Operación (💳 Caja, Pedidos, Calendario y Clientes) es para el día a día. Administración (Insumos, Recetas, Compras y Finanzas) es para organizar y costear tu negocio.',
+      titulo: () => gruposVisibles() > 1 ? 'Las pestañas en dos grupos' : 'Tus pestañas de trabajo',
+      texto: () => textoGrupos(),
     },
     {
       vista: 'caja', objetivo: '#view-caja .caja-toolbar',
@@ -82,6 +82,11 @@
       texto: 'Resumen, jornadas y eventos, gastos, capital y rentabilidad. Te muestra cuánto ganas de verdad y qué plato te deja más.',
     },
     {
+      vista: 'usuarios', objetivo: '#btnNuevoUsuario',
+      titulo: 'Administra usuarios y funciones',
+      texto: 'Crea usuarios y asígnales una función: administrador, cajero o cocina. Desde aquí también cambias su función, los desactivas o les cambias la contraseña.',
+    },
+    {
       vista: null, objetivo: '#btnAbrirDatos',
       titulo: 'Respalda tus datos',
       texto: 'En «Data» descargas una copia de todo en JSON, Excel o CSV, y puedes volver a cargarla desde un archivo JSON.',
@@ -97,6 +102,64 @@
       texto: 'Cuando quieras, abre «Guía» para repetir este recorrido o leer el manual completo. Cada sección tiene además su propio botón ❓ Ayuda.',
     },
   ];
+
+  // pasos que se muestran en este recorrido: solo los que el rol del usuario puede ver
+  let pasos = PASOS;
+
+  // paso 2: describe las pestañas que este usuario realmente tiene, por grupo
+  function textoGrupos() {
+    const partes = [];
+    document.querySelectorAll('nav.tabs .tab-grupo').forEach(g => {
+      if (!visible(g)) return;
+      const titulo = (g.querySelector('.tab-grupo-titulo') || {}).textContent || '';
+      const nombres = [...g.querySelectorAll('.tab-btn')].filter(visible).map(b => b.childNodes[0].textContent.trim().replace(/^\S+\s/, ''));
+      if (!nombres.length) return;
+      const lista = nombres.length > 1 ? nombres.slice(0, -1).join(', ') + ' y ' + nombres[nombres.length - 1] : nombres[0];
+      const para = /operaci/i.test(titulo) ? 'para el día a día' : 'para organizar y costear tu negocio';
+      partes.push(`${titulo} (${lista}) es ${para}.`);
+    });
+    return partes.length > 1 ? 'Tus pestañas están en dos grupos. ' + partes.join(' ') : 'Estas son tus pestañas. ' + (partes[0] || '');
+  }
+
+  // ¿el elemento se ve? Se ignora que su pestaña esté cerrada (eso se resuelve al activarla):
+  // solo cuenta lo que oculta el rol o el propio elemento.
+  function visible(el) {
+    for (let n = el; n && n !== document.body; n = n.parentElement) {
+      if (n.hidden) return false;
+      const cs = getComputedStyle(n);
+      if (cs.display === 'none' && !(n.classList.contains('view') && !n.classList.contains('active') && rolPermiteVista(n))) return false;
+      if (cs.visibility === 'hidden' && n.tagName !== 'MAIN') return false;
+    }
+    return true;
+  }
+  function rolPermiteVista(seccion) {
+    const v = seccion.id.replace(/^view-/, '');
+    return !window.kmRoles || window.kmRoles.puede(v);
+  }
+  function pasoDisponible(p) {
+    if (p.vista) {
+      const tab = document.querySelector('.tab-btn[data-view="' + p.vista + '"]');
+      if (!tab || !visible(tab)) return false;
+    }
+    const el = document.querySelector(p.objetivo);
+    return !!el && visible(el);
+  }
+  function gruposVisibles() { return [...document.querySelectorAll('nav.tabs .tab-grupo')].filter(visible).length; }
+  function tituloDe(p) { return typeof p.titulo === 'function' ? p.titulo() : p.titulo; }
+  function textoDe(p) { return typeof p.texto === 'function' ? p.texto() : p.texto; }
+  function renderPuntos() {
+    const puntos = globo.querySelector('#tourPuntos');
+    puntos.innerHTML = '';
+    pasos.forEach((p, i) => {
+      const d = document.createElement('button');
+      d.type = 'button';
+      d.className = 'tour-punto';
+      d.setAttribute('aria-label', 'Ir al paso ' + (i + 1) + ': ' + tituloDe(p));
+      d.title = (i + 1) + '. ' + tituloDe(p);
+      d.addEventListener('click', () => irA(i));
+      puntos.appendChild(d);
+    });
+  }
 
   const ESPERA_MEDICION_MS = 380; // después del desplazamiento suave (350-400 ms)
   const MARGEN = 12;              // distancia mínima del cuadrito a los bordes de la ventana
@@ -180,24 +243,13 @@
         '</span>' +
       '</div>';
 
-    const puntos = globo.querySelector('#tourPuntos');
-    PASOS.forEach((p, i) => {
-      const d = document.createElement('button');
-      d.type = 'button';
-      d.className = 'tour-punto';
-      d.setAttribute('aria-label', 'Ir al paso ' + (i + 1) + ': ' + p.titulo);
-      d.title = (i + 1) + '. ' + p.titulo;
-      d.addEventListener('click', () => irA(i));
-      puntos.appendChild(d);
-    });
-
     capa.appendChild(foco);
     capa.appendChild(globo);
 
     globo.querySelector('#tourSaltar').addEventListener('click', () => cerrar());
     globo.querySelector('#tourAnterior').addEventListener('click', () => irA(indice - 1));
     globo.querySelector('#tourSiguiente').addEventListener('click', () => {
-      if (indice >= PASOS.length - 1) cerrar(); else irA(indice + 1);
+      if (indice >= pasos.length - 1) cerrar(); else irA(indice + 1);
     });
 
     // la capa se traga cualquier clic/toque fuera del cuadrito: no se puede tocar la app
@@ -229,6 +281,8 @@
     document.addEventListener('keydown', alTeclear, true);
     window.addEventListener('resize', alCambiarTamano);
     window.addEventListener('scroll', alDesplazar, true);
+    pasos = PASOS.filter(pasoDisponible);
+    renderPuntos();
     irA(desde || 0);
   }
 
@@ -248,22 +302,22 @@
   }
 
   function objetivoActual() {
-    return document.querySelector(PASOS[indice].objetivo);
+    return document.querySelector(pasos[indice].objetivo);
   }
 
   function irA(i) {
-    if (i < 0 || i >= PASOS.length) return;
+    if (i < 0 || i >= pasos.length) return;
     indice = i;
-    const paso = PASOS[i];
+    const paso = pasos[i];
     activarVista(paso.vista);
 
-    globo.querySelector('#tourContador').textContent = 'Paso ' + (i + 1) + ' de ' + PASOS.length;
-    globo.querySelector('#tourTitulo').textContent = paso.titulo;
-    globo.querySelector('#tourTexto').textContent = paso.texto;
+    globo.querySelector('#tourContador').textContent = 'Paso ' + (i + 1) + ' de ' + pasos.length;
+    globo.querySelector('#tourTitulo').textContent = tituloDe(paso);
+    globo.querySelector('#tourTexto').textContent = textoDe(paso);
     const ant = globo.querySelector('#tourAnterior');
     const sig = globo.querySelector('#tourSiguiente');
     ant.disabled = i === 0;
-    sig.textContent = i === PASOS.length - 1 ? 'Terminar' : 'Siguiente →';
+    sig.textContent = i === pasos.length - 1 ? 'Terminar' : 'Siguiente →';
     globo.querySelectorAll('.tour-punto').forEach((d, k) => {
       d.classList.toggle('activo', k === i);
       d.setAttribute('aria-current', k === i ? 'step' : 'false');
@@ -357,7 +411,7 @@
     if (k === 'Escape') { e.preventDefault(); e.stopPropagation(); cerrar(); return; }
     if (k === 'ArrowRight') {
       e.preventDefault(); e.stopPropagation();
-      if (indice >= PASOS.length - 1) cerrar(); else irA(indice + 1);
+      if (indice >= pasos.length - 1) cerrar(); else irA(indice + 1);
       return;
     }
     if (k === 'ArrowLeft') { e.preventDefault(); e.stopPropagation(); irA(indice - 1); return; }
@@ -365,7 +419,7 @@
       // si el foco está en un botón del cuadrito, el Enter lo activa a él (sin avanzar dos veces)
       if (enGlobo && e.target.tagName === 'BUTTON' && e.target.id !== 'tourSiguiente') return;
       e.preventDefault(); e.stopPropagation();
-      if (indice >= PASOS.length - 1) cerrar(); else irA(indice + 1);
+      if (indice >= pasos.length - 1) cerrar(); else irA(indice + 1);
       return;
     }
     if (k === 'Tab') {
@@ -393,5 +447,5 @@
   }
 
   // para depurar desde la consola; no se usa para arrancar nada solo
-  window.kmRecorrido = { abrir: () => abrir(0), cerrar: cerrar, estaAbierto: () => abierto, pasos: PASOS.length };
+  window.kmRecorrido = { abrir: () => abrir(0), cerrar: cerrar, estaAbierto: () => abierto, pasos: () => pasos.length };
 })();

@@ -105,6 +105,10 @@
         </div>
       </div>
       <button class="btn btn-ghost" id="btnAuditoria" title="Historial de actividad">📋 Actividad</button>
+      <div class="usuario-rol" id="usuarioRol" hidden>
+        <span class="usuario-rol-nombre" id="usuarioRolNombre"></span>
+        <span class="rol-chip" id="usuarioRolChip"></span>
+      </div>
       <div class="cuenta-icono-wrap">
         <button class="btn-avatar" id="btnCuenta" title="Mi cuenta">
           <span class="avatar-icono" id="avatarIcono">👤</span>
@@ -132,6 +136,7 @@
       <button class="tab-btn" data-view="recetas">📖 Recetas</button>
       <button class="tab-btn" data-view="compras">🛒 Compras<span class="badge-carrito" id="badgeCarritoCompras" hidden>0</span></button>
       <button class="tab-btn" data-view="finanzas">💰 Finanzas</button>
+      <button class="tab-btn" data-view="usuarios">👥 Usuarios y funciones</button>
     </div>
   </div>
 </nav>
@@ -252,6 +257,9 @@
       <p class="empty-state" id="emptyPedidos" hidden>No hay pedidos registrados todavía. Crea el primero con "+ Nuevo pedido".</p>
     </div>
   </section>
+
+  <!-- ================= USUARIOS Y FUNCIONES (solo administrador; contenido en js/usuarios.js) ================= -->
+  <section id="view-usuarios" class="view"></section>
 
   <!-- ================= CAJA (contenido generado por js/caja.js) ================= -->
   <section id="view-caja" class="view active"></section>
@@ -1395,6 +1403,8 @@
 <script src="js/app.js"></script>
 <script src="js/tour.js"></script>
 <script src="js/caja.js"></script>
+<script src="js/roles.js"></script>
+<script src="js/usuarios.js"></script>
 <script src="js/pestanas.js"></script>
 </body>
 </html>
