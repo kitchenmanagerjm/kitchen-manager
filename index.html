@@ -120,6 +120,7 @@
   <button class="tab-btn" data-view="insumos">📦 Insumos</button>
   <button class="tab-btn active" data-view="recetas">📖 Recetas</button>
   <button class="tab-btn" data-view="pedidos">🧾 Pedidos</button>
+  <button class="tab-btn" data-view="caja">💳 Caja</button>
   <button class="tab-btn" data-view="clientes">👤 Clientes</button>
   <button class="tab-btn" data-view="finanzas">💰 Finanzas</button>
   <button class="tab-btn" data-view="compras">🛒 Compras<span class="badge-carrito" id="badgeCarritoCompras" hidden>0</span></button>
@@ -237,6 +238,9 @@
       <p class="empty-state" id="emptyPedidos" hidden>No hay pedidos registrados todavía. Crea el primero con "+ Nuevo pedido".</p>
     </div>
   </section>
+
+  <!-- ================= CAJA (contenido generado por js/caja.js) ================= -->
+  <section id="view-caja" class="view"></section>
 
   <!-- ================= CLIENTES ================= -->
   <section id="view-clientes" class="view">
@@ -1373,5 +1377,6 @@
 <script src="js/vendor/chart.js"></script>
 <script src="js/app.js"></script>
 <script src="js/tour.js"></script>
+<script src="js/caja.js"></script>
 </body>
 </html>

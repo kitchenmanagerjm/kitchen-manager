@@ -726,3 +726,153 @@ body.resizing-cols *{cursor:col-resize !important}
 @media print{
   .tour-capa,.ayuda-menu{display:none !important}
 }
+
+/* =========================================================
+   CAJA ÁGIL (js/caja.js)
+   ========================================================= */
+.caja-toolbar{align-items:center}
+.caja-titulo{margin:0 6px 0 0;font-size:19px}
+.caja-btn-tactil{min-height:48px;padding:10px 16px;font-size:14.5px}
+.caja-layout{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:18px;align-items:start}
+.caja-grupo{margin-bottom:18px}
+.caja-grupo-titulo{margin:0 0 8px;font-size:12.5px;text-transform:uppercase;letter-spacing:.04em;color:var(--text-muted)}
+.caja-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+.caja-producto{
+  position:relative;min-height:96px;padding:14px 12px;border-radius:12px;cursor:pointer;
+  display:flex;flex-direction:column;justify-content:space-between;align-items:flex-start;gap:8px;text-align:left;
+  background:var(--surface);color:var(--text);border:1px solid var(--border);box-shadow:var(--shadow);
+  font-family:inherit;touch-action:manipulation;-webkit-tap-highlight-color:transparent;
+}
+.caja-producto:hover{border-color:var(--accent)}
+.caja-producto:active{transform:scale(.97)}
+.caja-producto.en-pedido{border-color:var(--accent);background:var(--accent-soft)}
+.caja-producto-nombre{font-size:15px;font-weight:600;line-height:1.25;padding-right:30px;overflow-wrap:anywhere}
+.caja-producto-precio{font-size:15px;font-weight:700;color:var(--accent-dark)}
+.caja-producto-cant{
+  position:absolute;top:8px;right:8px;min-width:26px;height:26px;padding:0 7px;border-radius:999px;
+  background:var(--accent);color:#fff;font-size:13px;font-weight:800;display:flex;align-items:center;justify-content:center;
+}
+.caja-pedido{
+  position:sticky;top:130px;background:var(--surface);border:1px solid var(--border);border-radius:14px;
+  box-shadow:var(--shadow);padding:16px;display:flex;flex-direction:column;gap:10px;
+  max-height:calc(100vh - 150px);overflow:auto;
+}
+.caja-pedido-cabecera{display:flex;justify-content:space-between;align-items:center}
+.caja-pedido-cabecera h3{margin:0;font-size:16px}
+.caja-items{display:flex;flex-direction:column;gap:8px}
+.caja-vacio{margin:6px 0;color:var(--text-muted);font-size:13.5px;text-align:center;padding:16px 0}
+.caja-item{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px;border:1px solid var(--border);border-radius:10px;background:var(--surface-alt)}
+.caja-item-info{flex:1 1 130px;min-width:0;display:flex;flex-direction:column;gap:2px}
+.caja-item-nombre{font-weight:600;font-size:14px;overflow-wrap:anywhere}
+.caja-item-sub{font-size:12.5px;color:var(--text-muted)}
+.caja-item-sub strong{color:var(--text)}
+.caja-cantidad{display:flex;align-items:center;gap:4px}
+.caja-cant-btn,.caja-quitar{
+  width:44px;height:44px;border-radius:10px;border:1px solid var(--border);background:var(--surface);color:var(--text);
+  font-size:22px;line-height:1;cursor:pointer;font-family:inherit;touch-action:manipulation;
+}
+.caja-quitar{font-size:17px}
+.caja-cant-btn:hover,.caja-quitar:hover{border-color:var(--accent)}
+.caja-cant-valor{min-width:28px;text-align:center;font-weight:700;font-size:16px}
+.caja-label{font-size:12.5px;font-weight:600;color:var(--text-muted);margin-top:4px}
+.caja-input{
+  width:100%;min-height:46px;padding:10px 12px;border-radius:10px;border:1px solid var(--border);
+  background:var(--surface);color:var(--text);font-size:15px;font-family:inherit;
+}
+#cajaCliente::placeholder{text-transform:none}
+.caja-pagos{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.caja-pago{
+  min-height:52px;padding:8px 4px;border-radius:10px;border:1px solid var(--border);background:var(--surface);
+  color:var(--text);font-size:13.5px;font-weight:600;cursor:pointer;font-family:inherit;touch-action:manipulation;
+}
+.caja-pago.activo{border-color:var(--accent);background:var(--accent-soft);color:var(--accent-dark);box-shadow:inset 0 0 0 1px var(--accent)}
+.caja-total{display:flex;justify-content:space-between;align-items:baseline;border-top:1px solid var(--border);padding-top:10px;margin-top:4px}
+.caja-total span{font-size:14px;color:var(--text-muted);font-weight:600}
+.caja-total strong{font-size:26px}
+.caja-cobrar{min-height:56px;font-size:18px;font-weight:700;justify-content:center;width:100%}
+.caja-cobrar:disabled{opacity:.5;cursor:not-allowed}
+.caja-barra{display:none}
+
+/* ventanas de la caja */
+.caja-modal .modal-header{gap:10px}
+.caja-modal-cuerpo{padding:14px 20px;display:flex;flex-direction:column;gap:10px;max-height:65vh;overflow:auto}
+.caja-modal-pie{padding:0 20px 18px;flex-wrap:wrap}
+.caja-lista-precios{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
+.caja-lista-precios li{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 4px;border-bottom:1px solid var(--border);font-size:15px}
+.caja-lista-precios li b{white-space:nowrap;font-size:16px}
+.caja-precio-nombre{display:block;font-weight:600}
+.caja-precio-cat{display:block;font-size:12px;color:var(--text-muted)}
+.caja-precio-vacio{justify-content:center!important;color:var(--text-muted)}
+.caja-elegir-lista{list-style:none;margin:0 0 14px;padding:0;display:flex;flex-direction:column;gap:6px}
+.caja-elegir-item{border:1px solid var(--border);border-radius:10px;background:var(--surface-alt)}
+.caja-elegir-item.sin-precio{opacity:.6}
+.caja-switch{display:flex;align-items:center;gap:12px;padding:10px 12px;min-height:56px;cursor:pointer}
+.caja-switch input{position:absolute;opacity:0;width:1px;height:1px}
+.caja-switch-pista{
+  flex:none;position:relative;width:52px;height:30px;border-radius:999px;background:var(--border);transition:background .15s;
+}
+.caja-switch-pista::after{
+  content:"";position:absolute;top:3px;left:3px;width:24px;height:24px;border-radius:50%;background:#fff;
+  box-shadow:0 1px 3px rgba(0,0,0,.3);transition:transform .15s;
+}
+.caja-switch input:checked + .caja-switch-pista{background:var(--good)}
+.caja-switch input:checked + .caja-switch-pista::after{transform:translateX(22px)}
+.caja-switch input:focus-visible + .caja-switch-pista{outline:2px solid var(--accent);outline-offset:2px}
+.caja-switch input:disabled + .caja-switch-pista{opacity:.5}
+.caja-elegir-texto{display:flex;flex-direction:column;gap:2px;min-width:0}
+.caja-elegir-nombre{font-weight:600;font-size:14.5px}
+.caja-elegir-precio{font-size:12.5px;color:var(--text-muted)}
+.caja-nota-vista{background:#fff;color:#000;border:1px solid var(--border);border-radius:10px;padding:18px;font-size:13.5px}
+.caja-nota-vista .nota-negocio{font-weight:700;text-align:center;font-size:16px}
+.caja-nota-vista .nota-tipo{text-align:center;font-weight:700;letter-spacing:.08em;border-top:1px solid #000;border-bottom:1px solid #000;margin:6px 0 10px;padding:4px 0}
+.caja-nota-vista .nota-dato{display:flex;justify-content:space-between;gap:10px;margin:2px 0}
+.caja-nota-vista .nota-tabla{width:100%;border-collapse:collapse;margin:10px 0}
+.caja-nota-vista .nota-tabla th{text-align:left;border-bottom:1px solid #000;padding:3px 2px}
+.caja-nota-vista .nota-tabla td{padding:3px 2px;border-bottom:1px dotted #999}
+.caja-nota-vista .n{text-align:right;white-space:nowrap}
+.caja-nota-vista .c{text-align:center}
+.caja-nota-vista .nota-total{display:flex;justify-content:space-between;font-weight:700;font-size:17px;border-top:2px solid #000;padding-top:6px;margin:6px 0}
+.caja-nota-vista .nota-aviso{text-align:center;font-weight:700;border:1px dashed #000;padding:6px;margin:12px 0 0}
+.caja-dup-resumen{margin:0;font-weight:600}
+.caja-dup-grupo{border-top:1px solid var(--border);padding-top:12px;margin-top:4px}
+.caja-dup-cartas{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px}
+.caja-dup-carta{border:1px solid var(--border);border-radius:12px;padding:12px;background:var(--surface-alt);display:flex;flex-direction:column;gap:8px}
+.caja-dup-carta.elegido{border-color:var(--good);box-shadow:inset 0 0 0 1px var(--good)}
+.caja-dup-nombre{font-weight:700;font-size:15px}
+.caja-dup-carta dl{display:grid;grid-template-columns:auto 1fr;gap:3px 10px;margin:0;font-size:13px}
+.caja-dup-carta dt{color:var(--text-muted)}
+.caja-dup-carta dd{margin:0;font-weight:600}
+
+/* mientras la caja registra la venta, el formulario de Venta de mostrador trabaja oculto */
+body.caja-cobrando #modalPedido{visibility:hidden}
+
+/* tablet */
+@media (max-width:1000px){
+  .caja-layout{grid-template-columns:minmax(0,1fr) 320px}
+  .caja-grid{grid-template-columns:repeat(auto-fill,minmax(130px,1fr))}
+}
+/* celular: una columna y barra fija abajo con el total y Cobrar */
+@media (max-width:760px){
+  .caja-layout{grid-template-columns:1fr}
+  .caja-pedido{position:static;max-height:none}
+  .caja-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  #view-caja{padding-bottom:92px}
+  .caja-toolbar .caja-btn-tactil{flex:1 1 calc(50% - 10px);justify-content:center}
+  .caja-toolbar .empuja-derecha{margin-left:0}
+  .caja-titulo{flex-basis:100%}
+  body:has(#view-caja.active) .toast{bottom:100px;pointer-events:none}
+  .caja-barra{
+    display:flex;align-items:center;gap:10px;position:fixed;left:0;right:0;bottom:0;z-index:15;
+    padding:10px 16px calc(10px + env(safe-area-inset-bottom));background:var(--surface);
+    border-top:1px solid var(--border);box-shadow:0 -4px 16px rgba(0,0,0,.12);
+  }
+  .caja-barra-total{flex:1;display:flex;flex-direction:column;color:var(--text);text-decoration:none;min-width:0}
+  .caja-barra-total span{font-size:12.5px;color:var(--text-muted)}
+  .caja-barra-total strong{font-size:22px}
+  .caja-barra .caja-cobrar{width:auto;padding:0 28px}
+  .caja-modal .modal-backdrop,.caja-modal{padding:12px}
+  .caja-modal-pie .btn{flex:1 1 140px;justify-content:center}
+}
+@media print{
+  .caja-barra{display:none!important}
+}
