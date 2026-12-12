@@ -34,17 +34,17 @@
     {
       vista: 'pedidos', objetivo: '#btnNuevoPedido',
       titulo: 'Registra tus pedidos',
-      texto: 'Anota cada venta con cliente, fecha de entrega y platos. Si el cliente todavía no existe, se crea solo al guardar.',
+      texto: 'Anota cada pedido o encargo para un evento con cliente, fecha de entrega y platos. Si te dejan un adelanto, anótalo como pago inicial.',
     },
     {
-      vista: 'pedidos', objetivo: '#btnVentaMostrador',
-      titulo: 'Ventas de mostrador',
-      texto: 'Para ventas rápidas en el momento: la fecha y la hora se llenan solas y el cliente es opcional.',
+      vista: 'pedidos', objetivo: '#btnPendientesCobro',
+      titulo: 'Cobra en partes',
+      texto: 'Cada pedido guarda sus pagos: ves Total, Pagado y Saldo, y registras adelantos con «💵 Cobrar». «Pendientes de cobro» muestra solo los que deben; elige un evento para ver su producción y sus deudores.',
     },
     {
       vista: 'pedidos', objetivo: '#tablaPedidos',
       titulo: 'Sigue cobro y preparación',
-      texto: 'En la tabla, un clic en Pago, Tipo de pago o Preparación cambia su estado sin abrir el pedido. Así sabes qué falta cobrar y entregar.',
+      texto: 'En la tabla, Preparación y Entrega se cambian con un clic, sin abrir el pedido; el Pago se calcula solo con los pagos registrados. Así sabes qué falta preparar, entregar y cobrar.',
     },
     {
       vista: 'calendario', objetivo: '#calendarioGrid',

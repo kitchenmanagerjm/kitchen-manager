@@ -1,7 +1,7 @@
 // =========================================================
 //  CAJA ÁGIL
-//  Pantalla de venta rápida para el mostrador. No guarda nada por su cuenta: cada cobro se
-//  registra usando el MISMO formulario de "⚡ Venta de mostrador" de app.js (se completa por
+//  Pantalla de venta rápida del local. No guarda nada por su cuenta: cada venta se
+//  registra usando el MISMO formulario de venta del local de app.js (se completa por
 //  código, sin mostrarlo, y se envía). Así se reutiliza toda esa lógica tal cual:
 //  pedidos con es_mostrador, pedido_items, tipo_pago, cliente opcional (con la pregunta de
 //  "¿es la misma persona?"), jornada automática del día, precio congelado, número de pedido
@@ -25,7 +25,6 @@
     qr: { etiqueta: '📱 QR', texto: 'QR / Depósito', tipoPago: 'deposito' },
   };
   const BILLETES = [10, 20, 50, 100, 200];
-  const TEXTO_TIPO_PAGO = { efectivo: 'Efectivo', deposito: 'QR / Depósito' };
 
   let productos = [];          // { id, nombre, categoria, precio (número o null), disponible }
   let cargando = false;
@@ -526,7 +525,7 @@
   [inNombre, inTelefono].forEach(i => i.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); btnGuardarCliente.click(); } }));
   document.getElementById('cajaBtnNuevoCliente').addEventListener('click', abrirNuevoCliente);
 
-  // ---------------- cobrar (usa el formulario de Venta de mostrador) ----------------
+  // ---------------- cobrar (usa el formulario de venta del local de app.js) ----------------
   function esperar(ms) { return new Promise(r => setTimeout(r, ms)); }
 
   async function cobrar() {
@@ -544,13 +543,12 @@
         }
       } catch (err) { aviso(err.message); return; }
     }
-    const btnMostrador = document.getElementById('btnVentaMostrador');
     const modalPedido = document.getElementById('modalPedido');
     const form = document.getElementById('formPedido');
     const btnAgregar = document.getElementById('btnAgregarPedidoItem');
     const tbody = document.getElementById('tbodyPedidoItems');
-    if (!btnMostrador || !modalPedido || !form || !btnAgregar || !tbody) {
-      aviso('No se encontró el formulario de Venta de mostrador. Recarga la página.');
+    if (!window.kmApp || !modalPedido || !form || !btnAgregar || !tbody) {
+      aviso('No se encontró el formulario de venta. Recarga la página.');
       return;
     }
     const cliente = document.getElementById('cajaCliente').value.trim();
@@ -567,7 +565,7 @@
 
     let ok = false;
     try {
-      btnMostrador.click(); // abre el formulario de venta de mostrador (fecha y hora de ahora)
+      api().abrirVentaLocal(); // abre el formulario de venta del local (fecha y hora de ahora)
       if (modalPedido.hidden) throw new Error('No se pudo abrir el formulario de venta (¿hay recetas cargadas?).');
       tbody.querySelectorAll('.pedido-item-row').forEach(tr => tr.remove());
       for (const it of items) {
@@ -584,8 +582,6 @@
         cant.dispatchEvent(new Event('input', { bubbles: true }));
       }
       document.getElementById('pedidoClienteNombre').value = cliente;
-      document.getElementById('pedidoPagado').checked = true;
-      document.getElementById('pedidoTipoPago').value = fp.tipoPago;
       document.getElementById('pedidoNotas').value = `Caja · Pago: ${fp.texto}` +
         (ev.vuelto !== null ? ` · Recibido ${money(recibido())} · Vuelto ${money(ev.vuelto)}` : '');
 
@@ -623,6 +619,13 @@
         try { await api().marcarPedidoEntregado(nuevo.id); }
         catch (err) { console.error('Caja: no se pudo marcar Entregado', err); aviso(`La venta se registró, pero no se pudo marcar como Entregado: ${err.message || err}`); }
       }
+      // cobro: un pago por el total con registrar_pago_pedido (la base marca "pagado" sola)
+      let cobrado = false;
+      if (nuevo) {
+        const notaPago = `Caja · ${fp.texto}` + (ev.vuelto !== null ? ` · Recibido ${money(recibido())} · Vuelto ${money(ev.vuelto)}` : '');
+        try { await api().registrarPago(nuevo.id, total, fp.tipoPago, null, notaPago); cobrado = true; }
+        catch (err) { console.error('Caja: no se pudo registrar el pago', err); aviso(`La venta se registró, pero no se pudo registrar el pago: ${err.message || err}`); }
+      }
       let datos = null;
       try { datos = nuevo ? api().pedido(nuevo.id) : null; } catch (e) { datos = null; }
       ultimaNota = {
@@ -636,8 +639,9 @@
         entrega: null,
         items,
         total,
-        formaPago: fp.texto,
-        cobrado: true,
+        formaPago: cobrado ? fp.texto : '',
+        pagado: datos ? datos.pagadoMonto : (cobrado ? total : 0),
+        saldo: datos ? datos.saldo : (cobrado ? 0 : total),
         recibido: recibidoTxt,
         vuelto: ev.vuelto,
       };
@@ -677,7 +681,9 @@
         <div class="nota-total"><span>TOTAL</span><b>${money(n.total)}</b></div>
         ${n.formaPago ? `<div class="nota-dato"><span>Forma de pago</span><b>${esc(n.formaPago)}</b></div>` : ''}
         ${n.recibido !== null && n.recibido !== undefined ? `<div class="nota-dato"><span>Recibido</span><b>${money(n.recibido)}</b></div><div class="nota-dato"><span>Vuelto</span><b>${money(n.vuelto)}</b></div>` : ''}
-        <div class="nota-dato"><span>Estado de pago</span><b>${n.cobrado ? 'COBRADO' : 'PENDIENTE DE COBRO'}</b></div>
+        <div class="nota-dato"><span>Pagado</span><b>${money(n.pagado || 0)}</b></div>
+        <div class="nota-dato"><span>Saldo</span><b>${money(n.saldo || 0)}</b></div>
+        <div class="nota-dato"><span>Estado de pago</span><b>${(n.saldo || 0) > 0.004 ? ((n.pagado || 0) > 0 ? 'PAGO PARCIAL' : 'PENDIENTE DE COBRO') : 'PAGADO'}</b></div>
         <p class="nota-aviso">ESTE DOCUMENTO NO ES UNA FACTURA.<br>Es solo un comprobante de entrega.</p>
       </div>`;
   }
@@ -747,8 +753,9 @@
       entrega: fechaLarga(d.fechaEntrega, d.horaEntrega),
       items: d.items,
       total: d.total,
-      formaPago: TEXTO_TIPO_PAGO[d.tipoPago] || '',
-      cobrado: d.pagado,
+      formaPago: d.formasPago || '',
+      pagado: d.pagadoMonto,
+      saldo: d.saldo,
       recibido: null,
       vuelto: null,
     };
@@ -851,7 +858,7 @@
   function datosComandaDePedido(d) {
     return {
       numero: d.numeroPedido ? '#' + d.numeroPedido : '',
-      cliente: d.cliente || (d.esMostrador ? 'Mostrador' : ''),
+      cliente: d.cliente || (d.esMostrador ? 'Venta del local' : ''),
       entrega: fechaLarga(d.fechaEntrega, d.horaEntrega),
       items: d.items.map(it => ({ nombre: it.nombre, cantidad: it.cantidad })),
       notas: notasParaCocina(d.notas),
@@ -861,7 +868,7 @@
     const d = new Date(), p = n => String(n).padStart(2, '0');
     return {
       numero: '',
-      cliente: inputCliente.value.trim().toUpperCase() || 'Mostrador',
+      cliente: inputCliente.value.trim().toUpperCase() || 'Venta del local',
       entrega: `Ahora (${p(d.getHours())}:${p(d.getMinutes())})`,
       items: pedido.map(it => ({ nombre: it.nombre, cantidad: it.cantidad })),
       notas: '',
@@ -930,14 +937,29 @@
   const inputCierreFecha = document.getElementById('cajaCierreFecha');
   const inputContado = document.getElementById('cajaCierreContado');
   let cierreActual = null;
+  // Vendido, productos y pendientes: pedidos con entrega en la fecha. Cobrado: pagos registrados
+  // en la fecha (por fecha de pago y por forma), sean de pedidos de ese día o de otro (ej. un
+  // adelanto de un evento). Si no se pudieron leer los pagos, se usa "pagado" + tipo_pago.
   function calcularCierre(fecha) {
-    const todos = api().pedidosDeFecha(fecha);
+    const a = api();
+    const todos = a.pedidosDeFecha(fecha);
     const activos = todos.filter(p => !p.cancelado);
-    const cobrados = activos.filter(p => p.pagado);
-    const pendientes = activos.filter(p => !p.pagado);
+    const pendientes = activos.filter(p => p.saldo > 0.004).map(p => ({ ...p, total: p.saldo }));
     const suma = l => l.reduce((s, p) => s + p.total, 0);
     const porPago = { efectivo: 0, deposito: 0, sin: 0 };
-    cobrados.forEach(p => { porPago[p.tipoPago === 'efectivo' ? 'efectivo' : p.tipoPago === 'deposito' ? 'deposito' : 'sin'] += p.total; });
+    let cobradoCaja = 0, cobradoPedidos = 0;
+    const desdePagos = a.pagosLeidos();
+    if (desdePagos) {
+      a.pagosDeFecha(fecha).filter(pg => !pg.cancelado).forEach(pg => {
+        porPago[pg.forma === 'deposito' ? 'deposito' : 'efectivo'] += pg.monto;
+        if (pg.esMostrador) cobradoCaja += pg.monto; else cobradoPedidos += pg.monto;
+      });
+    } else {
+      activos.filter(p => p.pagado).forEach(p => {
+        porPago[p.tipoPago === 'efectivo' ? 'efectivo' : p.tipoPago === 'deposito' ? 'deposito' : 'sin'] += p.total;
+        if (p.esMostrador) cobradoCaja += p.total; else cobradoPedidos += p.total;
+      });
+    }
     const origen = (l, caja) => l.filter(p => p.esMostrador === caja);
     const productos = new Map();
     activos.forEach(p => p.items.forEach(it => {
@@ -950,11 +972,12 @@
       ventas: activos.length,
       cancelados: todos.length - activos.length,
       totalVendido: suma(activos),
-      totalCobrado: suma(cobrados),
+      totalCobrado: porPago.efectivo + porPago.deposito + porPago.sin,
       porPago,
+      desdePagos,
       origen: {
-        caja: { n: origen(activos, true).length, vendido: suma(origen(activos, true)), cobrado: suma(origen(cobrados, true)) },
-        pedidos: { n: origen(activos, false).length, vendido: suma(origen(activos, false)), cobrado: suma(origen(cobrados, false)) },
+        caja: { n: origen(activos, true).length, vendido: suma(origen(activos, true)), cobrado: cobradoCaja },
+        pedidos: { n: origen(activos, false).length, vendido: suma(origen(activos, false)), cobrado: cobradoPedidos },
       },
       productos: Array.from(productos.values()).sort((a, b) => b.cantidad - a.cantidad || a.nombre.localeCompare(b.nombre)),
       pendientes,
@@ -984,7 +1007,8 @@
           ${fila('Pendiente de cobro', money(c.totalPendiente))}
           ${c.cancelados ? fila('Cancelados (no se cuentan)', c.cancelados) : ''}
         </div>
-        <h4>Cobrado por forma de pago</h4>
+        <h4>Cobrado en el día (por fecha de pago)</h4>
+        ${c.desdePagos ? '' : '<p class="ci-nada">No se pudieron leer los pagos: se muestran los pedidos marcados como pagados.</p>'}
         <div class="ci-sec">
           ${fila('Efectivo', money(c.porPago.efectivo))}
           ${fila('QR / Depósito', money(c.porPago.deposito))}
@@ -992,14 +1016,14 @@
         </div>
         <h4>Por origen</h4>
         <div class="ci-sec">
-          ${fila(`Caja / mostrador (${c.origen.caja.n})`, `${money(c.origen.caja.cobrado)} cobrado de ${money(c.origen.caja.vendido)}`)}
-          ${fila(`Pedidos (${c.origen.pedidos.n})`, `${money(c.origen.pedidos.cobrado)} cobrado de ${money(c.origen.pedidos.vendido)}`)}
+          ${fila(`Caja · local (${c.origen.caja.n})`, `${money(c.origen.caja.cobrado)} cobrado · vendido ${money(c.origen.caja.vendido)}`)}
+          ${fila(`Pedidos y eventos (${c.origen.pedidos.n})`, `${money(c.origen.pedidos.cobrado)} cobrado · vendido ${money(c.origen.pedidos.vendido)}`)}
         </div>
         <h4>Productos vendidos</h4>
         <table class="ci-tabla"><thead><tr><th>Producto</th><th class="n">Cant.</th><th class="n">Total</th></tr></thead>
           <tbody>${c.productos.length ? c.productos.map(p => `<tr><td>${esc(p.nombre)}</td><td class="n">${p.cantidad}</td><td class="n">${money(p.total)}</td></tr>`).join('') : '<tr><td colspan="3">Sin ventas</td></tr>'}</tbody></table>
         <h4>Pendiente de cobro</h4>
-        ${c.pendientes.length ? `<table class="ci-tabla"><tbody>${c.pendientes.map(p => `<tr><td>${p.numeroPedido ? '#' + esc(p.numeroPedido) : '—'}</td><td>${esc(p.cliente || 'Mostrador')}</td><td class="n">${money(p.total)}</td></tr>`).join('')}</tbody></table>` : '<p class="ci-nada">Nada pendiente.</p>'}
+        ${c.pendientes.length ? `<table class="ci-tabla"><tbody>${c.pendientes.map(p => `<tr><td>${p.numeroPedido ? '#' + esc(p.numeroPedido) : '—'}</td><td>${esc(p.cliente || 'Venta del local')}</td><td class="n">${money(p.total)}</td></tr>`).join('')}</tbody></table>` : '<p class="ci-nada">Nada pendiente.</p>'}
         <h4>Arqueo de efectivo</h4>
         <div class="ci-sec">
           ${fila('Efectivo esperado', money(c.porPago.efectivo))}

@@ -843,7 +843,7 @@ body.resizing-cols *{cursor:col-resize !important}
 .caja-dup-carta dt{color:var(--text-muted)}
 .caja-dup-carta dd{margin:0;font-weight:600}
 
-/* mientras la caja registra la venta, el formulario de Venta de mostrador trabaja oculto */
+/* mientras la caja registra la venta, el formulario de venta del local trabaja oculto */
 body.caja-cobrando #modalPedido{visibility:hidden}
 
 /* tablet */
@@ -1029,7 +1029,7 @@ body[data-rol="cajero"] #tbodyClientes [data-del-cliente]{display:none!important
 /* --- cocina: Pedidos (solo Preparación), Calendario y Recetas en solo lectura, sin costos --- */
 body[data-rol="cocina"] #view-caja, body[data-rol="cocina"] #view-clientes, body[data-rol="cocina"] #view-insumos,
 body[data-rol="cocina"] #view-compras, body[data-rol="cocina"] #view-finanzas{display:none!important}
-body[data-rol="cocina"] #btnNuevoPedido, body[data-rol="cocina"] #btnVentaMostrador, body[data-rol="cocina"] #btnExportarPedidosPDF,
+body[data-rol="cocina"] #btnNuevoPedido, body[data-rol="cocina"] #btnExportarPedidosPDF,
 body[data-rol="cocina"] #tbodyPedidos [data-toggle-pago], body[data-rol="cocina"] #tbodyPedidos [data-toggle-tipopago],
 body[data-rol="cocina"] #tbodyPedidos [data-toggle-cancelado], body[data-rol="cocina"] #tbodyPedidos [data-edit-pedido],
 body[data-rol="cocina"] #tbodyPedidos [data-del-pedido], body[data-rol="cocina"] #tbodyPedidos [data-nota-pedido]{display:none!important}
@@ -1069,4 +1069,70 @@ tr.usuario-inactivo td{color:var(--text-muted)}
   .usuario-rol{align-items:flex-start;order:-1;width:100%;flex-direction:row;align-items:center;gap:8px}
   .usuarios-acciones{white-space:normal}
   .usuarios-acciones .btn{margin:2px 0;width:100%;min-height:40px}
+}
+
+/* =========================================================
+   PAGOS EN PARTES, ENTREGA Y PANEL DEL EVENTO (Pedidos y eventos)
+   ========================================================= */
+.pago-insignia{display:inline-block;padding:3px 9px;border-radius:999px;font-size:12px;font-weight:700;white-space:nowrap}
+.pago-insignia.pago-sin_pagar{background:var(--bad-soft);color:var(--bad)}
+.pago-insignia.pago-parcial{background:var(--warn-soft);color:var(--warn)}
+.pago-insignia.pago-pagado{background:var(--good-soft);color:var(--good)}
+.celda-pago{min-width:130px}
+.pago-montos{font-size:11.5px;color:var(--text-muted);margin-top:3px;white-space:normal;line-height:1.35}
+.pago-montos b{color:var(--text)}
+.pago-cobrar{margin-top:4px;padding:3px 8px;font-size:12px}
+.btn-pago.entrega-pendiente{background:var(--info-soft);color:var(--info)}
+.btn-pago.entregado{background:var(--good-soft);color:var(--good)}
+.prep-completa{opacity:.75;cursor:default}
+.entrega-solo-lectura{display:none}
+#btnPendientesCobro.activo{background:var(--warn-soft);color:var(--warn);border-color:var(--warn)}
+.filtro-evento{flex-basis:260px}
+
+/* sección "Pagos" del formulario del pedido */
+.pedido-pagos{margin:14px 0 6px;padding:12px 14px;border:1px solid var(--border);border-radius:var(--radius);background:var(--surface-alt)}
+.pedido-pagos-cab{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px}
+.pedido-pagos-cab h4{margin:0;font-size:14px}
+.pedido-pagos-totales{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:8px}
+.pedido-pagos-totales div{display:flex;flex-direction:column;gap:2px;padding:8px 10px;border-radius:8px;background:var(--surface);border:1px solid var(--border)}
+.pedido-pagos-totales span{font-size:11.5px;color:var(--text-muted);text-transform:uppercase;letter-spacing:.03em}
+.pedido-pagos-totales b{font-size:16px}
+.pedido-pagos-totales .saldo-pendiente b{color:var(--bad)}
+.pedido-pagos-lista{list-style:none;margin:0 0 8px;padding:0;display:flex;flex-direction:column;gap:4px}
+.pedido-pagos-lista li{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;padding:6px 8px;border-radius:8px;background:var(--surface);font-size:13px}
+.pedido-pagos-lista li.pagos-vacio{background:none;padding:2px 0}
+.pago-monto{min-width:70px}
+.pago-quien{flex:1;min-width:90px}
+.pedido-pago-inicial{display:flex;flex-direction:column;gap:6px}
+.pedido-pago-inicial-fila{display:flex;gap:8px}
+.pedido-pago-inicial-fila input{flex:1}
+
+/* ventana "Registrar pago" */
+.registrar-pago-resumen{margin:0 0 12px;font-size:13.5px;color:var(--text-muted)}
+.registrar-pago-resumen b{color:var(--text)}
+.pago-formas{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.pago-forma{min-height:46px;border-radius:10px;border:1px solid var(--border);background:var(--surface);color:var(--text);font-size:14px;font-weight:600;cursor:pointer;font-family:inherit}
+.pago-forma.activo{border-color:var(--accent);background:var(--accent-soft);color:var(--accent-dark);box-shadow:inset 0 0 0 1px var(--accent)}
+.pago-advertencia{margin:0 0 10px;padding:10px 12px;border-radius:8px;background:var(--warn-soft);color:var(--warn);font-size:13.5px;font-weight:600}
+
+/* panel del evento */
+.panel-evento{margin:0 0 14px;padding:14px 16px;border:1px solid var(--border);border-left:4px solid var(--info);border-radius:var(--radius);background:var(--surface)}
+.panel-evento-cab{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px}
+.panel-evento-cab h3{margin:0;font-size:16px}
+.panel-evento-stats{margin-bottom:12px}
+.panel-evento-listas{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px}
+.panel-evento-lista h4{margin:0 0 6px;font-size:12.5px;text-transform:uppercase;letter-spacing:.04em;color:var(--text-muted)}
+.panel-evento-lista .num{text-align:right}
+
+/* roles: cocina solo cambia Preparación (Entrega y pagos se ven, no se tocan); borrar pagos es del administrador */
+body[data-rol="cocina"] [data-registrar-pago], body[data-rol="cocina"] [data-eliminar-pago],
+body[data-rol="cocina"] [data-toggle-entrega], body[data-rol="cocina"] #btnRegistrarPagoPedido,
+body[data-rol="cajero"] [data-eliminar-pago],
+body[data-rol="cocina"] #btnPendientesCobro, body[data-rol="cocina"] #pedidosFiltroPago{display:none!important}
+body[data-rol="cocina"] .entrega-solo-lectura{display:inline-block}
+
+@media (max-width:640px){
+  .pedido-pagos-totales{grid-template-columns:1fr 1fr 1fr}
+  .pedido-pagos-totales b{font-size:14px}
+  .filtro-evento{flex-basis:100%}
 }

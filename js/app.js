@@ -3036,8 +3036,8 @@
             <td class="cell-muted cell-nowrap">${fechaHoraEntrega(p)}</td>
             <td class="pedido-platos">${platosTxt}</td>
             <td class="cell-nowrap">${money(c.total)}</td>
-            <td>${p.cancelado ? '<span class="btn-pago cancelado">🚫 Cancelado</span>' : `<span class="btn-pago ${p.pagado ? 'cobrado' : 'pendiente'}">${p.pagado ? '✓ Cobrado' : 'Pendiente'}</span>`}</td>
-            <td><span class="btn-pago ${p.tipoPago || 'sin-tipo'}">${TIPO_PAGO_LABEL[p.tipoPago || '']}</span></td>
+            <td>${p.cancelado ? '<span class="btn-pago cancelado">🚫 Cancelado</span>' : insigniaPagoHTML(estadoPagoPedido(p, c.total).estado)}</td>
+            <td class="cell-nowrap">${p.cancelado ? '—' : money(estadoPagoPedido(p, c.total).saldo)}</td>
           </tr>
         `;
       }).join('');
@@ -3060,8 +3060,8 @@
           <td>${fechaHoraEntrega(p)}</td>
           <td>${platosTxt}</td>
           <td class="num">${money(c.total)}</td>
-          <td>${p.cancelado ? 'Cancelado' : (p.pagado ? 'Cobrado' : 'Pendiente')}</td>
-          <td>${TIPO_PAGO_LABEL[p.tipoPago || '']}</td>
+          <td>${p.cancelado ? 'Cancelado' : ESTADO_PAGO_LABEL[estadoPagoPedido(p, c.total).estado]}</td>
+          <td class="num">${p.cancelado ? '—' : money(estadoPagoPedido(p, c.total).saldo)}</td>
         </tr>
       `;
     }).join('');
@@ -3092,7 +3092,7 @@
   <p class="subtitulo">Cliente: ${esc(cliente.nombre)} · ${pedidosCliente.length} pedido(s) · Generado ${new Date().toLocaleString('es-CO')}</p>
   <table>
     <thead>
-      <tr><th>N.°</th><th>Entrega</th><th>Platos</th><th class="num">Total</th><th>Pago</th><th>Tipo de pago</th></tr>
+      <tr><th>N.°</th><th>Entrega</th><th>Platos</th><th class="num">Total</th><th>Pago</th><th class="num">Saldo</th></tr>
     </thead>
     <tbody>${filasHTML}</tbody>
     <tfoot>
@@ -3378,6 +3378,7 @@
     }
 
     pedidos = filasPedidos.map(p => filaSupabaseAPedido(p, filasItems));
+    await sincronizarPagosDesdeSupabase(idsPedidos);
     savePedidos();
     renderPedidos();
     renderClientes();
@@ -3419,6 +3420,227 @@
     const { error } = await window.supabaseClient.from('pedidos').update(campos).eq('id', id);
     if (error) throw error;
   }
+
+  // =========================================================
+  //  PAGOS EN PARTES (tabla pedido_pagos)
+  //  El estado de pago de un pedido sale de sus pagos: Total (suma de cantidad × precio de sus
+  //  productos), Pagado (suma de sus pagos) y Saldo. pedidos.pagado lo mantiene un disparador
+  //  de la base (verdadero solo cuando los pagos alcanzan el total): la app no lo marca a mano.
+  //  Los pagos se registran con la función registrar_pago_pedido y se borran por id.
+  //  Si la lectura de pedido_pagos falla, se usa pedidos.pagado como respaldo (Pagado o Sin pagar).
+  // =========================================================
+  const LS_PAGOS = 'costeo_pedido_pagos_v1';
+  let pagosPorPedido = new Map();
+  let pagosCargados = false;
+  const pedidosConPagosLeidos = new Set();
+  const nombresUsuarios = new Map();
+  try {
+    const guardado = JSON.parse(localStorage.getItem(LS_PAGOS));
+    if (guardado && Array.isArray(guardado.pagos)) {
+      guardado.pagos.forEach(pg => { if (!pagosPorPedido.has(pg.pedidoId)) pagosPorPedido.set(pg.pedidoId, []); pagosPorPedido.get(pg.pedidoId).push(pg); });
+      pagosCargados = !!guardado.completo;
+    }
+  } catch (e) { /* sin copia local de pagos */ }
+  function savePagos() {
+    localStorage.setItem(LS_PAGOS, JSON.stringify({ completo: pagosCargados, pagos: [].concat(...pagosPorPedido.values()) }));
+  }
+  function filaSupabaseAPago(f) {
+    return {
+      id: f.id, pedidoId: f.pedido_id, monto: Number(f.monto) || 0,
+      forma: f.forma === 'deposito' ? 'deposito' : 'efectivo',
+      fecha: String(f.fecha || '').slice(0, 10), notas: f.notas || '',
+      registradoPor: f.registrado_por || null, creadoEn: f.created_at || null,
+    };
+  }
+  function ordenarPagos(l) { return l.sort((a, b) => `${a.fecha}${a.creadoEn || ''}`.localeCompare(`${b.fecha}${b.creadoEn || ''}`)); }
+  function pagosDePedido(id) { return pagosPorPedido.get(id) || []; }
+  const redondear2 = n => Math.round((Number(n) || 0) * 100) / 100;
+  const ESTADO_PAGO_LABEL = { sin_pagar: 'Sin pagar', parcial: 'Pago parcial', pagado: 'Pagado' };
+  const FORMA_PAGO_LABEL = { efectivo: '💵 Efectivo', deposito: '📱 QR' };
+  // { total, pagado, saldo, estado: sin_pagar | parcial | pagado }
+  function estadoPagoPedido(p, totalForzado) {
+    const total = redondear2(totalForzado !== undefined ? totalForzado : calcPedido(p).total);
+    const pagado = (pagosCargados || pedidosConPagosLeidos.has(p.id))
+      ? redondear2(pagosDePedido(p.id).reduce((s, x) => s + x.monto, 0))
+      : (p.pagado ? total : 0);
+    const saldo = redondear2(Math.max(0, total - pagado));
+    const estado = pagado + 0.004 >= total ? 'pagado' : (pagado > 0 ? 'parcial' : 'sin_pagar');
+    return { total, pagado, saldo, estado };
+  }
+  function insigniaPagoHTML(estado) {
+    return `<span class="pago-insignia pago-${estado}">${ESTADO_PAGO_LABEL[estado]}</span>`;
+  }
+
+  async function sincronizarPagosDesdeSupabase(idsPedidos) {
+    try {
+      let filas = [];
+      if (idsPedidos.length) {
+        const { data, error } = await window.supabaseClient.from('pedido_pagos').select('*').in('pedido_id', idsPedidos);
+        if (error) throw error;
+        filas = data || [];
+      }
+      pagosPorPedido = new Map();
+      filas.forEach(f => {
+        const pg = filaSupabaseAPago(f);
+        if (!pagosPorPedido.has(pg.pedidoId)) pagosPorPedido.set(pg.pedidoId, []);
+        pagosPorPedido.get(pg.pedidoId).push(pg);
+      });
+      pagosPorPedido.forEach(ordenarPagos);
+      pagosCargados = true;
+    } catch (err) {
+      console.warn('No se pudieron leer los pagos; se usa "pagado" de cada pedido como respaldo:', err.message || err);
+      pagosCargados = false;
+    }
+    savePagos();
+    cargarNombresUsuarios();
+  }
+  // "quién registró": nombre desde usuarios_roles si se puede leer; si no, un texto genérico
+  async function cargarNombresUsuarios() {
+    try {
+      const { data, error } = await window.supabaseClient.from('usuarios_roles').select('user_id, nombre');
+      if (!error && Array.isArray(data)) data.forEach(r => nombresUsuarios.set(r.user_id, r.nombre || ''));
+    } catch (e) { /* sin nombres: se muestra un texto genérico */ }
+  }
+  function nombreQuienRegistro(uid) {
+    if (!uid) return '—';
+    if (nombresUsuarios.get(uid)) return nombresUsuarios.get(uid);
+    if (uid === window.SUPABASE_USER_ID) return (window.KM_ROL && window.KM_ROL.nombre) || 'Tú';
+    return 'Otro usuario';
+  }
+  // relee los pagos de UN pedido y su "pagado" (lo actualiza el disparador de la base)
+  async function recargarPagosDePedido(id) {
+    const [rPagos, rPedido] = await Promise.all([
+      window.supabaseClient.from('pedido_pagos').select('*').eq('pedido_id', id),
+      window.supabaseClient.from('pedidos').select('pagado').eq('id', id).maybeSingle(),
+    ]);
+    if (rPagos.error) throw rPagos.error;
+    pagosPorPedido.set(id, ordenarPagos((rPagos.data || []).map(filaSupabaseAPago)));
+    pedidosConPagosLeidos.add(id);
+    const p = pedidos.find(x => x.id === id);
+    if (p && !rPedido.error && rPedido.data) p.pagado = !!rPedido.data.pagado;
+    savePagos();
+    savePedidos();
+  }
+  function refrescarVistasDePagos() {
+    renderPedidos();
+    renderClientes();
+    renderJornadas();
+    renderStatsFinanzas();
+    if (!document.getElementById('modalPedido').hidden) renderPagosFormularioPedido();
+  }
+  async function registrarPagoPedido(pedidoId, monto, forma, fecha, notas) {
+    const { error } = await window.supabaseClient.rpc('registrar_pago_pedido', {
+      p_pedido_id: pedidoId, p_monto: redondear2(monto), p_forma: forma === 'deposito' ? 'deposito' : 'efectivo',
+      p_fecha: fecha, p_notas: notas || null,
+    });
+    if (error) throw error;
+    await recargarPagosDePedido(pedidoId);
+    refrescarVistasDePagos();
+  }
+  async function eliminarPagoPedido(pago) {
+    const { error } = await window.supabaseClient.from('pedido_pagos').delete().eq('id', pago.id);
+    if (error) throw error;
+    await recargarPagosDePedido(pago.pedidoId);
+    refrescarVistasDePagos();
+  }
+  function hoyLocalISO() {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  }
+  function fechaCorta(iso) { if (!iso) return '—'; const [y, m, d] = iso.split('-'); return `${d}/${m}/${y}`; }
+
+  // ---- ventana "Registrar pago" (desde el pedido, la fila de la tabla o los deudores del evento) ----
+  let pagoEnCurso = null; // { pedidoId, exceso confirmado }
+  let formaPagoElegida = 'efectivo';
+  function pintarFormaPago() {
+    document.querySelectorAll('#formRegistrarPago [data-forma]').forEach(b => {
+      const activo = b.dataset.forma === formaPagoElegida;
+      b.classList.toggle('activo', activo);
+      b.setAttribute('aria-checked', activo ? 'true' : 'false');
+    });
+  }
+  function abrirRegistrarPago(pedidoId) {
+    const p = pedidos.find(x => x.id === pedidoId);
+    if (!p) return;
+    const e = estadoPagoPedido(p);
+    pagoEnCurso = { pedidoId, excesoConfirmado: false };
+    document.getElementById('registrarPagoTitulo').textContent = `Registrar pago · Pedido #${p.numeroPedido || '—'}`;
+    document.getElementById('registrarPagoResumen').innerHTML =
+      `${esc(clienteDePedido(p).nombre)} · Total <b>${money(e.total)}</b> · Pagado <b>${money(e.pagado)}</b> · Saldo <b>${money(e.saldo)}</b>`;
+    document.getElementById('registrarPagoMonto').value = e.saldo > 0 ? e.saldo : '';
+    document.getElementById('registrarPagoFecha').value = hoyLocalISO();
+    document.getElementById('registrarPagoNotas').value = '';
+    document.getElementById('registrarPagoAdvertencia').hidden = true;
+    document.getElementById('registrarPagoError').hidden = true;
+    document.getElementById('btnGuardarPago').textContent = 'Registrar pago';
+    formaPagoElegida = 'efectivo';
+    pintarFormaPago();
+    openModal('modalRegistrarPago');
+    document.getElementById('registrarPagoMonto').focus();
+  }
+  document.querySelectorAll('#formRegistrarPago [data-forma]').forEach(b => b.addEventListener('click', () => { formaPagoElegida = b.dataset.forma; pintarFormaPago(); }));
+  document.getElementById('registrarPagoMonto').addEventListener('input', () => {
+    if (!pagoEnCurso) return;
+    pagoEnCurso.excesoConfirmado = false;
+    document.getElementById('registrarPagoAdvertencia').hidden = true;
+    document.getElementById('btnGuardarPago').textContent = 'Registrar pago';
+  });
+  document.getElementById('formRegistrarPago').addEventListener('submit', async e => {
+    e.preventDefault();
+    if (!pagoEnCurso) return;
+    const p = pedidos.find(x => x.id === pagoEnCurso.pedidoId);
+    const err = document.getElementById('registrarPagoError');
+    const adv = document.getElementById('registrarPagoAdvertencia');
+    err.hidden = true;
+    const monto = redondear2(parseFloat(String(document.getElementById('registrarPagoMonto').value).replace(',', '.')));
+    const fecha = document.getElementById('registrarPagoFecha').value;
+    if (!(monto > 0)) { err.textContent = 'Escribe un monto mayor a 0.'; err.hidden = false; return; }
+    if (!fecha) { err.textContent = 'Elige la fecha del pago.'; err.hidden = false; return; }
+    const saldo = estadoPagoPedido(p).saldo;
+    // pagar de más: se advierte y hay que confirmar con un segundo toque
+    if (monto > saldo + 0.004 && !pagoEnCurso.excesoConfirmado) {
+      adv.textContent = saldo > 0
+        ? `El monto supera el saldo (${money(saldo)}) por ${money(monto - saldo)}. Si es correcto, toca «Registrar igual».`
+        : `Este pedido ya está pagado: el pago quedaría de más por ${money(monto)}. Si es correcto, toca «Registrar igual».`;
+      adv.hidden = false;
+      pagoEnCurso.excesoConfirmado = true;
+      document.getElementById('btnGuardarPago').textContent = 'Registrar igual';
+      return;
+    }
+    const btn = document.getElementById('btnGuardarPago');
+    btn.disabled = true;
+    try {
+      await registrarPagoPedido(p.id, monto, formaPagoElegida, fecha, document.getElementById('registrarPagoNotas').value.trim());
+      closeModal('modalRegistrarPago');
+      const e2 = estadoPagoPedido(p);
+      showToast(`Pago registrado: ${money(monto)}. ${e2.saldo > 0 ? 'Saldo ' + money(e2.saldo) : 'Pedido pagado'}`);
+    } catch (ex) {
+      console.error(ex);
+      err.textContent = `No se pudo registrar el pago: ${ex.message || ex}`;
+      err.hidden = false;
+    } finally {
+      btn.disabled = false;
+    }
+  });
+  async function confirmarEliminarPago(pagoId, pedidoId) {
+    const pago = pagosDePedido(pedidoId).find(x => x.id === pagoId);
+    if (!pago) return;
+    if (!confirm(`¿Eliminar el pago de ${money(pago.monto)} del ${fechaCorta(pago.fecha)} (${FORMA_PAGO_LABEL[pago.forma].replace(/^\S+\s/, '')})?`)) return;
+    try {
+      await eliminarPagoPedido(pago);
+      showToast('Pago eliminado');
+    } catch (ex) {
+      console.error(ex);
+      showToast(`No se pudo eliminar el pago: ${ex.message || ex}`);
+    }
+  }
+  // botones de pagos en cualquier parte de la app (delegados)
+  document.addEventListener('click', e => {
+    const br = e.target.closest('[data-registrar-pago]');
+    if (br) { abrirRegistrarPago(br.getAttribute('data-registrar-pago')); return; }
+    const be = e.target.closest('[data-eliminar-pago]');
+    if (be) confirmarEliminarPago(be.getAttribute('data-eliminar-pago'), be.getAttribute('data-pedido'));
+  });
 
   async function marcarPedidoEliminadoEnSupabase(id) {
     return actualizarCamposPedidoEnSupabase(id, { deleted_at: new Date().toISOString() });
@@ -3500,7 +3722,7 @@
 
   function clienteDePedido(p) {
     // es_mostrador NO decide qué nombre se muestra -- solo importa si hay o no un cliente_id
-    // válido. Una Venta de mostrador puede tener un cliente_id real (el nombre es opcional al
+    // válido. Una venta del local (Caja) puede tener un cliente_id real (el nombre es opcional al
     // crearla, no prohibido); si se escribió uno, se resuelve/crea igual que en un pedido
     // normal (ver el submit de formPedido) y debe mostrarse su nombre real igual que en
     // cualquier otro pedido. "Mostrador" es solo el estado por defecto cuando de verdad no hay
@@ -3508,7 +3730,7 @@
     if (p.clienteId && clientesEliminadosPorId.has(p.clienteId)) {
       return { id: null, nombre: clientesEliminadosPorId.get(p.clienteId), telefono: '', papelera: true };
     }
-    if (!p.clienteId) return { id: null, nombre: 'Mostrador', telefono: '' };
+    if (!p.clienteId) return { id: null, nombre: 'Venta del local', telefono: '' };
     const c = clientes.find(x => x.id === p.clienteId);
     if (c) return c;
     return { id: null, nombre: '(cliente eliminado)', telefono: '' };
@@ -3596,7 +3818,7 @@
   const emptyPedidos = document.getElementById('emptyPedidos');
   const statsPedidos = document.getElementById('statsPedidos');
 
-  const resizableTablaPedidos = initResizableColumns(document.getElementById('tablaPedidos'), 'anchoColumnas_tablaPedidos', { mode: 'pixel' });
+  const resizableTablaPedidos = initResizableColumns(document.getElementById('tablaPedidos'), 'anchoColumnas_tablaPedidos_v2', { mode: 'pixel' });
   document.getElementById('btnRestablecerAnchoPedidos').addEventListener('click', () => {
     resizableTablaPedidos.restablecerAnchos();
     showToast('Anchos de columna de Pedidos restablecidos');
@@ -3653,13 +3875,13 @@
   }
 
   function renderStatsPedidos(lista, desde, hasta) {
-    // los pedidos cancelados no cuentan para los montos ni para las cantidades por plato
+    // los pedidos cancelados no cuentan para los montos ni para las cantidades por plato.
+    // Cobrado y por cobrar salen de los pagos registrados (Pagado y Saldo de cada pedido).
     const activos = lista.filter(p => !p.cancelado);
-    const pendientes = activos.filter(p => !p.pagado);
-    const cobrados = activos.filter(p => p.pagado);
-    const totalPorCobrar = pendientes.reduce((s, p) => s + calcPedido(p).total, 0);
-    const totalCobrado = cobrados.reduce((s, p) => s + calcPedido(p).total, 0);
-    const totalPedido = totalPorCobrar + totalCobrado;
+    const estados = activos.map(p => estadoPagoPedido(p));
+    const totalPedido = estados.reduce((s, e) => s + e.total, 0);
+    const totalCobrado = estados.reduce((s, e) => s + Math.min(e.pagado, e.total), 0);
+    const totalPorCobrar = estados.reduce((s, e) => s + e.saldo, 0);
 
     // cantidad total pedida de cada plato, dentro de la misma lista filtrada (sin contar cancelados)
     const cantidadPorPlato = new Map();
@@ -3711,9 +3933,9 @@
     cliente: p => clienteDePedido(p).nombre.toLowerCase(),
     entrega: p => `${p.fechaEntrega || ''}${p.horaEntrega || ''}`,
     total: p => calcPedido(p).total,
-    pago: p => p.pagado ? 1 : 0,
-    tipoPago: p => TIPO_PAGO_ORDEN.indexOf(p.tipoPago || ''),
+    pago: p => { const e = estadoPagoPedido(p); return ['sin_pagar', 'parcial', 'pagado'].indexOf(e.estado) * 1e9 - e.saldo; },
     preparacion: p => PREPARACION_ORDEN.indexOf(p.estadoPreparacion || 'sin_accion'),
+    entregaEstado: p => p.estadoPreparacion === 'entregado' ? 1 : 0,
     cancelado: p => p.cancelado ? 1 : 0,
   };
   let ordenPedidosColumna = 'numeroPedido';
@@ -3744,7 +3966,7 @@
 
   const ETIQUETA_ORDEN_PEDIDOS = {
     numeroPedido: 'N.°', cliente: 'Cliente', entrega: 'Entrega', jornada: 'Jornada/Evento', total: 'Total',
-    pago: 'Pago', tipoPago: 'Tipo de pago', preparacion: 'Preparación', cancelado: 'Cancelado',
+    pago: 'Pago', preparacion: 'Preparación', entregaEstado: 'Entrega', cancelado: 'Cancelado',
   };
 
   function actualizarIndicadoresOrdenPedidos() {
@@ -3774,13 +3996,40 @@
     });
   });
 
+  // la lista de "Pedidos y eventos" no incluye las ventas del local (Caja): esas se ven en el
+  // Cierre del día de la Caja
+  function pedidosYEventos() { return pedidos.filter(p => !p.esMostrador); }
+  let soloPendientesCobro = false;
+
+  function poblarFiltroEvento() {
+    const sel = document.getElementById('pedidosFiltroEvento');
+    const actual = sel.value;
+    const eventos = jornadas.filter(j => j.tipo === 'evento').sort((a, b) => (b.fecha || '').localeCompare(a.fecha || ''));
+    sel.innerHTML = '<option value="">Todos los pedidos y eventos</option>' +
+      eventos.map(j => `<option value="${esc(j.id)}">📅 ${esc(j.nombre)}${j.fecha ? ' · ' + fechaCorta(j.fecha) : ''}</option>`).join('');
+    sel.value = eventos.some(j => j.id === actual) ? actual : '';
+  }
+
   function renderPedidos() {
     const term = document.getElementById('buscarPedido').value.trim().toLowerCase();
     const desde = document.getElementById('pedidosFiltroDesde').value;
     const hasta = document.getElementById('pedidosFiltroHasta').value;
-    const filtrados = pedidos.filter(p => {
+    poblarFiltroEvento();
+    const filtroPago = document.getElementById('pedidosFiltroPago').value;
+    const evento = document.getElementById('pedidosFiltroEvento').value;
+    const btnPend = document.getElementById('btnPendientesCobro');
+    btnPend.classList.toggle('activo', soloPendientesCobro);
+    btnPend.setAttribute('aria-pressed', soloPendientesCobro ? 'true' : 'false');
+    const filtrados = pedidosYEventos().filter(p => {
+      if (evento && p.jornadaId !== evento) return false;
       if (desde && p.fechaEntrega < desde) return false;
       if (hasta && p.fechaEntrega > hasta) return false;
+      if (filtroPago || soloPendientesCobro) {
+        if (p.cancelado) return false;
+        const e = estadoPagoPedido(p);
+        if (filtroPago && e.estado !== filtroPago) return false;
+        if (soloPendientesCobro && !(e.saldo > 0)) return false;
+      }
       if (!term) return true;
       const cliente = clienteDePedido(p);
       return cliente.nombre.toLowerCase().includes(term) || (cliente.telefono || '').toLowerCase().includes(term);
@@ -3789,6 +4038,7 @@
 
     tbodyPedidos.innerHTML = filtrados.map(p => {
       const c = calcPedido(p);
+      const ep = estadoPagoPedido(p, c.total);
       const cliente = clienteDePedido(p);
       // el nombre de cada plato se escapa individualmente (no el texto completo ya unido),
       // porque un plato en la Papelera lleva una etiqueta en HTML pegada a su nombre.
@@ -3802,9 +4052,14 @@
           <td class="cell-muted cell-nowrap">${fechaHoraEntrega(p)}</td>
           <td class="cell-nowrap">${celdaJornadaPedido(p)}</td>
           <td class="cell-nowrap">${money(c.total)}</td>
-          <td><button class="btn-pago ${p.pagado ? 'cobrado' : 'pendiente'}" data-toggle-pago="${p.id}">${p.pagado ? '✓ Cobrado' : 'Pendiente'}</button></td>
-          <td><button class="btn-pago ${p.tipoPago || 'sin-tipo'}" data-toggle-tipopago="${p.id}">${TIPO_PAGO_LABEL[p.tipoPago || '']}</button></td>
-          <td><button class="btn-pago ${p.estadoPreparacion || 'sin_accion'}" data-toggle-prep="${p.id}">${PREPARACION_LABEL[p.estadoPreparacion || 'sin_accion']}</button></td>
+          <td class="celda-pago">${p.cancelado ? '<span class="cell-muted">—</span>' : `${insigniaPagoHTML(ep.estado)}
+            <div class="pago-montos">Pagado ${money(ep.pagado)}${ep.saldo > 0 ? ` · Saldo <b>${money(ep.saldo)}</b>` : ''}</div>
+            ${ep.saldo > 0 ? `<button type="button" class="btn btn-ghost btn-sm pago-cobrar" data-registrar-pago="${p.id}">💵 Cobrar</button>` : ''}`}</td>
+          <td>${p.estadoPreparacion === 'entregado'
+            ? '<span class="btn-pago terminado prep-completa">✔ Completa</span>'
+            : `<button class="btn-pago ${p.estadoPreparacion || 'sin_accion'}" data-toggle-prep="${p.id}">${PREPARACION_LABEL[p.estadoPreparacion || 'sin_accion']}</button>`}</td>
+          <td>${p.cancelado ? '<span class="cell-muted">—</span>' : `<button class="btn-pago ${p.estadoPreparacion === 'entregado' ? 'entregado' : 'entrega-pendiente'}" data-toggle-entrega="${p.id}">${p.estadoPreparacion === 'entregado' ? '✅ Entregado' : '📦 Pendiente'}</button>
+            <span class="entrega-solo-lectura btn-pago ${p.estadoPreparacion === 'entregado' ? 'entregado' : 'entrega-pendiente'}">${p.estadoPreparacion === 'entregado' ? '✅ Entregado' : '📦 Pendiente'}</span>`}</td>
           <td><button class="btn-pago ${p.cancelado ? 'cancelado' : 'no-cancelado'}" data-toggle-cancelado="${p.id}">${p.cancelado ? '🚫 Cancelado' : 'Cancelar'}</button></td>
           <td class="pedido-notas" title="${esc(p.notas)}">${esc(p.notas) || '<span class="cell-muted">—</span>'}</td>
           <td class="col-actions">
@@ -3819,17 +4074,16 @@
     }).join('');
 
     emptyPedidos.hidden = filtrados.length !== 0;
-    emptyPedidos.textContent = pedidos.length === 0
+    emptyPedidos.textContent = pedidosYEventos().length === 0
       ? 'No hay pedidos registrados todavía. Crea el primero con "+ Nuevo pedido".'
-      : 'No hay pedidos que coincidan con la búsqueda o el filtro de fecha.';
+      : 'No hay pedidos que coincidan con la búsqueda o los filtros.';
     renderStatsPedidos(filtrados, desde, hasta);
+    renderPanelEvento(evento);
 
-    tbodyPedidos.querySelectorAll('[data-toggle-pago]').forEach(b =>
-      b.addEventListener('click', () => togglePagoPedido(b.getAttribute('data-toggle-pago'))));
-    tbodyPedidos.querySelectorAll('[data-toggle-tipopago]').forEach(b =>
-      b.addEventListener('click', () => toggleTipoPagoPedido(b.getAttribute('data-toggle-tipopago'))));
     tbodyPedidos.querySelectorAll('[data-toggle-prep]').forEach(b =>
       b.addEventListener('click', () => togglePreparacionPedido(b.getAttribute('data-toggle-prep'))));
+    tbodyPedidos.querySelectorAll('[data-toggle-entrega]').forEach(b =>
+      b.addEventListener('click', () => toggleEntregaPedido(b.getAttribute('data-toggle-entrega'))));
     tbodyPedidos.querySelectorAll('[data-toggle-cancelado]').forEach(b =>
       b.addEventListener('click', () => toggleCanceladoPedido(b.getAttribute('data-toggle-cancelado'))));
     tbodyPedidos.querySelectorAll('[data-descargar-pedido]').forEach(b =>
@@ -3838,6 +4092,96 @@
       b.addEventListener('click', () => openPedidoModal(b.getAttribute('data-edit-pedido'))));
     tbodyPedidos.querySelectorAll('[data-del-pedido]').forEach(b =>
       b.addEventListener('click', () => deletePedido(b.getAttribute('data-del-pedido'))));
+  }
+
+  // ---------------- filtros de pago y evento ----------------
+  document.getElementById('pedidosFiltroPago').addEventListener('change', renderPedidos);
+  document.getElementById('pedidosFiltroEvento').addEventListener('change', renderPedidos);
+  document.getElementById('btnPendientesCobro').addEventListener('click', () => {
+    soloPendientesCobro = !soloPendientesCobro;
+    renderPedidos();
+  });
+
+  // ---------------- panel del evento (jornada de tipo evento elegida en el filtro) ----------------
+  function datosEvento(jornadaId) {
+    const j = jornadas.find(x => x.id === jornadaId);
+    const delEvento = pedidosYEventos().filter(p => p.jornadaId === jornadaId);
+    const activos = delEvento.filter(p => !p.cancelado);
+    const estados = activos.map(p => ({ p, e: estadoPagoPedido(p) }));
+    const produccion = new Map();
+    activos.forEach(p => calcPedido(p).items.forEach(it => produccion.set(it.nombre, (produccion.get(it.nombre) || 0) + (it.cantidad || 0))));
+    return {
+      jornada: j,
+      encargado: estados.reduce((s, x) => s + x.e.total, 0),
+      cobrado: estados.reduce((s, x) => s + Math.min(x.e.pagado, x.e.total), 0),
+      porCobrar: estados.reduce((s, x) => s + x.e.saldo, 0),
+      cantidad: activos.length,
+      faltanPreparar: activos.filter(p => ['sin_accion', 'preparando'].includes(p.estadoPreparacion || 'sin_accion')).length,
+      faltanEntregar: activos.filter(p => p.estadoPreparacion !== 'entregado').length,
+      produccion: Array.from(produccion.entries()).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])),
+      deudores: estados.filter(x => x.e.saldo > 0).map(x => ({ p: x.p, cliente: clienteDePedido(x.p).nombre, saldo: x.e.saldo }))
+        .sort((a, b) => b.saldo - a.saldo),
+    };
+  }
+  function renderPanelEvento(jornadaId) {
+    const panel = document.getElementById('panelEvento');
+    const j = jornadaId && jornadas.find(x => x.id === jornadaId);
+    if (!j) { panel.hidden = true; panel.innerHTML = ''; return; }
+    const d = datosEvento(jornadaId);
+    panel.hidden = false;
+    panel.innerHTML = `
+      <div class="panel-evento-cab">
+        <h3>📅 ${esc(j.nombre)}${j.fecha ? ` <span class="cell-muted">· ${fechaCorta(j.fecha)}</span>` : ''}</h3>
+        <button type="button" class="btn btn-ghost btn-sm" id="btnImprimirProduccion">🖨 Imprimir lista de producción</button>
+      </div>
+      <div class="stats-row panel-evento-stats">
+        <div class="stat-card"><div class="stat-value">${money(d.encargado)}</div><div class="stat-label">Total encargado</div></div>
+        <div class="stat-card"><div class="stat-value">${money(d.cobrado)}</div><div class="stat-label">Cobrado</div></div>
+        <div class="stat-card"><div class="stat-value">${money(d.porCobrar)}</div><div class="stat-label">Por cobrar</div></div>
+        <div class="stat-card"><div class="stat-value">${d.cantidad}</div><div class="stat-label">Pedidos</div></div>
+        <div class="stat-card"><div class="stat-value">${d.faltanPreparar}</div><div class="stat-label">Faltan preparar</div></div>
+        <div class="stat-card"><div class="stat-value">${d.faltanEntregar}</div><div class="stat-label">Faltan entregar</div></div>
+      </div>
+      <div class="panel-evento-listas">
+        <section class="panel-evento-lista" aria-label="Lista de producción">
+          <h4>Producción</h4>
+          ${d.produccion.length ? `<table class="data-table"><thead><tr><th>Producto</th><th class="num">Cantidad</th></tr></thead><tbody>
+            ${d.produccion.map(([n, c]) => `<tr><td>${esc(n)}</td><td class="num"><b>${c}</b></td></tr>`).join('')}</tbody></table>` : '<p class="cell-muted">Sin productos.</p>'}
+        </section>
+        <section class="panel-evento-lista" aria-label="Deudores">
+          <h4>Deudores</h4>
+          ${d.deudores.length ? `<table class="data-table"><thead><tr><th>Cliente</th><th class="num">Saldo</th><th></th></tr></thead><tbody>
+            ${d.deudores.map(x => `<tr><td>${esc(x.cliente)} <span class="cell-muted">#${x.p.numeroPedido || '—'}</span></td><td class="num"><b>${money(x.saldo)}</b></td>
+              <td class="col-actions"><button type="button" class="btn btn-ghost btn-sm" data-registrar-pago="${x.p.id}">💵 Cobrar</button></td></tr>`).join('')}</tbody></table>` : '<p class="cell-muted">Nadie debe nada en este evento. 👌</p>'}
+        </section>
+      </div>`;
+    document.getElementById('btnImprimirProduccion').addEventListener('click', () => imprimirProduccionEvento(jornadaId));
+  }
+  function imprimirProduccionEvento(jornadaId) {
+    const d = datosEvento(jornadaId);
+    if (!d.jornada) return;
+    const marca = datosMarcaApp();
+    const total = d.produccion.reduce((s, [, c]) => s + c, 0);
+    const html = `<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8"><title>Producción — ${esc(d.jornada.nombre)}</title>
+<style>
+  @page{size:A4;margin:16mm} body{font-family:-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;color:#000;margin:0}
+  h1{font-size:20pt;margin:0 0 2px} .sub{font-size:11pt;color:#444;margin:0 0 14px}
+  table{width:100%;border-collapse:collapse;font-size:15pt} th,td{padding:8px 6px;border-bottom:1px solid #999;text-align:left}
+  th{border-bottom:2px solid #000;font-size:11pt;text-transform:uppercase} .num{text-align:right;width:20%}
+  tfoot td{font-weight:800;border-top:2px solid #000;border-bottom:none} tr{break-inside:avoid}
+</style></head><body>
+  <h1>Lista de producción · ${esc(d.jornada.nombre)}</h1>
+  <p class="sub">${esc(marca.nombre)} · ${d.jornada.fecha ? fechaCorta(d.jornada.fecha) + ' · ' : ''}${d.cantidad} pedido(s), sin contar los cancelados</p>
+  <table><thead><tr><th>Producto</th><th class="num">Cantidad</th></tr></thead>
+    <tbody>${d.produccion.map(([n, c]) => `<tr><td>${esc(n)}</td><td class="num">${c}</td></tr>`).join('')}</tbody>
+    <tfoot><tr><td>Total de productos</td><td class="num">${total}</td></tr></tfoot></table>
+</body></html>`;
+    const ventana = window.open('', '_blank');
+    if (!ventana) { showToast('El navegador bloqueó la ventana. Permite pop-ups para imprimir.'); return; }
+    ventana.document.open();
+    ventana.document.write(html);
+    ventana.document.close();
+    setTimeout(() => { try { ventana.focus(); ventana.print(); } catch (e) {} }, 300);
   }
 
   // Token de secuencia por (campo, pedido): los 4 toggles de abajo esperan una respuesta de
@@ -3857,61 +4201,41 @@
     return tokensToggle.get(clave) === token;
   }
 
-  async function togglePagoPedido(id) {
-    const p = pedidos.find(x => x.id === id);
-    const nuevoValor = !p.pagado;
-    const clave = `pago:${id}`;
-    const miToken = siguienteTokenToggle(clave);
-    if (esUuid(id)) {
-      try {
-        await actualizarCamposPedidoEnSupabase(id, { pagado: nuevoValor });
-      } catch (err) {
-        console.error(err);
-        showToast(`No se pudo actualizar en Supabase (sigue sin aplicarse localmente): ${err.message || err}`);
-        return;
-      }
-    }
-    if (!esTokenVigente(clave, miToken)) return;
-    p.pagado = nuevoValor;
-    savePedidos();
-    renderPedidos();
-    renderJornadas();
-    renderStatsFinanzas();
-    showToast(nuevoValor ? 'Marcado como cobrado' : 'Marcado como pendiente');
-  }
-
-  const TIPO_PAGO_ORDEN = ['', 'efectivo', 'deposito'];
   const TIPO_PAGO_LABEL = { '': 'Sin especificar', efectivo: '💵 Efectivo', deposito: '📱 QR / Depósito' };
-
-  async function toggleTipoPagoPedido(id) {
-    const p = pedidos.find(x => x.id === id);
-    const actual = TIPO_PAGO_ORDEN.indexOf(p.tipoPago || '');
-    const nuevoValor = TIPO_PAGO_ORDEN[(actual + 1) % TIPO_PAGO_ORDEN.length];
-    const clave = `tipopago:${id}`;
-    const miToken = siguienteTokenToggle(clave);
-    if (esUuid(id)) {
-      try {
-        await actualizarCamposPedidoEnSupabase(id, { tipo_pago: nuevoValor || null });
-      } catch (err) {
-        console.error(err);
-        showToast(`No se pudo actualizar en Supabase (sigue sin aplicarse localmente): ${err.message || err}`);
-        return;
-      }
-    }
-    if (!esTokenVigente(clave, miToken)) return;
-    p.tipoPago = nuevoValor;
-    savePedidos();
-    renderPedidos();
-    showToast(`Tipo de pago: ${TIPO_PAGO_LABEL[nuevoValor]}`);
-  }
 
   const PREPARACION_ORDEN = ['sin_accion', 'preparando', 'terminado', 'enviado', 'entregado'];
   const PREPARACION_LABEL = { sin_accion: 'Sin acción', preparando: '🍳 Preparando', terminado: '🔔 Terminado', enviado: '🚚 Enviado', entregado: '✅ Entregado' };
 
+  // Preparación y Entrega se guardan en el mismo campo (estado_preparacion): la Preparación
+  // cicla entre sin acción → preparando → terminado → enviado; "entregado" es la Entrega.
+  const PREPARACION_CICLO = ['sin_accion', 'preparando', 'terminado', 'enviado'];
+  async function toggleEntregaPedido(id) {
+    const p = pedidos.find(x => x.id === id);
+    if (!p) return;
+    const nuevoValor = p.estadoPreparacion === 'entregado' ? 'terminado' : 'entregado';
+    const clave = `prep:${id}`;
+    const miToken = siguienteTokenToggle(clave);
+    if (esUuid(id)) {
+      try {
+        await actualizarCamposPedidoEnSupabase(id, { estado_preparacion: nuevoValor });
+      } catch (err) {
+        console.error(err);
+        showToast(`No se pudo actualizar en Supabase (sigue sin aplicarse localmente): ${err.message || err}`);
+        return;
+      }
+    }
+    if (!esTokenVigente(clave, miToken)) return;
+    p.estadoPreparacion = nuevoValor;
+    savePedidos();
+    renderPedidos();
+    showToast(nuevoValor === 'entregado' ? 'Marcado como entregado' : 'Entrega pendiente');
+  }
+
   async function togglePreparacionPedido(id) {
     const p = pedidos.find(x => x.id === id);
-    const actual = PREPARACION_ORDEN.indexOf(p.estadoPreparacion || 'sin_accion');
-    const nuevoValor = PREPARACION_ORDEN[(actual + 1) % PREPARACION_ORDEN.length];
+    if (p.estadoPreparacion === 'entregado') return; // ya entregado: la preparación está completa
+    const actual = PREPARACION_CICLO.indexOf(p.estadoPreparacion || 'sin_accion');
+    const nuevoValor = PREPARACION_CICLO[(actual + 1) % PREPARACION_CICLO.length];
     const clave = `prep:${id}`;
     const miToken = siguienteTokenToggle(clave);
     if (esUuid(id)) {
@@ -4012,7 +4336,6 @@
     renderPedidos();
   });
   document.getElementById('btnNuevoPedido').addEventListener('click', () => openPedidoModal(null, false));
-  document.getElementById('btnVentaMostrador').addEventListener('click', () => openPedidoModal(null, true));
 
   const tbodyPedidoItems = document.getElementById('tbodyPedidoItems');
 
@@ -4107,18 +4430,14 @@
     });
   }
 
-  // "Ya cobrado" (pagado) y "Método de pago" (tipoPago) son dos controles INDEPENDIENTES del
-  // formulario -- a propósito, no un selector único combinado (ver corrección de diseño: un
-  // cliente puede elegir "pagará en efectivo al recoger" sin que el pedido esté cobrado
-  // todavía). Los botones de ciclo de la tabla (togglePagoPedido/toggleTipoPagoPedido) siguen
-  // existiendo tal cual para cambiar cualquiera de los dos después de creado el pedido.
+  // El estado de pago ya no se marca en el formulario: sale de los pagos registrados (sección
+  // "Pagos"). Al guardar, pagado se calcula desde esos pagos (ver el submit) y tipo_pago se
+  // deja como estaba (la forma de cada pago queda en pedido_pagos).
   function currentFormPedido() {
     return {
       fechaEntrega: document.getElementById('pedidoFecha').value,
       horaEntrega: horaA24h(selHoraH.value, selHoraM.value, selHoraAmPm.value),
       items: readPedidoItemRows(),
-      pagado: document.getElementById('pedidoPagado').checked,
-      tipoPago: document.getElementById('pedidoTipoPago').value,
       estadoPreparacion: pedidoPreparacionActual,
       notas: document.getElementById('pedidoNotas').value.trim(),
       cancelado: pedidoCanceladoActual,
@@ -4143,7 +4462,37 @@
       <div class="summary-item highlight"><div class="summary-label">Total a cobrar</div><div class="summary-value">${money(c.total)}</div></div>
       ${c.faltantes.length ? `<div class="summary-warning">⚠ Hay platos que ya no existen en Recetas.</div>` : ''}
     `;
+    renderPagosFormularioPedido(c.total);
   }
+
+  // sección "Pagos" del formulario: Total, Pagado, Saldo, insignia y lista de pagos
+  function renderPagosFormularioPedido(totalForm) {
+    const id = document.getElementById('pedidoId').value;
+    const p = id ? pedidos.find(x => x.id === id) : null;
+    const total = totalForm !== undefined ? totalForm : calcPedido(currentFormPedido()).total;
+    const e = p ? estadoPagoPedido(p, total) : { total: redondear2(total), pagado: 0, saldo: redondear2(total), estado: total > 0 ? 'sin_pagar' : 'pagado' };
+    document.getElementById('pedidoPagoInsignia').innerHTML = insigniaPagoHTML(e.estado);
+    document.getElementById('pedidoPagosTotales').innerHTML = `
+      <div><span>Total</span><b>${money(e.total)}</b></div>
+      <div><span>Pagado</span><b>${money(e.pagado)}</b></div>
+      <div class="${e.saldo > 0 ? 'saldo-pendiente' : ''}"><span>Saldo</span><b>${money(e.saldo)}</b></div>`;
+    const lista = document.getElementById('pedidoPagosLista');
+    const pagos = p ? pagosDePedido(p.id) : [];
+    lista.innerHTML = pagos.length ? pagos.map(pg => `
+      <li>
+        <span class="pago-fecha">${fechaCorta(pg.fecha)}</span>
+        <b class="pago-monto">${money(pg.monto)}</b>
+        <span class="pago-forma-txt">${FORMA_PAGO_LABEL[pg.forma]}</span>
+        <span class="pago-quien cell-muted">${esc(nombreQuienRegistro(pg.registradoPor))}</span>
+        <button type="button" class="btn-icon danger" title="Eliminar pago" aria-label="Eliminar pago de ${money(pg.monto)}" data-eliminar-pago="${esc(pg.id)}" data-pedido="${esc(p.id)}">🗑</button>
+      </li>`).join('') : `<li class="cell-muted pagos-vacio">${p ? 'Todavía no hay pagos registrados.' : 'Podrás registrar más pagos después de guardar el pedido.'}</li>`;
+    document.getElementById('btnRegistrarPagoPedido').hidden = !p;
+    document.getElementById('pedidoPagoInicial').hidden = !!p;
+  }
+  document.getElementById('btnRegistrarPagoPedido').addEventListener('click', () => {
+    const id = document.getElementById('pedidoId').value;
+    if (id) abrirRegistrarPago(id);
+  });
 
   ['pedidoFecha', 'pedidoHoraH', 'pedidoHoraM', 'pedidoHoraAmPm'].forEach(id => {
     document.getElementById(id).addEventListener('input', recalcResumenPedido);
@@ -4155,9 +4504,9 @@
   // seleccionado -- así el pedido nunca puede terminar con una fecha distinta a la de su
   // propio Evento. Al volver a "Día normal" se desbloquea y el pedido queda con la fecha que
   // el usuario elija, resolviendo su Jornada automática al guardar (ver el submit de abajo).
-  // pedidoFechaBloqueadaPorMostrador (true SOLO al crear una Venta de mostrador) fuerza fecha
+  // pedidoFechaBloqueadaPorMostrador (true SOLO al crear una venta del local (Caja)) fuerza fecha
   // Y hora bloqueadas sin importar qué esté elegido en el selector de Jornada -- al editar
-  // (aunque sea una venta de mostrador) queda en false y todo se comporta como un pedido normal.
+  // (aunque sea una venta del local) queda en false y todo se comporta como un pedido normal.
   function actualizarBloqueoFechaPedido() {
     const idEvento = document.getElementById('pedidoJornada').value;
     const campoFecha = document.getElementById('pedidoFecha');
@@ -4194,7 +4543,7 @@
   document.getElementById('pedidoJornada').addEventListener('change', actualizarResumenPlanJornadaPedido);
 
   // El selector de Jornada se recalcula cada vez que cambia "Fecha de entrega":
-  // - Venta de mostrador: se filtra a solo los Eventos de esa fecha puntual (no lista todos los
+  // - venta del local (Caja): se filtra a solo los Eventos de esa fecha puntual (no lista todos los
   //   Eventos como un pedido normal). Al crear, la fecha está bloqueada = hoy, así que esto no se
   //   dispara (el campo no se puede tocar); al editar, si el usuario cambia la fecha a mano, la
   //   lista se refresca para esa nueva fecha.
@@ -4222,7 +4571,7 @@
   let pedidoFechaBloqueadaPorMostrador = false;
 
   // esMostrador solo aplica al crear (id=null); al editar, se respeta el es_mostrador que el
-  // pedido ya tenía -- no se puede "convertir" un pedido normal en venta de mostrador ni
+  // pedido ya tenía -- no se puede "convertir" un pedido normal en venta del local ni
   // viceversa solo por cómo se abrió el modal de edición.
   function openPedidoModal(id, esMostrador = false) {
     const form = document.getElementById('formPedido');
@@ -4232,23 +4581,21 @@
 
     if (id) {
       const p = pedidos.find(x => x.id === id);
-      document.getElementById('modalPedidoTitulo').textContent = p.esMostrador ? 'Editar venta de mostrador' : 'Editar pedido';
+      document.getElementById('modalPedidoTitulo').textContent = p.esMostrador ? 'Editar venta del local (Caja)' : 'Editar pedido';
       document.getElementById('pedidoId').value = p.id;
       pedidoEsMostradorActual = !!p.esMostrador;
       // al EDITAR, fecha/hora siempre quedan editables normalmente -- incluso si es una venta
-      // de mostrador (el bloqueo solo aplica al crearla, ver la rama de abajo).
+      // del local (el bloqueo solo aplica al crearla, ver la rama de abajo).
       pedidoFechaBloqueadaPorMostrador = false;
       // igual que en la columna Cliente de la tabla: lo que decide si hay un nombre que
-      // precargar es si hay clienteId, no si es_mostrador -- si esta venta de mostrador SÍ
+      // precargar es si hay clienteId, no si es_mostrador -- si esta venta del local SÍ
       // tiene un cliente real vinculado, hay que precargarlo (si no, guardar sin tocar el
       // campo lo desvincularía en silencio). Solo si de verdad no hay clienteId (el estado
-      // normal de una venta de mostrador sin cliente) el campo queda vacío.
+      // normal de una venta del local sin cliente) el campo queda vacío.
       document.getElementById('pedidoClienteNombre').value = p.clienteId ? clienteDePedido(p).nombre : '';
       document.getElementById('pedidoFecha').value = p.fechaEntrega || '';
       const hora = horaDe24h(p.horaEntrega);
       selHoraH.value = hora.hora12; selHoraM.value = hora.minuto; selHoraAmPm.value = hora.ampm;
-      document.getElementById('pedidoPagado').checked = !!p.pagado;
-      document.getElementById('pedidoTipoPago').value = p.tipoPago || '';
       pedidoPreparacionActual = p.estadoPreparacion || 'sin_accion';
       pedidoCanceladoActual = !!p.cancelado;
       document.getElementById('pedidoNotas').value = p.notas || '';
@@ -4257,17 +4604,17 @@
       // "venta_regular" automática (o no tiene), el selector queda en "día normal".
       const jornadaActual = jornadas.find(j => j.id === p.jornadaId);
       const eventoSeleccionado = jornadaActual && jornadaActual.tipo === 'evento' ? jornadaActual.id : '';
-      // Venta de mostrador: solo eventos de esta fecha puntual; pedido normal: todos.
+      // venta del local (Caja): solo eventos de esta fecha puntual; pedido normal: todos.
       document.getElementById('pedidoJornada').innerHTML = pedidoEsMostradorActual
         ? jornadaOptionsHTMLEventosDelDia(p.fechaEntrega, eventoSeleccionado)
         : jornadaOptionsHTMLEventosVigentes(p.fechaEntrega, eventoSeleccionado);
       p.items.forEach(item => addPedidoItemRow(item));
     } else {
-      document.getElementById('modalPedidoTitulo').textContent = esMostrador ? 'Venta de mostrador' : 'Nuevo pedido';
+      document.getElementById('modalPedidoTitulo').textContent = esMostrador ? 'Venta del local (Caja)' : 'Nuevo pedido';
       document.getElementById('pedidoId').value = '';
       document.getElementById('pedidoClienteNombre').value = '';
       pedidoEsMostradorActual = esMostrador;
-      // al CREAR una venta de mostrador, fecha/hora quedan fijas y bloqueadas al momento en que
+      // al CREAR una venta del local, fecha/hora quedan fijas y bloqueadas al momento en que
       // se abrió el modal -- no se pueden tocar en este paso (sí se pueden corregir editando
       // después, ver la rama de arriba).
       pedidoFechaBloqueadaPorMostrador = esMostrador;
@@ -4285,8 +4632,8 @@
       } else {
         selHoraH.value = '12'; selHoraM.value = '00'; selHoraAmPm.value = 'PM';
       }
-      document.getElementById('pedidoPagado').checked = false;
-      document.getElementById('pedidoTipoPago').value = '';
+      document.getElementById('pedidoPagoInicialMonto').value = '';
+      document.getElementById('pedidoPagoInicialForma').value = 'efectivo';
       pedidoPreparacionActual = 'sin_accion';
       pedidoCanceladoActual = false;
       document.getElementById('pedidoJornada').innerHTML = esMostrador
@@ -4306,11 +4653,21 @@
     const id = document.getElementById('pedidoId').value;
     const nombreCliente = document.getElementById('pedidoClienteNombre').value.trim();
     const data = currentFormPedido();
-    // Venta de mostrador: el cliente es opcional -- un pedido normal sigue exigiéndolo.
+    // Venta del local (Caja): el cliente es opcional -- un pedido normal sigue exigiéndolo.
     if (!nombreCliente && !pedidoEsMostradorActual) { showToast('Escribe el nombre del cliente.'); return; }
     if (!data.items.length) { showToast('Agrega al menos un plato.'); return; }
     if (id && !confirm('¿Guardar los cambios en este pedido? Se sobrescribirán los datos actuales.')) return;
     data.items = congelarPreciosPedido(data.items);
+
+    // pago inicial (solo al crear): se registra como un pago apenas se guarda el pedido
+    let pagoInicial = 0;
+    const formaPagoInicial = document.getElementById('pedidoPagoInicialForma').value;
+    if (!id) {
+      pagoInicial = Math.max(0, redondear2(parseFloat(String(document.getElementById('pedidoPagoInicialMonto').value).replace(',', '.')) || 0));
+      const totalNuevo = redondear2(calcPedido(data).total);
+      if (pagoInicial > totalNuevo + 0.004 &&
+          !confirm(`El pago inicial (${money(pagoInicial)}) supera el total del pedido (${money(totalNuevo)}) por ${money(pagoInicial - totalNuevo)}. ¿Registrarlo igual?`)) return;
+    }
 
     // Jornada híbrida: si se editó un pedido y cambió su fecha de entrega, y ese pedido ya
     // tenía una Jornada (automática o manual) que ya no corresponde a la nueva fecha, se
@@ -4331,7 +4688,7 @@
     const btnGuardar = document.querySelector('#formPedido button[type="submit"]');
     btnGuardar.disabled = true;
     try {
-      // sin nombre de cliente (venta de mostrador sin cliente) -> clienteId null, sin llamar
+      // sin nombre de cliente (venta del local sin cliente) -> clienteId null, sin llamar
       // a resolverOCrearClientePorNombre -- no tiene sentido crear/buscar un cliente vacío.
       let cliente = null, esNuevo = false;
       if (nombreCliente) {
@@ -4349,6 +4706,19 @@
         data.jornadaId = jornadaAuto.id;
       }
 
+      // "pagado" sale de los pagos, nunca de un valor manual: al editar se releen los pagos del
+      // pedido justo antes de guardar (por si otro dispositivo registró uno) y se compara con el
+      // total nuevo; un pedido nuevo empieza sin pagar. tipo_pago se deja como estaba.
+      if (id) {
+        const pOriginal = pedidos.find(x => x.id === id);
+        if (esUuid(id)) { try { await recargarPagosDePedido(id); } catch (errPagos) { console.warn('No se pudieron releer los pagos antes de guardar:', errPagos.message || errPagos); } }
+        data.pagado = estadoPagoPedido(pOriginal, calcPedido(data).total).estado === 'pagado';
+        data.tipoPago = pOriginal.tipoPago || '';
+      } else {
+        data.pagado = false;
+        data.tipoPago = '';
+      }
+
       if (id) {
         // si el id no es uuid, es un pedido de antes de conectar Pedidos a Supabase que nunca
         // llegó a existir allá (mismo criterio que ya usamos para clientes/recetas viejos) —
@@ -4361,8 +4731,13 @@
         const nuevoId = crypto.randomUUID();
         const numeroPedido = await guardarPedidoEnSupabase(nuevoId, data);
         pedidos.push({ id: nuevoId, numeroPedido, ...data });
+        pedidosConPagosLeidos.add(nuevoId);
         if (esNuevo) showToast(`Pedido creado. Se registró "${cliente.nombre}" como cliente nuevo.`);
-        else showToast(data.esMostrador ? 'Venta de mostrador registrada' : 'Pedido creado');
+        else showToast(data.esMostrador ? 'Venta registrada' : 'Pedido creado');
+        if (pagoInicial > 0) {
+          try { await registrarPagoPedido(nuevoId, pagoInicial, formaPagoInicial, hoyLocalISO(), 'Pago inicial'); }
+          catch (errPago) { console.error(errPago); showToast(`El pedido se guardó, pero no se pudo registrar el pago inicial: ${errPago.message || errPago}`); }
+        }
       }
       savePedidos();
       renderPedidos();
@@ -4405,7 +4780,7 @@
     // mismo orden que esté elegido en ese momento en la tabla de Pedidos (columna/dirección
     // del clic en el encabezado) -- así el PDF exportado coincide con lo que se ve en pantalla,
     // en vez de imponer siempre "fecha de entrega ascendente" sin importar qué se haya elegido.
-    const enRango = pedidos
+    const enRango = pedidosYEventos()
       .filter(p => p.fechaEntrega >= desde && p.fechaEntrega <= hasta)
       .sort(compararPedidos);
 
@@ -4430,11 +4805,10 @@
     // mismo resumen que se ve en pantalla (renderStatsPedidos), pero calculado sobre la lista
     // filtrada por el rango de fechas que se está exportando, no sobre todos los pedidos.
     const activos = lista.filter(p => !p.cancelado);
-    const pendientes = activos.filter(p => !p.pagado);
-    const cobrados = activos.filter(p => p.pagado);
-    const totalPorCobrar = pendientes.reduce((s, p) => s + calcPedido(p).total, 0);
-    const totalCobrado = cobrados.reduce((s, p) => s + calcPedido(p).total, 0);
-    const totalGeneral = totalPorCobrar + totalCobrado;
+    const estadosPago = activos.map(p => estadoPagoPedido(p));
+    const totalPorCobrar = estadosPago.reduce((s, e) => s + e.saldo, 0);
+    const totalCobrado = estadosPago.reduce((s, e) => s + Math.min(e.pagado, e.total), 0);
+    const totalGeneral = estadosPago.reduce((s, e) => s + e.total, 0);
 
     const cantidadPorPlato = new Map();
     activos.forEach(p => {
@@ -4473,8 +4847,8 @@
           <td>${platosTxt}</td>
           <td>${fechaHoraEntrega(p)}</td>
           <td class="num">${money(c.total)}</td>
-          <td>${p.pagado ? 'Cobrado' : 'Pendiente'}</td>
-          <td>${TIPO_PAGO_LABEL[p.tipoPago || '']}</td>
+          <td>${p.cancelado ? '—' : ESTADO_PAGO_LABEL[estadoPagoPedido(p, c.total).estado]}</td>
+          <td class="num">${p.cancelado ? '—' : money(estadoPagoPedido(p, c.total).saldo)}</td>
           <td>${PREPARACION_LABEL[p.estadoPreparacion || 'sin_accion']}</td>
           <td>${p.cancelado ? 'Cancelado' : '—'}</td>
           <td>${esc(p.notas) || '—'}</td>
@@ -4529,7 +4903,7 @@
     <thead>
       <tr>
         <th>N.°</th><th>Cliente</th><th>Teléfono</th><th>Platos</th><th>Entrega</th>
-        <th class="num">Total</th><th>Pago</th><th>Tipo de pago</th><th>Preparación</th><th>Cancelado</th><th>Notas</th>
+        <th class="num">Total</th><th>Pago</th><th class="num">Saldo</th><th>Preparación</th><th>Cancelado</th><th>Notas</th>
       </tr>
     </thead>
     <tbody>${filasHTML}</tbody>
@@ -4620,6 +4994,8 @@
     <div class="totales">
       <table class="totales-tabla">
         <tr class="total"><td>Total</td><td class="num">${money(c.total)}</td></tr>
+        <tr><td>Pagado</td><td class="num">${money(estadoPagoPedido(p, c.total).pagado)}</td></tr>
+        <tr><td>Saldo</td><td class="num">${money(estadoPagoPedido(p, c.total).saldo)}</td></tr>
       </table>
     </div>
     ${p.notas ? `<div class="notas"><b>Notas:</b> ${esc(p.notas)}</div>` : ''}
@@ -5252,7 +5628,7 @@
     ).join('');
   }
 
-  // Selector de Jornada, variante para Venta de mostrador: solo eventos de ESA fecha de
+  // Selector de Jornada, variante para venta del local (Caja): solo eventos de ESA fecha de
   // entrega puntual (no el historial completo como jornadaOptionsHTMLEventos) -- tiene más
   // sentido acá porque la fecha ya está fija (bloqueada al crear, o la que se esté editando).
   function jornadaOptionsHTMLEventosDelDia(fechaEntrega, selectedId) {
@@ -5398,7 +5774,7 @@
       nombre: document.getElementById('jornadaNombre').value.trim() || '(sin nombre)',
       tipo: document.getElementById('jornadaTipo').value,
       fecha: document.getElementById('jornadaFecha').value,
-      // ingresoManual ya no tiene campo en el formulario -- lo reemplaza Venta de mostrador
+      // ingresoManual ya no tiene campo en el formulario -- lo reemplaza venta del local (Caja)
       // (pedidos con es_mostrador=true). Se sigue mandando 0 explícito para no romper
       // calcJornada/guardar_jornada_completa, que todavía leen este campo.
       ingresoManual: 0,
@@ -6592,27 +6968,30 @@
       <p>Recetas eliminadas se pueden restaurar desde ahí. Si una receta eliminada aparece referenciada en un Pedido o reporte viejo, se muestra con su nombre real + "(Eliminada)", nunca se pierde el rastro.</p>
     `,
     pedidos: `
-      <p>Aquí registras cada venta — con cliente identificado o como venta rápida de mostrador.</p>
+      <p>Aquí registras los pedidos y los eventos (con cliente y fecha de entrega). Las ventas del local se hacen en 💳 Caja y se ven en su Cierre del día.</p>
       <h4>Crear un pedido</h4>
       <ul>
         <li><strong>Cliente</strong>: si el nombre no existe, se crea automáticamente al guardar. Si escribes un nombre parecido a uno que ya existe, la app te pregunta si es la misma persona (evita duplicados por errores de tipeo).</li>
         <li>Fecha y hora de entrega.</li>
         <li><strong>Jornada / Evento</strong> (opcional): si no eliges nada, el pedido se asigna solo al "Día normal" de esa fecha. Si eliges un Evento, la fecha se autocompleta y se bloquea con la fecha de ese Evento.</li>
         <li><strong>Platos</strong>: el precio queda "congelado" al momento de guardar — si luego cambias el precio de venta de esa receta, este pedido conserva el precio original con el que se vendió.</li>
-        <li><strong>"Ya cobrado"</strong> (checkbox) y <strong>"Método de pago"</strong> (Efectivo / QR / Depósito) son INDEPENDIENTES: puedes indicar el método sin que eso signifique que ya se cobró (ej. "pagará en efectivo al recoger", todavía pendiente).</li>
+        <li><strong>Pago inicial</strong> (opcional): si te dejan un adelanto al encargar, anótalo y se registra como el primer pago.</li>
       </ul>
-      <h4>Venta de mostrador</h4>
-      <p>Botón <strong>"⚡ Venta de mostrador"</strong> para ventas rápidas sin cliente identificado — fecha/hora se llenan solas con el momento actual.</p>
+      <h4>Pagos en partes</h4>
+      <p>Cada pedido muestra <strong>Total, Pagado y Saldo</strong> y una insignia: Sin pagar, Pago parcial o Pagado. Con <strong>"+ Registrar pago"</strong> (o el botón <strong>💵 Cobrar</strong> de la fila) anotas cada pago con su monto, forma (Efectivo o QR) y fecha. Si el monto supera el saldo, la app te avisa antes de guardar.</p>
       <h4>En la tabla</h4>
       <ul>
-        <li>Los botones de "Pago", "Tipo de pago", "Preparación" y "Cancelado" ciclan su estado con un clic, sin abrir el pedido.</li>
+        <li>Tres estados: <strong>Preparación</strong> y <strong>Entrega</strong> se cambian con un clic, sin abrir el pedido; <strong>Pago</strong> se calcula solo desde los pagos.</li>
+        <li>Filtra por estado de pago o toca <strong>"💰 Pendientes de cobro"</strong> para ver solo los que tienen saldo.</li>
+        <li>Elige un <strong>evento</strong> para ver su panel: total encargado, cobrado, por cobrar, lo que falta preparar y entregar, la lista de producción (imprimible) y los deudores.</li>
+        <li>"Cancelado" también se cambia con un clic.</li>
         <li>Haz clic en cualquier encabezado de columna para ordenar (como en Excel) — un segundo clic invierte el orden.</li>
         <li>El filtro "Entrega desde/hasta" acota la tabla y las tarjetas de estadísticas a un rango de fechas.</li>
         <li>La columna "Jornada/Evento" muestra a qué Jornada pertenece cada pedido.</li>
         <li>"Exportar PDF" genera un reporte imprimible de lo que ves en pantalla (respeta el filtro y el orden activos).</li>
       </ul>
       <h4>Tarjetas de estadísticas</h4>
-      <p>Total pedidos, ranking de Platos pedidos, Platos entregados, Total Bs pedidos, Total por cobrar, Total cobrado, y Vendido/planeado (si alguna Jornada del rango tiene planificación de platos).</p>
+      <p>Total pedidos, ranking de Platos pedidos, Platos entregados, Total Bs pedidos, Total por cobrar (suma de saldos), Total cobrado (suma de pagos), y Vendido/planeado (si alguna Jornada del rango tiene planificación de platos).</p>
     `,
     clientes: `
       <p>Lista de tus clientes con su historial de compras.</p>
@@ -6771,7 +7150,7 @@
         cancelado: { label: 'Cancelado', formato: v => (v ? 'Sí' : 'No') },
         jornada_id: { label: 'Jornada', formato: v => (v ? nombreJornada(v) : '— Sin jornada —') },
         notas: 'Notas',
-        es_mostrador: { label: 'Venta de mostrador', formato: v => (v ? 'Sí' : 'No') },
+        es_mostrador: { label: 'Venta del local (Caja)', formato: v => (v ? 'Sí' : 'No') },
       },
     },
     gastos: {
@@ -7260,7 +7639,7 @@
     return jornadas.filter(j => j.tipo === 'evento' && j.fecha === fechaStr);
   }
   function cantidadPedidosEnFecha(fechaStr) {
-    return pedidos.filter(p => !p.cancelado && p.fechaEntrega === fechaStr).length;
+    return pedidosYEventos().filter(p => !p.cancelado && p.fechaEntrega === fechaStr).length;
   }
 
   function irAPedidosConFecha(fechaStr) {
@@ -7772,6 +8151,7 @@
     const payload = {
       insumos, recetas, pedidos, clientes, categoriasInsumos, categoriasRecetas,
       jornadas, gastos, capitalMovimientos, categoriasGastos, donaciones,
+      pedidoPagos: [].concat(...pagosPorPedido.values()),
       exportadoEn: new Date().toISOString(), version: 1,
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
@@ -7802,6 +8182,16 @@
       // respaldos anteriores no traen subcategoria: queda vacía
       recetas = data.recetas.map(r => ({ ...r, subcategoria: typeof r.subcategoria === 'string' ? r.subcategoria : '' }));
       if (Array.isArray(data.pedidos)) pedidos = data.pedidos;
+      // respaldos anteriores no traen pagos: el estado de pago sale de "pagado" de cada pedido
+      if (Array.isArray(data.pedidoPagos)) {
+        pagosPorPedido = new Map();
+        data.pedidoPagos.forEach(pg => { if (!pagosPorPedido.has(pg.pedidoId)) pagosPorPedido.set(pg.pedidoId, []); pagosPorPedido.get(pg.pedidoId).push(pg); });
+        pagosCargados = true;
+      } else if (Array.isArray(data.pedidos)) {
+        pagosPorPedido = new Map();
+        pagosCargados = false;
+      }
+      savePagos();
       if (Array.isArray(data.clientes)) clientes = data.clientes;
       if (Array.isArray(data.categoriasInsumos)) categoriasInsumos = data.categoriasInsumos;
       if (Array.isArray(data.categoriasRecetas)) categoriasRecetas = data.categoriasRecetas;
@@ -7935,7 +8325,7 @@
     // ---------- PedidoItems / Pedidos ----------
     const pedidosOrdenados = pedidos.slice().sort((a, b) => `${a.fechaEntrega}${a.horaEntrega}`.localeCompare(`${b.fechaEntrega}${b.horaEntrega}`));
     const itemsAOA = [['Pedido', 'Cliente', 'Plato', 'Cantidad', 'Precio unitario (congelado)', 'Subtotal', 'ID Pedido', 'ID Receta']];
-    const pedidosAOA = [['N°', 'Cliente', 'Teléfono', 'Entrega', 'Jornada', 'Total', 'Pagado', 'Cancelado', 'Preparación', 'Notas', 'Total platos', 'ID']];
+    const pedidosAOA = [['N°', 'Cliente', 'Teléfono', 'Entrega', 'Jornada', 'Total', 'Pagado', 'Cancelado', 'Preparación', 'Notas', 'Total platos', 'ID', 'Monto pagado', 'Saldo', 'Estado de pago', 'Venta del local (Caja)']];
     const itemsFormulas = [];
     const pedidosFormulas = [];
     let itemRow = 1;
@@ -7954,7 +8344,7 @@
         p.numeroPedido || '', cliente.nombre, cliente.telefono || '', fechaHoraEntrega(p),
         p.jornadaId ? (nombreJornada(p.jornadaId) || '') : '',
         c.total, !!p.pagado, !!p.cancelado, PREPARACION_LABEL[p.estadoPreparacion || 'sin_accion'], p.notas || '', c.totalPlatos,
-        p.id,
+        p.id, estadoPagoPedido(p, c.total).pagado, estadoPagoPedido(p, c.total).saldo, ESTADO_PAGO_LABEL[estadoPagoPedido(p, c.total).estado], !!p.esMostrador,
       ]);
       const rIdx = pedidosAOA.length - 2;
       const excelRow = rIdx + 2;
@@ -7966,6 +8356,12 @@
 
     hojas.push({ nombre: 'PedidoItems', aoa: itemsAOA, formulas: itemsFormulas });
     hojas.push({ nombre: 'Pedidos', aoa: pedidosAOA, formulas: pedidosFormulas });
+    const pagosAOA = [['Pedido', 'Cliente', 'Fecha', 'Monto', 'Forma', 'Notas', 'Registrado por', 'ID Pedido', 'ID']];
+    pedidosOrdenados.forEach(p => pagosDePedido(p.id).forEach(pg => pagosAOA.push([
+      p.numeroPedido ? '#' + p.numeroPedido : '', clienteDePedido(p).nombre, pg.fecha, pg.monto,
+      pg.forma === 'deposito' ? 'QR / Depósito' : 'Efectivo', pg.notas || '', nombreQuienRegistro(pg.registradoPor), p.id, pg.id,
+    ])));
+    hojas.push({ nombre: 'Pagos', aoa: pagosAOA, formulas: [] });
 
     // ---------- Clientes ----------
     const clientesOrdenados = clientes.slice().sort((a, b) => a.nombre.localeCompare(b.nombre));
@@ -8553,7 +8949,12 @@
   function datosPedidoParaCaja(p) {
     const c = calcPedido(p);
     const cliente = clienteDePedido(p);
+    const ep = estadoPagoPedido(p, c.total);
     return {
+      formasPago: [...new Set(pagosDePedido(p.id).map(pg => pg.forma === 'deposito' ? 'QR / Depósito' : 'Efectivo'))].join(' y '),
+      pagadoMonto: ep.pagado,
+      saldo: ep.saldo,
+      estadoPago: ep.estado,
       id: p.id,
       numeroPedido: p.numeroPedido || null,
       esMostrador: !!p.esMostrador,
@@ -8561,7 +8962,7 @@
       telefono: p.clienteId ? (cliente.telefono || '') : '',
       fechaEntrega: p.fechaEntrega || '',
       horaEntrega: p.horaEntrega || '',
-      pagado: !!p.pagado,
+      pagado: ep.estado === 'pagado',
       tipoPago: p.tipoPago || '',
       etiquetaTipoPago: TIPO_PAGO_LABEL[p.tipoPago || ''] || '',
       estadoPreparacion: p.estadoPreparacion || 'sin_accion',
@@ -8612,6 +9013,23 @@
     nombresClientes() { return clientes.map(c => c.nombre); },
     pedido(id) { const p = pedidos.find(x => x.id === id); return p ? datosPedidoParaCaja(p) : null; },
     pedidosDeFecha(fecha) { return pedidos.filter(p => p.fechaEntrega === fecha).map(datosPedidoParaCaja); },
+    // la Caja es la única vía de venta del local: abre el mismo formulario (venta con fecha y hora de ahora)
+    abrirVentaLocal() { openPedidoModal(null, true); },
+    // cobra con registrar_pago_pedido (el disparador de la base marca "pagado" cuando corresponde)
+    registrarPago(pedidoId, monto, forma, fecha, notas) { return registrarPagoPedido(pedidoId, monto, forma, fecha || hoyLocalISO(), notas); },
+    // pagos registrados en una fecha (por fecha de pago), con el origen de su pedido
+    pagosDeFecha(fecha) {
+      const salida = [];
+      pagosPorPedido.forEach((lista, pedidoId) => {
+        const p = pedidos.find(x => x.id === pedidoId);
+        lista.filter(pg => pg.fecha === fecha).forEach(pg => salida.push({
+          ...pg, esMostrador: !!(p && p.esMostrador), cancelado: !!(p && p.cancelado),
+          numeroPedido: p ? p.numeroPedido : null, cliente: p && p.clienteId ? clienteDePedido(p).nombre : '',
+        }));
+      });
+      return salida;
+    },
+    pagosLeidos() { return pagosCargados; },
     sincronizarPedidos() { return sincronizarPedidosDesdeSupabase(); },
   };
 

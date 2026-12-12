@@ -124,7 +124,7 @@
     <span class="tab-grupo-titulo" id="tabGrupoOperacion">Operación</span>
     <div class="tab-grupo-botones">
       <button class="tab-btn active" data-view="caja">💳 Caja</button>
-      <button class="tab-btn" data-view="pedidos">🧾 Pedidos</button>
+      <button class="tab-btn" data-view="pedidos">🧾 Pedidos y eventos</button>
       <button class="tab-btn" data-view="calendario">📅 Calendario</button>
       <button class="tab-btn" data-view="clientes">👤 Clientes</button>
     </div>
@@ -215,7 +215,6 @@
   <section id="view-pedidos" class="view">
     <div class="view-toolbar">
       <button class="btn btn-primary btn-lg" id="btnNuevoPedido">+ Nuevo pedido</button>
-      <button class="btn btn-ghost btn-lg" id="btnVentaMostrador">⚡ Venta de mostrador</button>
       <button class="btn btn-ghost empuja-derecha" id="btnExportarPedidosPDF">🖨 Exportar PDF</button>
       <button class="btn btn-ghost" id="btnPapeleraPedidos">🗑 Papelera</button>
       <button class="btn btn-ghost" id="btnRestablecerAnchoPedidos" title="Volver los anchos de columna de la tabla a los valores por defecto">↺ Restablecer anchos</button>
@@ -230,6 +229,18 @@
       <input type="date" id="pedidosFiltroHasta">
       <button class="btn btn-ghost btn-sm" id="btnLimpiarFiltroFecha">✕ Limpiar filtro</button>
     </div>
+    <div class="view-toolbar filtro-fecha-row">
+      <select id="pedidosFiltroEvento" class="filtro-categoria filtro-evento" aria-label="Ver un evento"><option value="">Todos los pedidos y eventos</option></select>
+      <select id="pedidosFiltroPago" class="filtro-categoria" aria-label="Filtrar por estado de pago">
+        <option value="">Todos los pagos</option>
+        <option value="sin_pagar">Sin pagar</option>
+        <option value="parcial">Pago parcial</option>
+        <option value="pagado">Pagado</option>
+      </select>
+      <button type="button" class="btn btn-ghost btn-sm" id="btnPendientesCobro" aria-pressed="false">💰 Pendientes de cobro</button>
+    </div>
+
+    <div class="panel-evento" id="panelEvento" hidden></div>
 
     <div class="stats-row" id="statsPedidos"></div>
 
@@ -241,12 +252,12 @@
             <th class="th-sortable" data-sort="cliente">Cliente <span class="sort-indicador"></span></th>
             <th>Teléfono</th>
             <th>Platos</th>
-            <th class="th-sortable" data-sort="entrega">Entrega <span class="sort-indicador"></span></th>
+            <th class="th-sortable" data-sort="entrega">Fecha de entrega <span class="sort-indicador"></span></th>
             <th class="th-sortable" data-sort="jornada">Jornada/Evento <span class="sort-indicador"></span></th>
             <th class="th-sortable" data-sort="total">Total <span class="sort-indicador"></span></th>
             <th class="th-sortable" data-sort="pago">Pago <span class="sort-indicador"></span></th>
-            <th class="th-sortable" data-sort="tipoPago">Tipo de pago <span class="sort-indicador"></span></th>
             <th class="th-sortable" data-sort="preparacion">Preparación <span class="sort-indicador"></span></th>
+            <th class="th-sortable" data-sort="entregaEstado">Entrega <span class="sort-indicador"></span></th>
             <th class="th-sortable" data-sort="cancelado">Cancelado <span class="sort-indicador"></span></th>
             <th>Notas</th>
             <th class="col-actions">Acciones</th>
@@ -823,7 +834,7 @@
         <label id="labelPedidoCliente">Cliente *</label>
         <div style="display:flex;gap:8px">
           <input type="text" id="pedidoClienteNombre" list="listaClientesSugeridos" style="flex:1" class="input-mayusculas" placeholder="Escribe el nombre del cliente...">
-          <!-- sin "required": ahora es condicional (opcional en Venta de mostrador) -- la
+          <!-- sin "required": ahora es condicional (opcional en la venta del local de la Caja) -- la
                validación real vive en el submit de formPedido en app.js. -->
           <datalist id="listaClientesSugeridos"></datalist>
           <button type="button" class="btn btn-ghost btn-sm" id="btnNuevoClienteDesdePedido">+ Nuevo cliente</button>
@@ -855,23 +866,6 @@
         <div class="summary-panel" id="resumenPlanPedidoJornada" style="margin-top:8px" hidden></div>
       </div>
 
-      <div class="form-row form-row-split">
-        <div>
-          <label style="display:flex;align-items:center;gap:8px;cursor:pointer">
-            <input type="checkbox" id="pedidoPagado" style="width:auto">
-            Ya cobrado
-          </label>
-        </div>
-        <div>
-          <label>Método de pago</label>
-          <select id="pedidoTipoPago">
-            <option value="">Sin especificar</option>
-            <option value="efectivo">💵 Efectivo</option>
-            <option value="deposito">📱 QR / Depósito</option>
-          </select>
-        </div>
-      </div>
-      <p class="field-note">Son independientes: el cliente puede elegir un método de pago sin que el pedido esté cobrado todavía (ej. "pagará en efectivo al recoger"). Para cambiar el estado después de crear el pedido, también podés usar los botones "Pago"/"Tipo de pago" en la tabla.</p>
 
       <div class="form-row">
         <label>Platos del pedido</label>
@@ -899,9 +893,66 @@
 
       <div class="summary-panel" id="resumenPedido"></div>
 
+      <section class="pedido-pagos" id="pedidoPagosSeccion" aria-label="Pagos del pedido">
+        <div class="pedido-pagos-cab"><h4>Pagos</h4><span id="pedidoPagoInsignia"></span></div>
+        <div class="pedido-pagos-totales" id="pedidoPagosTotales"></div>
+        <ul class="pedido-pagos-lista" id="pedidoPagosLista"></ul>
+        <button type="button" class="btn btn-ghost btn-sm" id="btnRegistrarPagoPedido">+ Registrar pago</button>
+        <div class="pedido-pago-inicial" id="pedidoPagoInicial" hidden>
+          <label for="pedidoPagoInicialMonto">Pago inicial (opcional)</label>
+          <div class="pedido-pago-inicial-fila">
+            <input type="number" id="pedidoPagoInicialMonto" min="0" step="any" inputmode="decimal" placeholder="Bs">
+            <select id="pedidoPagoInicialForma" aria-label="Forma del pago inicial">
+              <option value="efectivo">💵 Efectivo</option>
+              <option value="deposito">📱 QR</option>
+            </select>
+          </div>
+          <p class="field-note">Se registra como un pago al guardar. Después puedes registrar más pagos.</p>
+        </div>
+      </section>
+
       <div class="modal-footer">
         <button type="button" class="btn btn-ghost" data-close-modal="modalPedido">Cancelar</button>
         <button type="submit" class="btn btn-primary">Guardar pedido</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- ================= MODAL REGISTRAR PAGO ================= -->
+<div class="modal-backdrop" id="modalRegistrarPago" hidden>
+  <div class="modal">
+    <div class="modal-header">
+      <h2 id="registrarPagoTitulo">Registrar pago</h2>
+    </div>
+    <form id="formRegistrarPago" novalidate>
+      <p class="registrar-pago-resumen" id="registrarPagoResumen"></p>
+      <div class="form-row form-row-split">
+        <div>
+          <label for="registrarPagoMonto">Monto (Bs)</label>
+          <input type="number" id="registrarPagoMonto" min="0" step="any" inputmode="decimal" required>
+        </div>
+        <div>
+          <label for="registrarPagoFecha">Fecha</label>
+          <input type="date" id="registrarPagoFecha" required>
+        </div>
+      </div>
+      <div class="form-row">
+        <label>Forma de pago</label>
+        <div class="pago-formas" role="radiogroup" aria-label="Forma de pago">
+          <button type="button" class="pago-forma activo" role="radio" aria-checked="true" data-forma="efectivo">💵 Efectivo</button>
+          <button type="button" class="pago-forma" role="radio" aria-checked="false" data-forma="deposito">📱 QR</button>
+        </div>
+      </div>
+      <div class="form-row">
+        <label for="registrarPagoNotas">Notas (opcional)</label>
+        <input type="text" id="registrarPagoNotas" placeholder="Ej: adelanto, saldo al entregar...">
+      </div>
+      <p class="pago-advertencia" id="registrarPagoAdvertencia" role="alert" hidden></p>
+      <p class="auth-error" id="registrarPagoError" role="alert" hidden></p>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-ghost" data-close-modal="modalRegistrarPago">Cancelar</button>
+        <button type="submit" class="btn btn-primary" id="btnGuardarPago">Registrar pago</button>
       </div>
     </form>
   </div>
@@ -920,7 +971,7 @@
         <table class="data-table">
           <thead>
             <tr>
-              <th>N.°</th><th>Entrega</th><th>Platos</th><th>Total</th><th>Pago</th><th>Tipo de pago</th>
+              <th>N.°</th><th>Entrega</th><th>Platos</th><th>Total</th><th>Pago</th><th>Saldo</th>
             </tr>
           </thead>
           <tbody id="tbodyHistorialPedidosCliente"></tbody>
