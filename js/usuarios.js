@@ -20,9 +20,9 @@
     { valor: 'cocina', etiqueta: 'Cocina', explica: 'Ve los Pedidos y solo cambia su Preparación; consulta el Calendario y las Recetas (nombre, foto, ingredientes y preparación), sin costos ni márgenes.' },
   ];
   const ETIQUETA = Object.fromEntries(ROLES.map(r => [r.valor, r.etiqueta]));
-  const RE_NICK = /^[A-Za-z0-9.\-]{3,30}$/;
-  // al editar: de 3 a 30 entre minúsculas, números, punto, guion y guion bajo
-  const RE_NICK_EDITAR = /^[a-z0-9._-]{3,30}$/;
+  // nombre de usuario (al crear y al editar): de 3 a 30 entre minúsculas, números, punto, guion y guion bajo
+  const RE_NICK = /^[a-z0-9._-]{3,30}$/;
+  const MSJ_NICK = 'El nombre de usuario debe tener de 3 a 30 caracteres: letras minúsculas, números, punto, guion o guion bajo.';
 
   let usuarios = [];
   let cargando = false;
@@ -122,6 +122,8 @@
     // las contraseñas no quedan en el campo al cerrar
     m.querySelectorAll('input[type="password"], input[data-clave]').forEach(i => { i.value = ''; i.type = 'password'; });
     m.querySelectorAll('[data-toggle-password]').forEach(b => { b.textContent = '👁'; b.title = 'Mostrar contraseña'; b.setAttribute('aria-label', 'Mostrar contraseña'); });
+    // el mensaje de error no queda para la próxima vez que se abra
+    m.querySelectorAll('.auth-error').forEach(p => { p.hidden = true; p.textContent = ''; });
   }
   const campoClave = (id, etiqueta) => `
     <label for="${id}">${etiqueta}</label>
@@ -133,10 +135,10 @@
 
   crearModal('modalNuevoUsuario', '+ Nuevo usuario', `
       <div class="form-row"><label for="nuevoUsuarioNombre">Nombre</label>
-        <input type="text" id="nuevoUsuarioNombre" autocomplete="off" required placeholder="Ej: María Gómez"></div>
+        <input type="text" id="nuevoUsuarioNombre" class="sin-auto-mayuscula" autocomplete="off" autocapitalize="off" required placeholder="Ej: maria gomez"></div>
       <div class="form-row"><label for="nuevoUsuarioNick">Nombre de usuario</label>
         <input type="text" id="nuevoUsuarioNick" class="sin-auto-mayuscula" autocomplete="off" autocapitalize="off" spellcheck="false" required placeholder="Ej: maria.gomez">
-        <p class="field-note">De 3 a 30 caracteres: letras, números, punto o guion.</p></div>
+        <p class="field-note">De 3 a 30 caracteres: letras minúsculas, números, punto, guion o guion bajo.</p></div>
       <div class="form-row"><label for="nuevoUsuarioEmail">Correo</label>
         <input type="email" id="nuevoUsuarioEmail" class="sin-auto-mayuscula" autocomplete="off" autocapitalize="off" required placeholder="Ej: maria@correo.com"></div>
       <div class="form-row">${campoClave('nuevoUsuarioClave', 'Contraseña inicial')}</div>
@@ -156,7 +158,7 @@
   crearModal('modalEditarUsuario', 'Editar usuario', `
       <p class="usuarios-para">Correo: <b id="editarUsuarioCorreo"></b></p>
       <div class="form-row"><label for="editarUsuarioNombre">Nombre</label>
-        <input type="text" id="editarUsuarioNombre" autocomplete="off" required placeholder="Ej: María Gómez"></div>
+        <input type="text" id="editarUsuarioNombre" class="sin-auto-mayuscula" autocomplete="off" autocapitalize="off" required placeholder="Ej: maria gomez"></div>
       <div class="form-row"><label for="editarUsuarioNick">Nombre de usuario</label>
         <input type="text" id="editarUsuarioNick" class="sin-auto-mayuscula" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Ej: maria.gomez">
         <p class="field-note">De 3 a 30 caracteres: letras minúsculas, números, punto, guion o guion bajo.</p></div>
@@ -286,11 +288,14 @@
 
   // ---- editar nombre y nombre de usuario ----
   const inputNickEditar = document.getElementById('editarUsuarioNick');
-  inputNickEditar.addEventListener('input', () => {
-    // a minúsculas mientras escribes, sin mover el cursor
-    const ini = inputNickEditar.selectionStart, fin = inputNickEditar.selectionEnd;
-    const v = inputNickEditar.value.toLowerCase();
-    if (v !== inputNickEditar.value) { inputNickEditar.value = v; try { inputNickEditar.setSelectionRange(ini, fin); } catch (e) {} }
+  // nombre de usuario a minúsculas mientras escribes, sin mover el cursor (Nuevo y Editar)
+  ['editarUsuarioNick', 'nuevoUsuarioNick'].forEach(id => {
+    const input = document.getElementById(id);
+    input.addEventListener('input', () => {
+      const ini = input.selectionStart, fin = input.selectionEnd;
+      const v = input.value.toLowerCase();
+      if (v !== input.value) { input.value = v; try { input.setSelectionRange(ini, fin); } catch (e) {} }
+    });
   });
   function bloquearPantalla(bloquear) {
     // mientras se guarda no se puede tocar otra acción (tabla, Nuevo usuario, Actualizar ni la ventana)
@@ -306,7 +311,7 @@
     const nickname = inputNickEditar.value.trim().toLowerCase();
     let problema = '';
     if (!nombre) problema = 'Escribe el nombre.';
-    else if (!RE_NICK_EDITAR.test(nickname)) problema = 'El nombre de usuario debe tener de 3 a 30 caracteres: letras minúsculas, números, punto, guion o guion bajo.';
+    else if (!RE_NICK.test(nickname)) problema = MSJ_NICK;
     if (problema) { err.textContent = problema; err.hidden = false; return; }
     err.hidden = true;
     guardandoEdicion = true;
@@ -369,13 +374,13 @@
     e.preventDefault();
     const err = document.getElementById('nuevoUsuarioError');
     const nombre = document.getElementById('nuevoUsuarioNombre').value.trim();
-    const nickname = document.getElementById('nuevoUsuarioNick').value.trim();
+    const nickname = document.getElementById('nuevoUsuarioNick').value.trim().toLowerCase();
     const email = document.getElementById('nuevoUsuarioEmail').value.trim();
     const clave = document.getElementById('nuevoUsuarioClave');
     const rol = document.getElementById('nuevoUsuarioRol').value;
     let problema = '';
     if (!nombre) problema = 'Escribe el nombre.';
-    else if (!RE_NICK.test(nickname)) problema = 'El nombre de usuario debe tener de 3 a 30 caracteres: letras, números, punto o guion.';
+    else if (!RE_NICK.test(nickname)) problema = MSJ_NICK;
     else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) problema = 'Escribe un correo válido.';
     else if (clave.value.length < 8) problema = 'La contraseña inicial debe tener al menos 8 caracteres.';
     else if (!ETIQUETA[rol]) problema = 'Elige un rol.';
