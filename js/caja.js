@@ -244,6 +244,7 @@
         subcategoria: (f.subcategoria || '').trim(),
         precio: f.precio_venta === null || f.precio_venta === undefined ? null : Number(f.precio_venta),
         disponible: !!f.disponible_caja,
+        confirmado: !!f.disponible_caja, // último valor que la base confirmó (para revertir)
       }));
       // si un producto del pedido en curso dejó de estar en la caja, se avisa (no se quita solo)
     } catch (err) {
@@ -1163,25 +1164,69 @@
     contElegir.innerHTML = html;
   }
   inputBuscarElegir.addEventListener('input', renderElegir);
+  // Cada interruptor cambia al instante en pantalla (sin bloquearse) y se guarda por detrás.
+  // - Tiempo límite: si la base no responde en 8 s, se avisa y se relee el valor real (la base
+  //   pudo haber guardado aunque la respuesta se perdiera).
+  // - Toques repetidos: solo la respuesta del último toque de cada producto decide lo que se ve.
+  // - Pase lo que pase (error, excepción), el interruptor queda usable y la caja se repinta.
+  const TIEMPO_LIMITE_MS = 8000;
+  const ultimoToqueElegir = new Map(); // id de receta -> número del último toque
+  function conTiempoLimite(promesa, ms) {
+    let t;
+    const limite = new Promise((_, rechazar) => {
+      t = setTimeout(() => { const err = new Error('La base no respondió a tiempo'); err.tiempoLimite = true; rechazar(err); }, ms);
+    });
+    return Promise.race([Promise.resolve(promesa), limite]).finally(() => clearTimeout(t));
+  }
+  function pintarInterruptor(p) {
+    const chk = contElegir.querySelector('[data-elegir="' + (window.CSS && CSS.escape ? CSS.escape(p.id) : p.id) + '"]');
+    if (chk) { chk.checked = !!p.disponible; chk.disabled = !precioValido(p.precio); }
+  }
+  function repintarCaja() {
+    try { renderProductos(); } catch (err) { console.warn('Caja: no se pudieron repintar los productos', err); }
+  }
+  async function releerDisponible(p) {
+    try {
+      const { data, error } = await conTiempoLimite(
+        window.supabaseClient.from('recetas').select('disponible_caja').eq('id', p.id).maybeSingle(), TIEMPO_LIMITE_MS);
+      if (error || !data) return false;
+      p.disponible = p.confirmado = !!data.disponible_caja;
+      return true;
+    } catch (err) { return false; }
+  }
   contElegir.addEventListener('change', async e => {
     const chk = e.target.closest('[data-elegir]');
     if (!chk) return;
     const p = productos.find(x => x.id === chk.dataset.elegir);
     if (!p) return;
     const nuevo = chk.checked;
-    chk.disabled = true;
+    const toque = (ultimoToqueElegir.get(p.id) || 0) + 1;
+    ultimoToqueElegir.set(p.id, toque);
+    const esElUltimo = () => ultimoToqueElegir.get(p.id) === toque;
+    p.disponible = nuevo; // al instante; se revierte solo si falla
+    repintarCaja();
     try {
-      const { error } = await window.supabaseClient.from('recetas').update({ disponible_caja: nuevo }).eq('id', p.id);
+      const { error } = await conTiempoLimite(
+        window.supabaseClient.from('recetas').update({ disponible_caja: nuevo }).eq('id', p.id), TIEMPO_LIMITE_MS);
       if (error) throw error;
-      p.disponible = nuevo;
-      aviso(nuevo ? `“${p.nombre}” ahora está en la caja` : `“${p.nombre}” ya no está en la caja`);
+      p.confirmado = nuevo;
+      if (esElUltimo()) aviso(nuevo ? `“${p.nombre}” ahora está en la caja` : `“${p.nombre}” ya no está en la caja`);
     } catch (err) {
-      console.error('Caja: no se pudo guardar disponible_caja', err);
-      chk.checked = !nuevo;
-      aviso(`No se pudo guardar el cambio: ${err.message || err}`);
+      console.warn('Caja: no se pudo guardar disponible_caja', err);
+      if (!esElUltimo()) return; // hay un toque más nuevo en camino: ese decide
+      if (err && err.tiempoLimite) {
+        p.disponible = p.confirmado;
+        const releido = await releerDisponible(p);
+        if (esElUltimo()) aviso(releido
+          ? `La base no respondió a tiempo. Se volvió a leer: “${p.nombre}” ${p.disponible ? 'está' : 'no está'} en la caja.`
+          : 'La base no respondió a tiempo: revisa tu conexión y vuelve a intentarlo.');
+      } else {
+        p.disponible = p.confirmado;
+        aviso(`No se pudo guardar el cambio: ${(err && err.message) || err}`);
+      }
     } finally {
-      chk.disabled = !precioValido(p.precio);
-      renderProductos();
+      if (esElUltimo()) pintarInterruptor(p);
+      repintarCaja();
     }
   });
   document.getElementById('cajaBtnElegir').addEventListener('click', () => {

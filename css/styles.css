@@ -808,8 +808,10 @@ body.resizing-cols *{cursor:col-resize !important}
 .caja-elegir-lista{list-style:none;margin:0 0 14px;padding:0;display:flex;flex-direction:column;gap:6px}
 .caja-elegir-item{border:1px solid var(--border);border-radius:10px;background:var(--surface-alt)}
 .caja-elegir-item.sin-precio{opacity:.6}
-.caja-switch{display:flex;align-items:center;gap:12px;padding:10px 12px;min-height:56px;cursor:pointer}
-.caja-switch input{position:absolute;opacity:0;width:1px;height:1px}
+/* position:relative: el control invisible queda dentro de su fila; si no, al enfocarlo el
+   navegador desplazaba toda la ventana fuera de la vista (parecía que la pantalla se bloqueaba) */
+.caja-switch{position:relative;display:flex;align-items:center;gap:12px;padding:10px 12px;min-height:56px;cursor:pointer}
+.caja-switch input{position:absolute;top:50%;left:12px;margin:0;opacity:0;width:1px;height:1px;pointer-events:none}
 .caja-switch-pista{
   flex:none;position:relative;width:52px;height:30px;border-radius:999px;background:var(--border);transition:background .15s;
 }
