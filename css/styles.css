@@ -744,6 +744,7 @@ body.resizing-cols *{cursor:col-resize !important}
   display:flex;flex-direction:column;justify-content:space-between;align-items:flex-start;gap:8px;text-align:left;
   background:var(--surface);color:var(--text);border:1px solid var(--border);box-shadow:var(--shadow);
   font-family:inherit;touch-action:manipulation;-webkit-tap-highlight-color:transparent;
+  -webkit-touch-callout:none;-webkit-user-select:none;user-select:none; /* mantener presionado resta, sin menú ni selección */
 }
 .caja-producto:hover{border-color:var(--accent)}
 .caja-producto:active{transform:scale(.97)}

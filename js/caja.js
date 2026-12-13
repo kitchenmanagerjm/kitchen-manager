@@ -317,12 +317,55 @@
     });
     contProductos.innerHTML = html;
   }
+  // Clic (o toque): suma 1. Clic derecho: resta 1 (sin el menú del navegador, solo sobre los
+  // botones de producto). En tablet y celular, mantener presionado ~500 ms también resta 1, y
+  // ese toque largo no suma al soltar.
+  const PULSACION_LARGA_MS = 500;
+  let pulsacion = null;          // { id, timer, x, y } mientras se mantiene presionado un producto
+  let ignorarClic = false;       // tras una pulsación larga, el clic que llega al soltar no suma
+  let restoPorPulsacionEn = 0;   // para no restar dos veces si el navegador también abre el menú
+  function cancelarPulsacion() {
+    if (pulsacion) { clearTimeout(pulsacion.timer); pulsacion = null; }
+  }
   contProductos.addEventListener('click', e => {
     const b = e.target.closest('[data-producto]');
     if (!b) return;
+    if (ignorarClic) { ignorarClic = false; return; }
     const p = productos.find(x => x.id === b.dataset.producto);
     if (p) agregar(p);
   });
+  contProductos.addEventListener('contextmenu', e => {
+    const b = e.target.closest('[data-producto]');
+    if (!b) return; // fuera de los botones de producto se conserva el menú del navegador
+    e.preventDefault();
+    if (pulsacion) { // el navegador táctil abrió el menú antes que nuestro temporizador: se resta acá
+      cancelarPulsacion();
+      restoPorPulsacionEn = Date.now();
+      ignorarClic = true;
+      restar(b.dataset.producto);
+      return;
+    }
+    if (Date.now() - restoPorPulsacionEn < 1500) return; // ya restó la pulsación larga
+    restar(b.dataset.producto);
+  });
+  contProductos.addEventListener('pointerdown', e => {
+    if (e.pointerType === 'mouse') return; // con mouse se usa el clic derecho
+    const b = e.target.closest('[data-producto]');
+    if (!b) return;
+    cancelarPulsacion();
+    ignorarClic = false; // cada toque nuevo empieza limpio (solo se ignora el clic de la misma pulsación)
+    const id = b.dataset.producto;
+    pulsacion = { id, x: e.clientX, y: e.clientY, timer: setTimeout(() => {
+      pulsacion = null;
+      restoPorPulsacionEn = Date.now();
+      ignorarClic = true;
+      restar(id);
+    }, PULSACION_LARGA_MS) };
+  });
+  contProductos.addEventListener('pointermove', e => {
+    if (pulsacion && Math.hypot(e.clientX - pulsacion.x, e.clientY - pulsacion.y) > 12) cancelarPulsacion(); // está desplazando
+  });
+  ['pointerup', 'pointercancel', 'pointerleave'].forEach(t => contProductos.addEventListener(t, cancelarPulsacion));
 
   // ---------------- pedido en curso ----------------
   function agregar(p) {
@@ -331,13 +374,21 @@
     else pedido.push({ id: p.id, nombre: p.nombre, precio: p.precio, cantidad: 1 });
     renderPedido();
   }
+  // resta 1 de un producto del pedido en curso; en 0 sale del pedido. Si no está, no hace nada.
+  function restar(id) {
+    const it = pedido.find(x => x.id === id);
+    if (!it) return;
+    it.cantidad -= 1;
+    if (it.cantidad <= 0) pedido = pedido.filter(x => x !== it);
+    renderPedido();
+  }
   function totalPedido() { return pedido.reduce((s, it) => s + it.precio * it.cantidad, 0); }
   function cantidadPedido() { return pedido.reduce((s, it) => s + it.cantidad, 0); }
 
   const contItems = document.getElementById('cajaItems');
   function renderPedido() {
     if (!pedido.length) {
-      contItems.innerHTML = '<p class="caja-vacio">Toca un producto para agregarlo.</p>';
+      contItems.innerHTML = '<p class="caja-vacio">Toca un producto para sumarlo; clic derecho (o mantenlo presionado en tablet) para restar uno.</p>';
     } else {
       contItems.innerHTML = pedido.map(it => `
         <div class="caja-item" data-item="${esc(it.id)}">

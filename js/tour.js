@@ -29,7 +29,7 @@
     {
       vista: 'caja', objetivo: '#view-caja .caja-toolbar',
       titulo: 'Vende rápido en la Caja',
-      texto: 'Toca los productos y cobra con un botón; al cobrar sale la nota de entrega numerada para imprimir. Con «Elegir productos» decides qué se vende hoy y con «Consultar precios» buscas un precio sin salir de la venta.',
+      texto: 'Toca un producto para sumarlo; clic derecho (o mantenlo presionado en tablet) para restar uno. Después cobra con un botón; al cobrar sale la nota de entrega numerada para imprimir. Con «Elegir productos» decides qué se vende hoy y con «Consultar precios» buscas un precio sin salir de la venta.',
     },
     {
       vista: 'pedidos', objetivo: '#btnNuevoPedido',
