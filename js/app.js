@@ -3345,6 +3345,8 @@
       notas: fila.notas || '',
       cancelado: !!fila.cancelado,
       motivoAnulacion: fila.motivo_anulacion || '',
+      anuladoAt: fila.anulado_at || null,
+      anuladoPor: fila.anulado_por || null,
       jornadaId: fila.jornada_id || null,
       esMostrador: !!fila.es_mostrador,
       items: filasItems
@@ -4326,7 +4328,8 @@
 
   // Anular (en vez de cancelar o borrar): motivo obligatorio y función anular_pedido de la base,
   // que deja cancelado = true y guarda el motivo. Un pedido anulado no cuenta en totales ni saldos.
-  // Cocina no anula; solo el administrador puede reactivarlo.
+  // Cocina no anula; solo el administrador puede reactivarlo (función reactivar_pedido, que
+  // también borra motivo, fecha y autor de la anulación; el historial los conserva).
   function refrescarTrasCambioDePedido() {
     savePedidos();
     renderPedidos();
@@ -4350,6 +4353,8 @@
         }
         p.cancelado = true;
         p.motivoAnulacion = motivo;
+        p.anuladoAt = new Date().toISOString();
+        p.anuladoPor = window.SUPABASE_USER_ID || null;
         refrescarTrasCambioDePedido();
       },
     });
@@ -4361,14 +4366,18 @@
     if (!confirm(`¿Reactivar el pedido de "${clienteDePedido(p).nombre}"? Volverá a contar en los totales y saldos.`)) return;
     if (esUuid(id)) {
       try {
-        await actualizarCamposPedidoEnSupabase(id, { cancelado: false });
+        const { error } = await window.supabaseClient.rpc('reactivar_pedido', { p_id: id });
+        if (error) throw error;
       } catch (err) {
-        console.error(err);
+        console.warn('No se pudo reactivar el pedido:', err);
         showToast(`No se pudo reactivar el pedido: ${err.message || err}`);
         return;
       }
     }
     p.cancelado = false;
+    p.motivoAnulacion = '';
+    p.anuladoAt = null;
+    p.anuladoPor = null;
     refrescarTrasCambioDePedido();
     showToast('Pedido reactivado');
   }
@@ -7265,15 +7274,7 @@
       monto: { label: 'Monto', formato: money },
       notas: 'Notas',
     },
-    compras_lotes: {
-      insumo_id: { label: 'Insumo', formato: v => nombreInsumoPorId(v) || '—' },
-      cantidad: 'Cantidad',
-      precio: { label: 'Precio', formato: money },
-      monto: { label: 'Monto', formato: money },
-      total: { label: 'Total', formato: money },
-      proveedor: 'Proveedor',
-      fecha: { label: 'Fecha', formato: v => fecha(v) },
-    },
+    compras_lotes: { nombre: 'Nombre' },
     usuarios_roles: {
       nombre: 'Nombre', rol: 'Rol', nickname: 'Usuario',
       activo: { label: 'Activo', formato: siNo },
@@ -7384,21 +7385,22 @@
     const frase = frasePedido({ cliente_id: p.clienteId, numero_pedido: p.numeroPedido, es_mostrador: p.esMostrador });
     return frase.replace(/^el /, 'del ').replace(/^la /, 'de la ');
   }
-  function compraDeInsumo(d) {
-    const nombre = nombreInsumoPorId(d.insumo_id) || d.insumo_nombre || d.nombre || '';
-    return nombre ? ` (${nombre})` : '';
-  }
+  // piezas opcionales de una frase: si el dato falta o viene vacío, esa parte se omite
+  const hay = v => v !== null && v !== undefined && String(v).trim() !== '';
+  const conNombre = v => (hay(v) ? ` ${String(v).trim()}` : '');
+  const deMonto = v => (hay(v) && isFinite(Number(v)) ? ` de ${money(Number(v))}` : '');
+  const nombreCompra = d => (hay(d.nombre) ? ` «${String(d.nombre).trim()}»` : '');
   const AUDITORIA_QUE = {
     pedidos: frasePedido,
-    pedido_pagos: d => `el pago de ${money(d.monto)} ${frasePedidoPorId(d.pedido_id)}`,
-    recetas: d => `la receta ${d.nombre || '(sin nombre)'}`,
-    insumos: d => `el insumo ${d.nombre || '(sin nombre)'}`,
-    clientes: d => `el cliente ${d.nombre || '(sin nombre)'}`,
-    gastos: d => `el gasto ${d.concepto || '(sin concepto)'} de ${money(d.monto)}`,
-    jornadas: d => `la jornada ${d.nombre || '(sin nombre)'}`,
-    capital_movimientos: d => `el ${d.tipo === 'retiro' ? 'retiro' : 'aporte'} de capital de ${money(d.monto)}`,
-    donaciones_jornada: d => `la donación ${d.concepto ? d.concepto + ' ' : ''}de ${money(d.monto)}`,
-    compras_lotes: d => `la compra de insumo${compraDeInsumo(d)}`,
+    pedido_pagos: d => `el pago${deMonto(d.monto)} ${frasePedidoPorId(d.pedido_id)}`,
+    recetas: d => `la receta${conNombre(d.nombre)}`,
+    insumos: d => `el insumo${conNombre(d.nombre)}`,
+    clientes: d => `el cliente${conNombre(d.nombre)}`,
+    gastos: d => `el gasto${conNombre(d.concepto)}${deMonto(d.monto)}`,
+    jornadas: d => `la jornada${conNombre(d.nombre)}`,
+    capital_movimientos: d => `el ${d.tipo === 'retiro' ? 'retiro' : 'aporte'} de capital${deMonto(d.monto)}`,
+    donaciones_jornada: d => `la donación${conNombre(d.concepto)}${deMonto(d.monto)}`,
+    compras_lotes: d => `la compra${nombreCompra(d)}`,
     usuarios_roles: d => `el usuario ${nombreUsuarioRol(d)}`,
   };
   function fraseUsuarioEditado(a, n) {
@@ -7420,7 +7422,7 @@
     const que = AUDITORIA_QUE[fila.tabla];
     if (!info || !que) return `${info ? info.verbo : (fila.accion || 'Cambio')} en ${AUDITORIA_TABLA_LABEL[fila.tabla] || fila.tabla}`;
     if (fila.tabla === 'pedido_pagos' && fila.accion === 'crear') return `Registró ${que(d)}`;
-    if (fila.tabla === 'compras_lotes' && fila.accion === 'crear') return `Registró una compra de insumo${compraDeInsumo(d)}`;
+    if (fila.tabla === 'compras_lotes' && fila.accion === 'crear') return hay(d.nombre) ? `Registró la compra${nombreCompra(d)}` : 'Registró una compra';
     if (fila.tabla === 'pedidos' && fila.accion === 'crear' && d.es_mostrador && !clienteDeDatosPedido(d)) return `Registró ${frasePedido(d)}`;
     if (fila.tabla === 'usuarios_roles' && fila.accion === 'editar') return fraseUsuarioEditado(a, n);
     if (fila.accion === 'anular') return `${info.verbo} ${que(d)}${d.motivo_anulacion ? ` (motivo: ${d.motivo_anulacion})` : ''}`;
@@ -7430,6 +7432,23 @@
   // ---- detalle: cambios (editar) o copia de lo eliminado (desplegable) ----
   const cant = v => Number(v) || 0;
   function listaHTML(items) { return items.length ? `<ul>${items.map(x => `<li>${x}</li>`).join('')}</ul>` : '<p class="cell-muted">Nada.</p>'; }
+  // ingrediente: insumo_nombre, cantidad y unidad (lo que falte se omite)
+  function lineaIngrediente(i) {
+    const nombre = hay(i.insumo_nombre) ? i.insumo_nombre : (nombreInsumoPorId(i.insumo_id) || '(insumo)');
+    const unidad = hay(i.unidad) ? (UNITS[i.unidad] ? UNITS[i.unidad].label : i.unidad) : '';
+    const cantidadTxt = hay(i.cantidad) ? [String(Number(i.cantidad)).replace('.', ','), unidad].filter(Boolean).join(' ') : '';
+    return esc(nombre) + (cantidadTxt ? ` — ${esc(cantidadTxt)}` : '');
+  }
+  // otro costo: concepto, cantidad y precio_unitario; el monto es cantidad × precio_unitario
+  function lineaOtroCosto(o) {
+    const partes = [hay(o.concepto) ? esc(o.concepto) : '(costo)'];
+    const c = hay(o.cantidad) && isFinite(Number(o.cantidad)) ? Number(o.cantidad) : null;
+    const pu = hay(o.precio_unitario) && isFinite(Number(o.precio_unitario)) ? Number(o.precio_unitario) : null;
+    if (c !== null && pu !== null) partes.push(`${String(c).replace('.', ',')} × ${money(pu)} = ${money(c * pu)}`);
+    else if (pu !== null) partes.push(money(pu));
+    else if (c !== null) partes.push(`cantidad ${String(c).replace('.', ',')}`);
+    return partes.join(' — ');
+  }
   function copiaEliminadaHTML(tabla, d) {
     if (tabla === 'pedidos') {
       const c = d._cliente || {};
@@ -7449,11 +7468,11 @@
       const ingredientes = Array.isArray(d._ingredientes) ? d._ingredientes : [];
       const otros = Array.isArray(d._otros_costos) ? d._otros_costos : [];
       return `
-        <p><b>Receta:</b> ${esc(d.nombre || '(sin nombre)')}${d.categoria ? ' · ' + esc(d.categoria) : ''}${d.precio_venta ? ' · ' + money(d.precio_venta) : ''}</p>
+        <p><b>Receta:</b> ${esc(hay(d.nombre) ? d.nombre : '(sin nombre)')}${hay(d.categoria) ? ' · ' + esc(d.categoria) : ''}${hay(d.precio_venta) ? ' · ' + money(d.precio_venta) : ''}</p>
         <p><b>Ingredientes</b></p>
-        ${listaHTML(ingredientes.map(i => `${esc(i.insumo_nombre || nombreInsumoPorId(i.insumo_id) || '(insumo)')} — ${cant(i.cantidad)} ${esc(UNITS[i.unidad] ? UNITS[i.unidad].label : (i.unidad || ''))}`))}
+        ${listaHTML(ingredientes.map(lineaIngrediente))}
         <p><b>Otros costos</b></p>
-        ${listaHTML(otros.map(o => `${esc(o.concepto || o.nombre || o.descripcion || '(costo)')} — ${money(o.monto ?? o.costo ?? o.valor ?? 0)}`))}`;
+        ${listaHTML(otros.map(lineaOtroCosto))}`;
     }
     const camposCfg = AUDITORIA_CAMPOS[tabla] || {};
     return listaHTML(Object.keys(d).filter(k => campoVisible(k) && k !== 'deleted_at' && d[k] !== null && d[k] !== '')
@@ -9291,9 +9310,9 @@
       return salida;
     },
     pagosLeidos() { return pagosCargados; },
-    // "Anuladas" del cierre: pagos anulados ese día (por fecha de anulación) y pedidos anulados
-    // con entrega ese día o anulados ese día según el historial (el historial solo lo lee el
-    // administrador: para el resto ni se consulta y se cuentan los de entrega ese día).
+    // "Anuladas" del cierre: pagos y pedidos anulados ese día, por su fecha de anulación
+    // (pedido_pagos.anulado_at y pedidos.anulado_at); "quién" sale de anulado_por con el mismo
+    // nombre que se usa para los pagos. No consulta el historial: lo ve también el cajero.
     async anuladasDelDia(fecha) {
       const pedidoRef = p => ({ numeroPedido: p ? p.numeroPedido : null, cliente: p && p.clienteId ? clienteDePedido(p).nombre : '', esMostrador: !!(p && p.esMostrador) });
       const pagos = [];
@@ -9303,17 +9322,8 @@
           ...pedidoRef(p), monto: pg.monto, forma: pg.forma, motivo: pg.motivoAnulacion || '', quien: pg.anuladoPor ? nombreQuienRegistro(pg.anuladoPor) : '',
         }));
       });
-      const quienPorPedido = new Map();
-      if (rolActual() === 'administrador') try {
-        const desde = new Date(fecha + 'T00:00:00'), hasta = new Date(fecha + 'T23:59:59.999');
-        const { data, error } = await window.supabaseClient.from('auditoria')
-          .select('registro_id, usuario_id, usuario_email, created_at')
-          .eq('tabla', 'pedidos').eq('accion', 'anular')
-          .gte('created_at', desde.toISOString()).lte('created_at', hasta.toISOString());
-        if (!error) (data || []).forEach(f => quienPorPedido.set(f.registro_id, nombresUsuarios.get(f.usuario_id) || f.usuario_email || ''));
-      } catch (e) { /* sin historial: solo los de entrega ese día */ }
-      const listaPedidos = pedidos.filter(p => p.cancelado && (p.fechaEntrega === fecha || quienPorPedido.has(p.id))).map(p => ({
-        ...pedidoRef(p), monto: calcPedido(p).total, motivo: p.motivoAnulacion || '', quien: quienPorPedido.get(p.id) || '',
+      const listaPedidos = pedidos.filter(p => p.cancelado && p.anuladoAt && fechaLocalISO(p.anuladoAt) === fecha).map(p => ({
+        ...pedidoRef(p), monto: calcPedido(p).total, motivo: p.motivoAnulacion || '', quien: p.anuladoPor ? nombreQuienRegistro(p.anuladoPor) : '',
       }));
       return { pedidos: listaPedidos, pagos };
     },
