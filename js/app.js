@@ -9310,6 +9310,20 @@
       return salida;
     },
     pagosLeidos() { return pagosCargados; },
+    // Producción (js/produccion.js): costo por porción de cada receta con la MISMA cuenta de
+    // siempre (calcReceta). incompleto = algún ingrediente sin insumo, con unidad incompatible o
+    // con precio 0, o la receta sin precio de venta.
+    recetasParaProduccion() {
+      return recetas.map(r => {
+        const c = calcReceta(r);
+        const sinPrecioInsumo = r.ingredientes.some(ing => { const i = insumos.find(x => x.id === ing.insumoId); return !i || !(Number(i.precio) > 0); });
+        return {
+          id: r.id, nombre: r.nombre, categoria: r.categoria || '',
+          costoPorcion: c.costoPorPlato, precioVenta: c.precioVenta,
+          incompleto: c.faltantes.length > 0 || sinPrecioInsumo || !c.precioVenta,
+        };
+      });
+    },
     // "Anuladas" del cierre: pagos y pedidos anulados ese día, por su fecha de anulación
     // (pedido_pagos.anulado_at y pedidos.anulado_at); "quién" sale de anulado_por con el mismo
     // nombre que se usa para los pagos. No consulta el historial: lo ve también el cajero.

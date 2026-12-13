@@ -90,6 +90,11 @@
       texto: 'Resumen, jornadas y eventos, gastos, capital y rentabilidad. Te muestra cuánto ganas de verdad y qué plato te deja más.',
     },
     {
+      vista: 'produccion', objetivo: '#subtabsProduccion',
+      titulo: 'Arma paquetes y reventa',
+      texto: 'En Producción cargas lo que compras para revender o empacar, y armas paquetes (por ejemplo, para un evento) con tus productos y los de reventa. Ves el costo, el margen sobre el precio y un precio sugerido. Solo la ve el administrador.',
+    },
+    {
       vista: 'usuarios', objetivo: '#btnNuevoUsuario',
       titulo: 'Administra usuarios y funciones',
       texto: 'Crea usuarios y asígnales una función: administrador, cajero o cocina. Desde aquí también cambias su función, los desactivas o les cambias la contraseña.',

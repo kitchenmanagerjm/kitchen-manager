@@ -1,0 +1,702 @@
+// =========================================================
+//  PRODUCCIÓN (solo administrador: muestra costos)
+//  Sub-pestañas: "Reventa y empaque" (productos_reventa) y "Paquetes" (paquetes + paquete_items,
+//  guardados con la función guardar_paquete_completo). Queda lugar para una tercera sub-pestaña
+//  ("Planes"), oculta por ahora.
+//  - Nada se borra: "Enviar a la papelera" pone deleted_at y "Restaurar" lo vuelve a null.
+//  - Costo por porción de las recetas: sale de app.js (window.kmApp.recetasParaProduccion, que usa
+//    calcReceta), no se recalcula acá.
+//  - Margen de Producción: sobre el PRECIO de venta, margen = (precio − costo) / precio.
+//    Todo sale de MARGEN_MINIMO / MARGEN_OBJETIVO y de margenSobrePrecio(), en un solo lugar.
+// =========================================================
+(function () {
+  'use strict';
+
+  const vista = document.getElementById('view-produccion');
+  if (!vista) return;
+
+  // ---------------- márgenes (únicos, en un solo lugar) ----------------
+  const MARGEN_MINIMO = 40;    // % sobre el precio: por debajo, "Margen bajo"
+  const MARGEN_OBJETIVO = 55;  // % sobre el precio: el precio sugerido apunta acá
+  const PASO_REDONDEO = 0.5;   // el precio sugerido se redondea hacia arriba a múltiplos de Bs 0,50
+  const TIEMPO_LIMITE_MS = 15000;
+  const CATEGORIAS_SUGERIDAS = ['Bebidas', 'Extras', 'Empaque', 'Otros'];
+
+  function margenSobrePrecio(precio, costo) {
+    return precio > 0 ? ((precio - costo) / precio) * 100 : null;
+  }
+  function precioSugerido(costo) {
+    if (!(costo > 0)) return null;
+    const crudo = costo / (1 - MARGEN_OBJETIVO / 100);
+    const pasos = Math.round((crudo / PASO_REDONDEO) * 1e6) / 1e6; // evita 20,0000001 → 21
+    return Math.ceil(pasos) * PASO_REDONDEO;
+  }
+  function nivelMargen(m) {
+    if (m === null || m === undefined || !isFinite(m)) return 'sin';
+    if (m < MARGEN_MINIMO) return 'bajo';
+    if (m < MARGEN_OBJETIVO) return 'medio';
+    return 'bueno';
+  }
+
+  // ---------------- utilidades ----------------
+  function esc(s) {
+    return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  }
+  function money(n) {
+    if (!isFinite(n)) n = 0;
+    return 'Bs ' + Number(n).toLocaleString('es-CO', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+  }
+  function pct(m) { return m === null || !isFinite(m) ? '—' : `${m.toLocaleString('es-CO', { maximumFractionDigits: 1 })} %`; }
+  function num(v) {
+    const s = String(v ?? '').trim().replace(',', '.');
+    if (s === '') return null;
+    const n = Number(s);
+    return isFinite(n) ? n : NaN;
+  }
+  function norm(s) { return String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, ''); }
+  function fechaCorta(iso) { if (!iso) return ''; const [y, m, d] = String(iso).slice(0, 10).split('-'); return `${d}/${m}/${y}`; }
+  const toastEl = document.getElementById('toast');
+  let toastTimer = null;
+  function aviso(msg) {
+    if (!toastEl) return;
+    toastEl.textContent = msg;
+    toastEl.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { toastEl.hidden = true; }, 3200);
+  }
+  function esAdmin() { return !!(window.KM_ROL && window.KM_ROL.rol === 'administrador'); }
+  function sb() { return window.supabaseClient; }
+  function conTiempoLimite(promesa, ms) {
+    let t;
+    const limite = new Promise((_, rechazar) => {
+      t = setTimeout(() => rechazar(new Error('La base no respondió a tiempo. Revisa tu conexión e intenta de nuevo.')), ms || TIEMPO_LIMITE_MS);
+    });
+    return Promise.race([Promise.resolve(promesa), limite]).finally(() => clearTimeout(t));
+  }
+  async function ejecutar(consulta) {
+    const { data, error } = await conTiempoLimite(consulta);
+    if (error) throw error;
+    return data;
+  }
+  function badgeMargen(m) {
+    const n = nivelMargen(m);
+    return `<span class="prod-margen prod-margen-${n}">${n === 'sin' ? 'Sin precio' : pct(m)}</span>`;
+  }
+
+  // ---------------- datos ----------------
+  let reventa = [];          // productos_reventa sin deleted_at
+  let reventaExtra = new Map(); // los que un paquete usa pero están en la papelera (solo para costo)
+  let paquetes = [];         // paquetes sin deleted_at, cada uno con .items
+  let cargado = false;
+  let errorCarga = '';
+
+  const filaAReventa = f => ({
+    id: f.id, nombre: f.nombre || '', categoria: f.categoria || '', costo: Number(f.costo) || 0,
+    precioVenta: f.precio_venta === null || f.precio_venta === undefined ? null : Number(f.precio_venta),
+    proveedor: f.proveedor || '', notas: f.notas || '', activo: f.activo !== false, deletedAt: f.deleted_at || null,
+  });
+  const filaAPaquete = (f, items) => ({
+    id: f.id, nombre: f.nombre || '', descripcion: f.descripcion || '',
+    precioVenta: f.precio_venta === null || f.precio_venta === undefined ? null : Number(f.precio_venta),
+    cupo: f.cupo === null || f.cupo === undefined ? null : Number(f.cupo),
+    fechaEvento: f.fecha_evento || '', notas: f.notas || '', activo: f.activo !== false, deletedAt: f.deleted_at || null,
+    items: items.filter(i => i.paquete_id === f.id).sort((a, b) => (a.posicion || 0) - (b.posicion || 0))
+      .map(i => ({ recetaId: i.receta_id || null, reventaId: i.producto_reventa_id || null, cantidad: Number(i.cantidad) || 0 })),
+  });
+
+  async function cargar() {
+    if (!esAdmin() || !sb()) return;
+    errorCarga = '';
+    try {
+      const [rv, pq] = await Promise.all([
+        ejecutar(sb().from('productos_reventa').select('*').is('deleted_at', null).order('nombre')),
+        ejecutar(sb().from('paquetes').select('*').is('deleted_at', null).order('nombre')),
+      ]);
+      const ids = (pq || []).map(p => p.id);
+      const items = ids.length ? (await ejecutar(sb().from('paquete_items').select('*').in('paquete_id', ids))) || [] : [];
+      reventa = (rv || []).map(filaAReventa);
+      paquetes = (pq || []).map(p => filaAPaquete(p, items));
+      // costos de productos de reventa que un paquete usa pero ya no están en la lista (papelera)
+      const faltan = [...new Set(items.map(i => i.producto_reventa_id).filter(id => id && !reventa.some(r => r.id === id)))];
+      reventaExtra = new Map();
+      if (faltan.length) ((await ejecutar(sb().from('productos_reventa').select('*').in('id', faltan))) || []).forEach(f => reventaExtra.set(f.id, filaAReventa(f)));
+      cargado = true;
+    } catch (err) {
+      console.warn('Producción: no se pudo cargar', err);
+      errorCarga = err.message || String(err);
+    }
+    renderTodo();
+  }
+
+  // recetas y su costo por porción (desde app.js)
+  function recetasCosto() {
+    try { return (window.kmApp && window.kmApp.recetasParaProduccion) ? window.kmApp.recetasParaProduccion() : []; }
+    catch (err) { console.warn('Producción: no se pudo leer el costo de las recetas', err); return []; }
+  }
+  function infoItem(it, recetasMap) {
+    if (it.recetaId) {
+      const r = recetasMap.get(it.recetaId);
+      return r
+        ? { nombre: r.nombre, grupo: 'Mis productos', costo: r.costoPorcion || 0, incompleto: r.incompleto }
+        : { nombre: '(receta eliminada)', grupo: 'Mis productos', costo: 0, incompleto: true };
+    }
+    const p = reventa.find(x => x.id === it.reventaId) || reventaExtra.get(it.reventaId);
+    return p
+      ? { nombre: p.nombre + (p.deletedAt ? ' (en la papelera)' : (p.activo ? '' : ' (inactivo)')), grupo: 'Reventa y empaque', costo: p.costo, incompleto: false }
+      : { nombre: '(producto no encontrado)', grupo: 'Reventa y empaque', costo: 0, incompleto: true };
+  }
+  function costoPaquete(items, recetasMap) {
+    return items.reduce((s, it) => s + infoItem(it, recetasMap).costo * (Number(it.cantidad) || 0), 0);
+  }
+  function textoCupo(cupo) { return cupo ? `Caben ${cupo} paquete${cupo === 1 ? '' : 's'}` : 'Sin límite'; }
+
+  // ---------------- estructura ----------------
+  vista.innerHTML = `
+    <div class="view-toolbar">
+      <h2 class="caja-titulo">🏭 Producción</h2>
+      <button type="button" class="btn btn-ghost empuja-derecha" id="prodRecargar">↻ Actualizar</button>
+    </div>
+    <nav class="subtabs" id="subtabsProduccion">
+      <button class="subtab-btn active" data-prodview="reventa">🥤 Reventa y empaque</button>
+      <button class="subtab-btn" data-prodview="paquetes">🎁 Paquetes</button>
+      <button class="subtab-btn" data-prodview="planes" hidden>🗓 Planes</button>
+    </nav>
+    <p class="prod-nota">Margen sobre el precio de venta: mínimo ${MARGEN_MINIMO} %, objetivo ${MARGEN_OBJETIVO} %. El precio sugerido apunta al objetivo y se redondea hacia arriba a Bs 0,50.</p>
+    <p class="usuarios-error" id="prodError" hidden></p>
+
+    <section class="prod-subview active" id="prodview-reventa">
+      <div class="view-toolbar">
+        <button type="button" class="btn btn-primary" id="prodNuevoReventa">+ Nuevo producto</button>
+        <input type="search" id="prodBuscarReventa" class="prod-buscar" placeholder="Buscar producto..." autocomplete="off">
+        <select id="prodFiltroCategoria" aria-label="Filtrar por categoría"><option value="">Todas las categorías</option></select>
+        <button type="button" class="btn btn-ghost empuja-derecha" id="prodPapeleraReventa">🗑 Papelera</button>
+      </div>
+      <div class="table-wrap">
+        <table class="data-table prod-tabla" id="prodTablaReventa">
+          <thead><tr><th>Producto</th><th>Categoría</th><th>Proveedor</th><th class="num">Costo</th><th class="num">Precio</th><th>Margen</th><th>Estado</th><th class="col-actions">Acciones</th></tr></thead>
+          <tbody id="prodTbodyReventa"></tbody>
+        </table>
+        <p class="empty-state" id="prodVacioReventa" hidden></p>
+      </div>
+    </section>
+
+    <section class="prod-subview" id="prodview-paquetes">
+      <div class="view-toolbar">
+        <button type="button" class="btn btn-primary" id="prodNuevoPaquete">+ Nuevo paquete</button>
+        <input type="search" id="prodBuscarPaquete" class="prod-buscar" placeholder="Buscar paquete..." autocomplete="off">
+        <select id="prodFiltroPaquetes" aria-label="Mostrar"><option value="activos">Solo activos</option><option value="todos">Todos</option></select>
+        <button type="button" class="btn btn-ghost empuja-derecha" id="prodPapeleraPaquetes">🗑 Papelera</button>
+      </div>
+      <div class="table-wrap">
+        <table class="data-table prod-tabla" id="prodTablaPaquetes">
+          <thead><tr><th>Paquete</th><th>Fecha del evento</th><th>Cupo</th><th class="num">Costo</th><th class="num">Precio</th><th>Margen</th><th>Estado</th><th class="col-actions">Acciones</th></tr></thead>
+          <tbody id="prodTbodyPaquetes"></tbody>
+        </table>
+        <p class="empty-state" id="prodVacioPaquetes" hidden></p>
+      </div>
+    </section>
+
+    <section class="prod-subview" id="prodview-planes" hidden></section>`;
+
+  // ---------------- ventanas ----------------
+  function crearModal(id, titulo, cuerpo, pie, grande) {
+    const m = document.createElement('div');
+    m.className = 'modal-backdrop prod-modal';
+    m.id = id;
+    m.hidden = true;
+    m.innerHTML = `
+      <div class="modal ${grande ? 'modal-lg' : ''}" role="dialog" aria-modal="true" aria-labelledby="${id}Titulo">
+        <div class="modal-header"><h2 id="${id}Titulo">${titulo}</h2>
+          <button type="button" class="btn btn-ghost btn-sm" data-prod-cerrar="${id}" aria-label="Cerrar">✕</button></div>
+        <div class="prod-modal-cuerpo">${cuerpo}</div>
+        <div class="modal-footer prod-modal-pie">${pie}</div>
+      </div>`;
+    document.body.appendChild(m);
+    return m;
+  }
+  function abrirModal(id) {
+    const m = document.getElementById(id);
+    m.querySelectorAll('.auth-error').forEach(p => { p.hidden = true; p.textContent = ''; });
+    m.hidden = false;
+  }
+  function cerrarModal(id) { document.getElementById(id).hidden = true; }
+  document.addEventListener('click', e => {
+    const b = e.target.closest('[data-prod-cerrar]');
+    if (b) cerrarModal(b.dataset.prodCerrar);
+  });
+
+  crearModal('prodModalReventa', 'Producto de reventa', `
+      <form id="prodFormReventa" novalidate>
+        <div class="form-row"><label for="prodRvNombre">Nombre</label><input type="text" id="prodRvNombre" maxlength="120" placeholder="Ej: Coca-Cola 500 ml"></div>
+        <div class="form-row form-row-split">
+          <div><label for="prodRvCategoria">Categoría</label><input type="text" id="prodRvCategoria" list="prodListaCategorias" placeholder="Elige o escribe otra"></div>
+          <div><label for="prodRvProveedor">Proveedor (opcional)</label><input type="text" id="prodRvProveedor" maxlength="120"></div>
+        </div>
+        <datalist id="prodListaCategorias"></datalist>
+        <div class="form-row form-row-split">
+          <div><label for="prodRvCosto">Costo (lo que te cuesta, Bs)</label><input type="text" inputmode="decimal" id="prodRvCosto" placeholder="0"></div>
+          <div><label for="prodRvPrecio">Precio de venta (opcional, Bs)</label><input type="text" inputmode="decimal" id="prodRvPrecio" placeholder="Vacío = sin precio"></div>
+        </div>
+        <div class="prod-calculo" id="prodRvCalculo" aria-live="polite"></div>
+        <div class="form-row"><label for="prodRvNotas">Notas (opcional)</label><textarea id="prodRvNotas" rows="2"></textarea></div>
+        <p class="auth-error" id="prodRvError" role="alert" hidden></p>
+      </form>`,
+    `<button type="button" class="btn btn-ghost" data-prod-cerrar="prodModalReventa">Cancelar</button>
+     <button type="button" class="btn btn-primary" id="prodRvGuardar">Guardar</button>`);
+
+  crearModal('prodModalPaquete', 'Paquete', `
+      <form id="prodFormPaquete" novalidate>
+        <div class="form-row"><label for="prodPqNombre">Nombre</label><input type="text" id="prodPqNombre" maxlength="120" placeholder="Ej: Canasta navideña"></div>
+        <div class="form-row"><label for="prodPqDescripcion">Descripción (opcional)</label><textarea id="prodPqDescripcion" rows="2"></textarea></div>
+        <div class="form-row form-row-split">
+          <div><label for="prodPqFecha">Fecha del evento (opcional)</label><input type="date" id="prodPqFecha"></div>
+          <div><label for="prodPqCupo">Cupo (cuántos paquetes como máximo)</label><input type="number" id="prodPqCupo" min="1" step="1" inputmode="numeric" placeholder="Vacío = sin límite"></div>
+        </div>
+        <p class="field-note" id="prodPqCupoTexto"></p>
+        <div class="prod-contenido">
+          <h4>Contenido del paquete</h4>
+          <div class="prod-buscador">
+            <input type="search" id="prodPqBuscar" class="prod-buscar" placeholder="Busca un producto para agregarlo..." autocomplete="off" aria-controls="prodPqResultados">
+            <div class="prod-resultados" id="prodPqResultados" hidden></div>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table prod-items">
+              <thead><tr><th>Producto</th><th class="num">Cantidad</th><th class="num">Costo unit.</th><th class="num">Subtotal</th><th></th></tr></thead>
+              <tbody id="prodPqItems"></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="form-row form-row-split">
+          <div><label for="prodPqPrecio">Precio de venta (Bs)</label><input type="text" inputmode="decimal" id="prodPqPrecio" placeholder="0"></div>
+          <div class="prod-usar-sugerido"><button type="button" class="btn btn-ghost" id="prodPqUsarSugerido">Usar precio sugerido</button></div>
+        </div>
+        <div class="prod-calculo" id="prodPqCalculo" aria-live="polite"></div>
+        <div class="form-row"><label for="prodPqNotas">Notas (opcional)</label><textarea id="prodPqNotas" rows="2"></textarea></div>
+        <p class="auth-error" id="prodPqError" role="alert" hidden></p>
+      </form>`,
+    `<button type="button" class="btn btn-ghost" data-prod-cerrar="prodModalPaquete">Cancelar</button>
+     <button type="button" class="btn btn-primary" id="prodPqGuardar">Guardar paquete</button>`, true);
+
+  crearModal('prodModalPapelera', 'Papelera', `
+      <p class="field-note">Aquí nada se borra para siempre: puedes restaurar lo que enviaste a la papelera.</p>
+      <div class="table-wrap"><table class="data-table"><thead><tr><th>Elemento</th><th>Enviado</th><th class="col-actions"></th></tr></thead>
+        <tbody id="prodPapeleraLista"></tbody></table>
+        <p class="empty-state" id="prodPapeleraVacia" hidden>La papelera está vacía.</p></div>
+      <p class="auth-error" id="prodPapeleraError" role="alert" hidden></p>`,
+    '<button type="button" class="btn btn-primary" data-prod-cerrar="prodModalPapelera">Cerrar</button>');
+
+  const $ = id => document.getElementById(id);
+
+  // ---------------- sub-pestañas ----------------
+  vista.querySelectorAll('[data-prodview]').forEach(b => b.addEventListener('click', () => {
+    vista.querySelectorAll('[data-prodview]').forEach(x => x.classList.toggle('active', x === b));
+    vista.querySelectorAll('.prod-subview').forEach(s => s.classList.toggle('active', s.id === 'prodview-' + b.dataset.prodview));
+  }));
+  $('prodRecargar').addEventListener('click', cargar);
+
+  function renderTodo() {
+    const err = $('prodError');
+    err.hidden = !errorCarga;
+    err.textContent = errorCarga ? `No se pudieron cargar los datos de Producción: ${errorCarga}` : '';
+    renderReventa();
+    renderPaquetes();
+  }
+
+  // =========================================================
+  //  REVENTA Y EMPAQUE
+  // =========================================================
+  function categoriasReventa() {
+    return [...new Set([...CATEGORIAS_SUGERIDAS, ...reventa.map(r => r.categoria).filter(Boolean)])];
+  }
+  function renderReventa() {
+    const sel = $('prodFiltroCategoria');
+    const actual = sel.value;
+    const cats = [...new Set(reventa.map(r => r.categoria || 'Sin categoría'))].sort((a, b) => a.localeCompare(b));
+    sel.innerHTML = '<option value="">Todas las categorías</option>' + cats.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join('');
+    sel.value = cats.includes(actual) ? actual : '';
+    const q = norm($('prodBuscarReventa').value);
+    const lista = reventa
+      .filter(r => (!sel.value || (r.categoria || 'Sin categoría') === sel.value) && (!q || norm(r.nombre).includes(q) || norm(r.proveedor).includes(q) || norm(r.categoria).includes(q)))
+      .sort((a, b) => (b.activo - a.activo) || a.nombre.localeCompare(b.nombre));
+    $('prodTbodyReventa').innerHTML = lista.map(r => {
+      const m = margenSobrePrecio(r.precioVenta, r.costo);
+      const sug = r.precioVenta === null ? precioSugerido(r.costo) : null;
+      return `<tr class="${r.activo ? '' : 'prod-inactivo'}" data-reventa="${esc(r.id)}">
+        <td data-label="Producto" class="cell-nombre">${esc(r.nombre)}${r.notas ? `<div class="cell-muted prod-notas">${esc(r.notas)}</div>` : ''}</td>
+        <td data-label="Categoría">${esc(r.categoria) || '<span class="cell-muted">—</span>'}</td>
+        <td data-label="Proveedor">${esc(r.proveedor) || '<span class="cell-muted">—</span>'}</td>
+        <td data-label="Costo" class="num">${money(r.costo)}</td>
+        <td data-label="Precio" class="num">${r.precioVenta === null ? `<span class="cell-muted">Sin precio de venta</span>${sug ? `<div class="prod-sugerido">Sugerido ${money(sug)}</div>` : ''}` : money(r.precioVenta)}</td>
+        <td data-label="Margen">${badgeMargen(m)}${nivelMargen(m) === 'bajo' ? ' <span class="prod-alerta">Margen bajo</span>' : ''}</td>
+        <td data-label="Estado"><span class="usuario-estado ${r.activo ? 'activo' : 'inactivo'}">${r.activo ? 'Activo' : 'Inactivo'}</span></td>
+        <td class="col-actions prod-acciones">
+          <button type="button" class="btn btn-ghost btn-sm" data-rv-editar="${esc(r.id)}">Editar</button>
+          <button type="button" class="btn btn-ghost btn-sm" data-rv-activo="${esc(r.id)}">${r.activo ? 'Desactivar' : 'Activar'}</button>
+          <button type="button" class="btn btn-ghost btn-sm" data-rv-papelera="${esc(r.id)}" title="Enviar a la papelera">🗑</button>
+        </td></tr>`;
+    }).join('');
+    const vacio = $('prodVacioReventa');
+    vacio.hidden = lista.length > 0;
+    vacio.textContent = !cargado ? 'Cargando…' : (reventa.length ? 'No hay productos que coincidan.' : 'Todavía no hay productos de reventa. Crea el primero con «+ Nuevo producto».');
+  }
+  $('prodBuscarReventa').addEventListener('input', renderReventa);
+  $('prodFiltroCategoria').addEventListener('change', renderReventa);
+
+  let reventaEditando = null; // id o null (nuevo)
+  function abrirReventa(id) {
+    const r = id ? reventa.find(x => x.id === id) : null;
+    reventaEditando = r ? r.id : null;
+    $('prodModalReventaTitulo').textContent = r ? 'Editar producto de reventa' : 'Nuevo producto de reventa';
+    $('prodRvNombre').value = r ? r.nombre : '';
+    $('prodRvCategoria').value = r ? r.categoria : '';
+    $('prodRvProveedor').value = r ? r.proveedor : '';
+    $('prodRvCosto').value = r ? String(r.costo).replace('.', ',') : '';
+    $('prodRvPrecio').value = r && r.precioVenta !== null ? String(r.precioVenta).replace('.', ',') : '';
+    $('prodRvNotas').value = r ? r.notas : '';
+    $('prodListaCategorias').innerHTML = categoriasReventa().map(c => `<option value="${esc(c)}">`).join('');
+    calculoReventa();
+    abrirModal('prodModalReventa');
+    $('prodRvNombre').focus();
+  }
+  function calculoReventa() {
+    const costo = num($('prodRvCosto').value);
+    const precio = num($('prodRvPrecio').value);
+    const cont = $('prodRvCalculo');
+    if (precio === null) {
+      const sug = costo > 0 ? precioSugerido(costo) : null;
+      cont.className = 'prod-calculo prod-calculo-sin';
+      cont.innerHTML = `<b>Sin precio de venta</b>${sug ? ` · Precio sugerido para ${MARGEN_OBJETIVO} %: <b>${money(sug)}</b>` : ''}`;
+      return;
+    }
+    if (!isFinite(precio) || !isFinite(costo === null ? 0 : costo)) { cont.className = 'prod-calculo'; cont.textContent = 'Revisa los números.'; return; }
+    const m = margenSobrePrecio(precio, costo || 0);
+    const n = nivelMargen(m);
+    cont.className = `prod-calculo prod-calculo-${n}`;
+    cont.innerHTML = `Margen: <b>${pct(m)}</b> · Ganancia ${money(precio - (costo || 0))}${n === 'bajo' ? ` <span class="prod-alerta">Margen bajo (menos de ${MARGEN_MINIMO} %)</span>` : ''}`;
+  }
+  ['prodRvCosto', 'prodRvPrecio'].forEach(id => $(id).addEventListener('input', calculoReventa));
+  $('prodNuevoReventa').addEventListener('click', () => abrirReventa(null));
+
+  let guardandoReventa = false;
+  async function guardarReventa() {
+    if (guardandoReventa) return;
+    const err = $('prodRvError');
+    const mostrar = t => { err.textContent = t; err.hidden = false; };
+    err.hidden = true;
+    const nombre = $('prodRvNombre').value.trim();
+    const costo = num($('prodRvCosto').value);
+    const precio = num($('prodRvPrecio').value);
+    if (!nombre) return mostrar('Escribe el nombre del producto.');
+    if (costo === null || !isFinite(costo) || costo < 0) return mostrar('Escribe el costo (un número igual o mayor a 0).');
+    if (precio !== null && (!isFinite(precio) || precio < 0)) return mostrar('El precio de venta debe ser un número igual o mayor a 0, o déjalo vacío.');
+    const m = margenSobrePrecio(precio, costo);
+    const datos = {
+      nombre, categoria: $('prodRvCategoria').value.trim() || null, proveedor: $('prodRvProveedor').value.trim() || null,
+      costo, precio_venta: precio, margen_pct: m === null ? null : Math.round(m * 100) / 100, notas: $('prodRvNotas').value.trim() || null,
+    };
+    const btn = $('prodRvGuardar');
+    guardandoReventa = true; btn.disabled = true;
+    try {
+      if (reventaEditando) await ejecutar(sb().from('productos_reventa').update(datos).eq('id', reventaEditando));
+      else await ejecutar(sb().from('productos_reventa').insert({ id: crypto.randomUUID(), activo: true, ...datos }));
+      cerrarModal('prodModalReventa');
+      aviso(reventaEditando ? 'Producto actualizado' : 'Producto creado');
+      await cargar();
+    } catch (e) {
+      console.warn('Producción: no se pudo guardar el producto', e);
+      mostrar(`No se pudo guardar: ${e.message || e}`);
+    } finally {
+      guardandoReventa = false; btn.disabled = false;
+    }
+  }
+  $('prodRvGuardar').addEventListener('click', guardarReventa);
+  $('prodFormReventa').addEventListener('submit', e => { e.preventDefault(); guardarReventa(); });
+
+  async function cambiarFila(tabla, id, campos, okMsg) {
+    try {
+      await ejecutar(sb().from(tabla).update(campos).eq('id', id));
+      aviso(okMsg);
+      await cargar();
+    } catch (e) {
+      console.warn('Producción: no se pudo actualizar', e);
+      aviso(`No se pudo guardar el cambio: ${e.message || e}`);
+    }
+  }
+  $('prodTbodyReventa').addEventListener('click', e => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    if (b.dataset.rvEditar) abrirReventa(b.dataset.rvEditar);
+    else if (b.dataset.rvActivo) {
+      const r = reventa.find(x => x.id === b.dataset.rvActivo);
+      if (r) cambiarFila('productos_reventa', r.id, { activo: !r.activo }, r.activo ? `“${r.nombre}” quedó inactivo` : `“${r.nombre}” quedó activo`);
+    } else if (b.dataset.rvPapelera) {
+      const r = reventa.find(x => x.id === b.dataset.rvPapelera);
+      if (r && confirm(`¿Enviar “${r.nombre}” a la papelera? Podrás restaurarlo después.`)) cambiarFila('productos_reventa', r.id, { deleted_at: new Date().toISOString() }, 'Enviado a la papelera');
+    }
+  });
+
+  // ---------------- papelera (reventa y paquetes) ----------------
+  let papeleraTabla = null;
+  async function abrirPapelera(tabla) {
+    papeleraTabla = tabla;
+    $('prodModalPapeleraTitulo').textContent = tabla === 'paquetes' ? 'Papelera de paquetes' : 'Papelera de reventa y empaque';
+    $('prodPapeleraLista').innerHTML = '<tr><td colspan="3" class="cell-muted">Cargando…</td></tr>';
+    $('prodPapeleraVacia').hidden = true;
+    abrirModal('prodModalPapelera');
+    try {
+      const filas = (await ejecutar(sb().from(tabla).select('*').not('deleted_at', 'is', null).order('deleted_at', { ascending: false }))) || [];
+      $('prodPapeleraLista').innerHTML = filas.map(f => `<tr><td>${esc(f.nombre || '(sin nombre)')}</td>
+        <td class="cell-muted cell-nowrap">${f.deleted_at ? fechaCorta(f.deleted_at) : ''}</td>
+        <td class="col-actions"><button type="button" class="btn btn-ghost btn-sm" data-prod-restaurar="${esc(f.id)}">↺ Restaurar</button></td></tr>`).join('');
+      $('prodPapeleraVacia').hidden = filas.length > 0;
+    } catch (e) {
+      $('prodPapeleraLista').innerHTML = '';
+      const err = $('prodPapeleraError');
+      err.textContent = `No se pudo abrir la papelera: ${e.message || e}`;
+      err.hidden = false;
+    }
+  }
+  $('prodPapeleraReventa').addEventListener('click', () => abrirPapelera('productos_reventa'));
+  $('prodPapeleraPaquetes').addEventListener('click', () => abrirPapelera('paquetes'));
+  $('prodPapeleraLista').addEventListener('click', async e => {
+    const b = e.target.closest('[data-prod-restaurar]');
+    if (!b) return;
+    b.disabled = true;
+    try {
+      await ejecutar(sb().from(papeleraTabla).update({ deleted_at: null }).eq('id', b.dataset.prodRestaurar));
+      aviso('Restaurado');
+      await cargar();
+      await abrirPapelera(papeleraTabla);
+    } catch (err) {
+      const p = $('prodPapeleraError');
+      p.textContent = `No se pudo restaurar: ${err.message || err}`;
+      p.hidden = false;
+      b.disabled = false;
+    }
+  });
+
+  // =========================================================
+  //  PAQUETES
+  // =========================================================
+  function renderPaquetes() {
+    const recetasMap = new Map(recetasCosto().map(r => [r.id, r]));
+    const q = norm($('prodBuscarPaquete').value);
+    const soloActivos = $('prodFiltroPaquetes').value !== 'todos';
+    const lista = paquetes
+      .filter(p => (!soloActivos || p.activo) && (!q || norm(p.nombre).includes(q) || norm(p.descripcion).includes(q)))
+      .sort((a, b) => (b.activo - a.activo) || (a.fechaEvento || '9999').localeCompare(b.fechaEvento || '9999') || a.nombre.localeCompare(b.nombre));
+    $('prodTbodyPaquetes').innerHTML = lista.map(p => {
+      const costo = costoPaquete(p.items, recetasMap);
+      const m = margenSobrePrecio(p.precioVenta, costo);
+      const incompleto = p.items.some(it => infoItem(it, recetasMap).incompleto);
+      return `<tr class="${p.activo ? '' : 'prod-inactivo'}" data-paquete="${esc(p.id)}">
+        <td data-label="Paquete" class="cell-nombre">${esc(p.nombre)}<div class="cell-muted prod-notas">${p.items.length} producto${p.items.length === 1 ? '' : 's'}${incompleto ? ' · <span class="prod-alerta">costo incompleto</span>' : ''}</div></td>
+        <td data-label="Fecha del evento">${p.fechaEvento ? fechaCorta(p.fechaEvento) : '<span class="cell-muted">Sin fecha</span>'}</td>
+        <td data-label="Cupo">${textoCupo(p.cupo)}</td>
+        <td data-label="Costo" class="num">${money(costo)}</td>
+        <td data-label="Precio" class="num">${p.precioVenta === null ? '<span class="cell-muted">Sin precio</span>' : money(p.precioVenta)}</td>
+        <td data-label="Margen">${badgeMargen(m)}</td>
+        <td data-label="Estado"><span class="usuario-estado ${p.activo ? 'activo' : 'inactivo'}">${p.activo ? 'Activo' : 'Inactivo'}</span></td>
+        <td class="col-actions prod-acciones">
+          <button type="button" class="btn btn-ghost btn-sm" data-pq-editar="${esc(p.id)}">Editar</button>
+          <button type="button" class="btn btn-ghost btn-sm" data-pq-duplicar="${esc(p.id)}">Duplicar</button>
+          <button type="button" class="btn btn-ghost btn-sm" data-pq-activo="${esc(p.id)}">${p.activo ? 'Desactivar' : 'Activar'}</button>
+          <button type="button" class="btn btn-ghost btn-sm" data-pq-papelera="${esc(p.id)}" title="Enviar a la papelera">🗑</button>
+        </td></tr>`;
+    }).join('');
+    const vacio = $('prodVacioPaquetes');
+    vacio.hidden = lista.length > 0;
+    vacio.textContent = !cargado ? 'Cargando…' : (paquetes.length ? 'No hay paquetes que coincidan.' : 'Todavía no hay paquetes. Crea el primero con «+ Nuevo paquete».');
+  }
+  $('prodBuscarPaquete').addEventListener('input', renderPaquetes);
+  $('prodFiltroPaquetes').addEventListener('change', renderPaquetes);
+
+  // editor: { id, esNuevo, items: [{recetaId, reventaId, cantidad}] }
+  let editor = null;
+  function abrirPaquete(p, opciones) {
+    const op = opciones || {};
+    editor = {
+      id: op.nuevoId || (p ? p.id : crypto.randomUUID()),
+      esNuevo: !p || !!op.nuevoId,
+      activo: p ? p.activo : true,
+      items: p ? p.items.map(it => ({ ...it })) : [],
+    };
+    $('prodModalPaqueteTitulo').textContent = op.titulo || (editor.esNuevo ? 'Nuevo paquete' : 'Editar paquete');
+    $('prodPqNombre').value = p ? (op.nombre || p.nombre) : '';
+    $('prodPqDescripcion').value = p ? p.descripcion : '';
+    $('prodPqFecha').value = p && !op.sinFecha ? (p.fechaEvento || '') : '';
+    $('prodPqCupo').value = p && p.cupo ? p.cupo : '';
+    $('prodPqPrecio').value = p && p.precioVenta !== null ? String(p.precioVenta).replace('.', ',') : '';
+    $('prodPqNotas').value = p ? p.notas : '';
+    $('prodPqBuscar').value = '';
+    $('prodPqResultados').hidden = true;
+    renderEditor();
+    abrirModal('prodModalPaquete');
+    $('prodPqNombre').focus();
+  }
+  function renderEditor() {
+    if (!editor) return;
+    const recetasMap = new Map(recetasCosto().map(r => [r.id, r]));
+    $('prodPqItems').innerHTML = editor.items.length ? editor.items.map((it, i) => {
+      const inf = infoItem(it, recetasMap);
+      return `<tr>
+        <td data-label="Producto">${esc(inf.nombre)} <span class="cell-muted prod-grupo">${inf.grupo === 'Mis productos' ? 'Mi producto' : 'Reventa'}</span>
+          ${inf.incompleto ? '<div class="prod-alerta">Este producto tiene costo incompleto</div>' : ''}</td>
+        <td data-label="Cantidad" class="num"><input type="text" inputmode="decimal" class="prod-cantidad" data-pq-cant="${i}" value="${String(it.cantidad).replace('.', ',')}" aria-label="Cantidad de ${esc(inf.nombre)}"></td>
+        <td data-label="Costo unit." class="num">${money(inf.costo)}</td>
+        <td data-label="Subtotal" class="num">${money(inf.costo * (Number(it.cantidad) || 0))}</td>
+        <td class="col-actions"><button type="button" class="btn btn-ghost btn-sm" data-pq-quitar="${i}" aria-label="Quitar ${esc(inf.nombre)}">Quitar</button></td></tr>`;
+    }).join('') : '<tr><td colspan="5" class="cell-muted">Todavía no hay productos: búscalos arriba para agregarlos.</td></tr>';
+    calculoPaquete();
+  }
+  function calculoPaquete() {
+    if (!editor) return;
+    const recetasMap = new Map(recetasCosto().map(r => [r.id, r]));
+    const costo = costoPaquete(editor.items, recetasMap);
+    const precio = num($('prodPqPrecio').value);
+    const sug = precioSugerido(costo);
+    const m = precio === null || !isFinite(precio) ? null : margenSobrePrecio(precio, costo);
+    const n = nivelMargen(m);
+    const cupo = parseInt($('prodPqCupo').value, 10);
+    $('prodPqCupoTexto').textContent = cupo > 0 ? `${textoCupo(cupo)} en total.` : 'Sin límite de paquetes.';
+    const cont = $('prodPqCalculo');
+    cont.className = `prod-calculo prod-calculo-${n}`;
+    cont.innerHTML = `
+      <div class="prod-calculo-grid">
+        <div><span>Costo total</span><b id="prodPqCosto">${money(costo)}</b></div>
+        <div><span>Precio de venta</span><b>${precio === null || !isFinite(precio) ? 'Sin precio' : money(precio)}</b></div>
+        <div><span>Margen</span><b id="prodPqMargen">${pct(m)}</b></div>
+        <div><span>Ganancia</span><b id="prodPqGanancia">${m === null ? '—' : money(precio - costo)}</b></div>
+        <div><span>Sugerido (${MARGEN_OBJETIVO} %)</span><b id="prodPqSugerido">${sug ? money(sug) : '—'}</b></div>
+      </div>
+      ${n === 'bajo' ? `<p class="prod-alerta prod-alerta-bloque">Margen bajo: menos de ${MARGEN_MINIMO} %. Revisa el precio o el contenido.</p>` : ''}`;
+    $('prodPqUsarSugerido').disabled = !sug;
+  }
+  ['prodPqPrecio', 'prodPqCupo'].forEach(id => $(id).addEventListener('input', calculoPaquete));
+  $('prodPqUsarSugerido').addEventListener('click', () => {
+    const recetasMap = new Map(recetasCosto().map(r => [r.id, r]));
+    const sug = precioSugerido(costoPaquete(editor ? editor.items : [], recetasMap));
+    if (sug) { $('prodPqPrecio').value = String(sug).replace('.', ','); calculoPaquete(); }
+  });
+
+  // buscador: "Mis productos" (recetas) y "Reventa y empaque" (solo activos)
+  function renderResultados() {
+    const q = norm($('prodPqBuscar').value.trim());
+    const cont = $('prodPqResultados');
+    if (!q) { cont.hidden = true; cont.innerHTML = ''; return; }
+    const recs = recetasCosto().filter(r => norm(r.nombre).includes(q) || norm(r.categoria).includes(q)).slice(0, 12);
+    const rvs = reventa.filter(r => r.activo && (norm(r.nombre).includes(q) || norm(r.categoria).includes(q))).slice(0, 12);
+    const grupo = (titulo, items) => items.length ? `<div class="prod-res-grupo">${titulo}</div>` + items.join('') : '';
+    cont.innerHTML = (grupo('Mis productos', recs.map(r => `<button type="button" class="prod-res-item" data-agregar-receta="${esc(r.id)}"><span>${esc(r.nombre)}${r.incompleto ? ' <span class="prod-alerta">costo incompleto</span>' : ''}</span><b>${money(r.costoPorcion)} / porción</b></button>`))
+      + grupo('Reventa y empaque', rvs.map(r => `<button type="button" class="prod-res-item" data-agregar-reventa="${esc(r.id)}"><span>${esc(r.nombre)}</span><b>${money(r.costo)}</b></button>`)))
+      || '<p class="cell-muted prod-res-vacio">No hay productos que coincidan.</p>';
+    cont.hidden = false;
+  }
+  $('prodPqBuscar').addEventListener('input', renderResultados);
+  $('prodPqResultados').addEventListener('click', e => {
+    const b = e.target.closest('[data-agregar-receta],[data-agregar-reventa]');
+    if (!b || !editor) return;
+    const recetaId = b.dataset.agregarReceta || null, reventaId = b.dataset.agregarReventa || null;
+    const ya = editor.items.find(it => (recetaId && it.recetaId === recetaId) || (reventaId && it.reventaId === reventaId));
+    if (ya) ya.cantidad = Math.round(((Number(ya.cantidad) || 0) + 1) * 1000) / 1000; // el mismo producto suma cantidad, no duplica la fila
+    else editor.items.push({ recetaId, reventaId, cantidad: 1 });
+    $('prodPqBuscar').value = '';
+    renderResultados();
+    renderEditor();
+    $('prodPqBuscar').focus();
+  });
+  $('prodPqItems').addEventListener('input', e => {
+    const inp = e.target.closest('[data-pq-cant]');
+    if (!inp || !editor) return;
+    const v = num(inp.value);
+    editor.items[Number(inp.dataset.pqCant)].cantidad = v === null || !isFinite(v) ? 0 : v;
+    // solo se actualizan subtotal y totales (sin redibujar la fila: no se pierde el cursor)
+    const recetasMap = new Map(recetasCosto().map(r => [r.id, r]));
+    const it = editor.items[Number(inp.dataset.pqCant)];
+    const celdaSub = inp.closest('tr').querySelector('[data-label="Subtotal"]');
+    if (celdaSub) celdaSub.textContent = money(infoItem(it, recetasMap).costo * (Number(it.cantidad) || 0));
+    calculoPaquete();
+  });
+  $('prodPqItems').addEventListener('click', e => {
+    const b = e.target.closest('[data-pq-quitar]');
+    if (!b || !editor) return;
+    editor.items.splice(Number(b.dataset.pqQuitar), 1);
+    renderEditor();
+  });
+
+  let guardandoPaquete = false;
+  async function guardarPaquete() {
+    if (guardandoPaquete || !editor) return;
+    const err = $('prodPqError');
+    const mostrar = t => { err.textContent = t; err.hidden = false; };
+    err.hidden = true;
+    const nombre = $('prodPqNombre').value.trim();
+    const precio = num($('prodPqPrecio').value);
+    const cupoTxt = $('prodPqCupo').value.trim();
+    const cupo = cupoTxt === '' ? null : Number(cupoTxt);
+    if (!nombre) return mostrar('Escribe el nombre del paquete.');
+    if (precio !== null && (!isFinite(precio) || precio < 0)) return mostrar('El precio de venta debe ser un número igual o mayor a 0, o déjalo vacío.');
+    if (cupo !== null && !(Number.isInteger(cupo) && cupo > 0)) return mostrar('El cupo debe ser un número entero mayor a 0, o déjalo vacío para no tener límite.');
+    if (!editor.items.length) return mostrar('Agrega al menos un producto al paquete.');
+    if (editor.items.some(it => !(Number(it.cantidad) > 0))) return mostrar('Cada producto debe tener una cantidad mayor a 0.');
+    const recetasMap = new Map(recetasCosto().map(r => [r.id, r]));
+    const m = margenSobrePrecio(precio, costoPaquete(editor.items, recetasMap));
+    const btn = $('prodPqGuardar');
+    guardandoPaquete = true; btn.disabled = true;
+    const esNuevo = editor.esNuevo;
+    try {
+      await ejecutar(sb().rpc('guardar_paquete_completo', {
+        p_id: editor.id,
+        p_nombre: nombre,
+        p_descripcion: $('prodPqDescripcion').value.trim() || null,
+        p_precio_venta: precio,
+        p_margen_pct: m === null ? null : Math.round(m * 100) / 100,
+        p_cupo: cupo,
+        p_fecha_evento: $('prodPqFecha').value || null,
+        p_notas: $('prodPqNotas').value.trim() || null,
+        p_activo: editor.activo,
+        p_items: editor.items.map(it => it.recetaId ? { receta_id: it.recetaId, cantidad: Number(it.cantidad) } : { producto_reventa_id: it.reventaId, cantidad: Number(it.cantidad) }),
+      }));
+      editor.esNuevo = false;
+      cerrarModal('prodModalPaquete');
+      aviso(esNuevo ? 'Paquete creado' : 'Paquete actualizado');
+      await cargar();
+    } catch (e) {
+      console.warn('Producción: no se pudo guardar el paquete', e);
+      mostrar(`No se pudo guardar el paquete: ${e.message || e}. Lo que escribiste sigue aquí: puedes intentar de nuevo.`);
+    } finally {
+      guardandoPaquete = false; btn.disabled = false;
+    }
+  }
+  $('prodPqGuardar').addEventListener('click', guardarPaquete);
+  $('prodFormPaquete').addEventListener('submit', e => { e.preventDefault(); guardarPaquete(); });
+  $('prodNuevoPaquete').addEventListener('click', () => abrirPaquete(null));
+
+  $('prodTbodyPaquetes').addEventListener('click', e => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    const id = b.dataset.pqEditar || b.dataset.pqDuplicar || b.dataset.pqActivo || b.dataset.pqPapelera;
+    const p = id && paquetes.find(x => x.id === id);
+    if (!p) return;
+    if (b.dataset.pqEditar) abrirPaquete(p);
+    else if (b.dataset.pqDuplicar) abrirPaquete(p, { nuevoId: crypto.randomUUID(), nombre: `${p.nombre} (copia)`, sinFecha: true, titulo: 'Nuevo paquete (copia)' });
+    else if (b.dataset.pqActivo) cambiarFila('paquetes', p.id, { activo: !p.activo }, p.activo ? `“${p.nombre}” quedó inactivo` : `“${p.nombre}” quedó activo`);
+    else if (b.dataset.pqPapelera && confirm(`¿Enviar el paquete “${p.nombre}” a la papelera? Podrás restaurarlo después.`)) cambiarFila('paquetes', p.id, { deleted_at: new Date().toISOString() }, 'Paquete enviado a la papelera');
+  });
+
+  // ---------------- arranque ----------------
+  // se carga fresco cada vez que el administrador abre la pestaña (los costos de las recetas
+  // pueden haber cambiado); nunca para cajero o cocina
+  const tab = document.querySelector('.tab-btn[data-view="produccion"]');
+  if (tab) tab.addEventListener('click', () => { if (esAdmin()) { renderTodo(); cargar(); } });
+  const overlayLogin = document.getElementById('authOverlay');
+  if (overlayLogin && window.MutationObserver) {
+    new MutationObserver(() => {
+      if (overlayLogin.hidden) return;
+      reventa = []; paquetes = []; reventaExtra = new Map(); cargado = false; editor = null;
+      ['prodModalReventa', 'prodModalPaquete', 'prodModalPapelera'].forEach(cerrarModal);
+      renderTodo();
+    }).observe(overlayLogin, { attributes: true, attributeFilter: ['hidden'] });
+  }
+  renderTodo();
+})();
