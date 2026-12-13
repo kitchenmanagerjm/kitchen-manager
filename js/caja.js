@@ -208,7 +208,7 @@
         <input type="number" id="cajaCierreContado" class="caja-input" inputmode="decimal" min="0" step="any" placeholder="Bs que hay en la caja" autocomplete="off">
         <div id="cajaCierreDiferencia" class="caja-cierre-diferencia" aria-live="polite"></div>
       </div>
-      <p class="field-note">Solo lectura: este cierre no guarda nada. Cuenta los pedidos con entrega en la fecha elegida (sin los cancelados).</p>`,
+      <p class="field-note">Solo lectura: este cierre no guarda nada. Cuenta los pedidos con entrega en la fecha elegida (sin los anulados) y muestra aparte lo anulado ese día.</p>`,
     `<button type="button" class="btn btn-ghost caja-btn-tactil" id="cajaCierreA4">🖨 Imprimir A4</button>
      <button type="button" class="btn btn-ghost caja-btn-tactil" id="cajaCierreTicket">🧾 Ticket 80 mm</button>
      <button type="button" class="btn btn-primary caja-btn-tactil" data-caja-cerrar="cajaModalCierre">Cerrar</button>`, true);
@@ -741,7 +741,7 @@
     let d;
     try { d = api().pedido(id); } catch (err) { aviso(err.message); return; }
     if (!d) { aviso('No se encontró el pedido.'); return; }
-    if (d.cancelado) { aviso('Este pedido está cancelado: no se emite nota de entrega.'); return; }
+    if (d.cancelado) { aviso('Este pedido está anulado: no se emite nota de entrega.'); return; }
     ultimaNota = {
       origen: 'pedido',
       pedidoId: d.id,
@@ -995,6 +995,15 @@
     if (d.dif === 0) return 'Cuadra: el efectivo contado es igual al esperado.';
     return d.dif > 0 ? `Sobran ${money(d.dif)}` : `Faltan ${money(-d.dif)}`;
   }
+  function anuladasHTML(an) {
+    if (!an) return '<p class="ci-nada">Cargando…</p>';
+    const filas = [
+      ...an.pedidos.map(p => ({ que: `Pedido ${p.numeroPedido ? '#' + p.numeroPedido : ''} · ${p.cliente || (p.esMostrador ? 'Venta del local' : '—')}`, monto: p.monto, motivo: p.motivo, quien: p.quien })),
+      ...an.pagos.map(pg => ({ que: `Pago ${pg.forma === 'deposito' ? 'QR' : 'en efectivo'} · Pedido ${pg.numeroPedido ? '#' + pg.numeroPedido : ''} · ${pg.cliente || (pg.esMostrador ? 'Venta del local' : '—')}`, monto: pg.monto, motivo: pg.motivo, quien: pg.quien })),
+    ];
+    if (!filas.length) return '<p class="ci-nada">Nada anulado.</p>';
+    return `<table class="ci-tabla ci-anuladas"><tbody>${filas.map(x => `<tr><td>${esc(x.que)}<br><span class="ci-det">Motivo: ${esc(x.motivo || '—')}${x.quien ? ' · Anuló: ' + esc(x.quien) : ''}</span></td><td class="n">${money(x.monto)}</td></tr>`).join('')}</tbody></table>`;
+  }
   function cierreHTML(c, d) {
     const fila = (a, b, clase) => `<div class="ci-fila ${clase || ''}"><span>${a}</span><b>${b}</b></div>`;
     return `
@@ -1005,7 +1014,7 @@
           ${fila('Total vendido', money(c.totalVendido))}
           ${fila('Total cobrado', money(c.totalCobrado), 'fuerte')}
           ${fila('Pendiente de cobro', money(c.totalPendiente))}
-          ${c.cancelados ? fila('Cancelados (no se cuentan)', c.cancelados) : ''}
+          ${c.cancelados ? fila('Anulados (no se cuentan)', c.cancelados) : ''}
         </div>
         <h4>Cobrado en el día (por fecha de pago)</h4>
         ${c.desdePagos ? '' : '<p class="ci-nada">No se pudieron leer los pagos: se muestran los pedidos marcados como pagados.</p>'}
@@ -1024,6 +1033,8 @@
           <tbody>${c.productos.length ? c.productos.map(p => `<tr><td>${esc(p.nombre)}</td><td class="n">${p.cantidad}</td><td class="n">${money(p.total)}</td></tr>`).join('') : '<tr><td colspan="3">Sin ventas</td></tr>'}</tbody></table>
         <h4>Pendiente de cobro</h4>
         ${c.pendientes.length ? `<table class="ci-tabla"><tbody>${c.pendientes.map(p => `<tr><td>${p.numeroPedido ? '#' + esc(p.numeroPedido) : '—'}</td><td>${esc(p.cliente || 'Venta del local')}</td><td class="n">${money(p.total)}</td></tr>`).join('')}</tbody></table>` : '<p class="ci-nada">Nada pendiente.</p>'}
+        <h4>Anuladas</h4>
+        ${anuladasHTML(c.anuladas)}
         <h4>Arqueo de efectivo</h4>
         <div class="ci-sec">
           ${fila('Efectivo esperado', money(c.porPago.efectivo))}
@@ -1032,12 +1043,22 @@
         </div>
       </div>`;
   }
-  function renderCierre() {
+  let tokenCierre = 0;
+  async function renderCierre() {
     const cont = document.getElementById('cajaCierreContenido');
-    try { cierreActual = calcularCierre(inputCierreFecha.value || hoyISO()); }
+    const miToken = ++tokenCierre;
+    let c;
+    try { c = calcularCierre(inputCierreFecha.value || hoyISO()); }
     catch (err) { cont.innerHTML = `<p class="empty-state">${esc(err.message)}</p>`; return; }
-    cont.innerHTML = cierreHTML(cierreActual, null);
+    cierreActual = c;
+    cont.innerHTML = cierreHTML(c, null);
     renderDiferencia();
+    // lo anulado ese día (puede consultar el historial: llega después)
+    let an = { pedidos: [], pagos: [] };
+    try { an = await api().anuladasDelDia(c.fecha); } catch (e) { /* sin datos: queda vacío */ }
+    if (miToken !== tokenCierre) return;
+    c.anuladas = an;
+    cont.innerHTML = cierreHTML(c, null);
   }
   function renderDiferencia() {
     if (!cierreActual) return;
@@ -1058,7 +1079,7 @@
     let ok = false;
     try { ok = await api().sincronizarPedidos(); } catch (e) { ok = false; }
     if (!ok) aviso('No se pudo actualizar desde Supabase: se muestran las ventas de este dispositivo.');
-    renderCierre();
+    await renderCierre();
   });
   const CSS_CIERRE_BASE = `
     *{box-sizing:border-box} body{margin:0;font-family:-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;color:#000;background:#fff}
@@ -1071,6 +1092,7 @@
     .ci-tabla th,.ci-tabla td{padding:2px;border-bottom:1px dotted #999;text-align:left;vertical-align:top}
     .ci-tabla .n{text-align:right;white-space:nowrap}
     .ci-nada{margin:2px 0}
+    .ci-det{font-size:.85em;color:#444}
     .ci-sec,tr{break-inside:avoid}`;
   function imprimirCierre(formato) {
     if (!cierreActual) return;

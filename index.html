@@ -104,7 +104,7 @@
           </a>
         </div>
       </div>
-      <button class="btn btn-ghost" id="btnAuditoria" title="Historial de actividad">📋 Actividad</button>
+      <button class="btn btn-ghost" id="btnAuditoria" title="Historial: qué se hizo y quién lo hizo">📋 Actividad</button>
       <div class="usuario-rol" id="usuarioRol" hidden>
         <span class="usuario-rol-nombre" id="usuarioRolNombre"></span>
         <span class="rol-chip" id="usuarioRolChip"></span>
@@ -137,6 +137,7 @@
       <button class="tab-btn" data-view="compras">🛒 Compras<span class="badge-carrito" id="badgeCarritoCompras" hidden>0</span></button>
       <button class="tab-btn" data-view="finanzas">💰 Finanzas</button>
       <button class="tab-btn" data-view="usuarios">👥 Usuarios y funciones</button>
+      <button class="tab-btn" data-view="actividad">📋 Actividad</button>
     </div>
   </div>
 </nav>
@@ -258,7 +259,7 @@
             <th class="th-sortable" data-sort="pago">Pago <span class="sort-indicador"></span></th>
             <th class="th-sortable" data-sort="preparacion">Preparación <span class="sort-indicador"></span></th>
             <th class="th-sortable" data-sort="entregaEstado">Entrega <span class="sort-indicador"></span></th>
-            <th class="th-sortable" data-sort="cancelado">Cancelado <span class="sort-indicador"></span></th>
+            <th class="th-sortable" data-sort="cancelado">Anulado <span class="sort-indicador"></span></th>
             <th>Notas</th>
             <th class="col-actions">Acciones</th>
           </tr>
@@ -271,6 +272,34 @@
 
   <!-- ================= USUARIOS Y FUNCIONES (solo administrador; contenido en js/usuarios.js) ================= -->
   <section id="view-usuarios" class="view"></section>
+
+  <!-- ================= ACTIVIDAD (solo administrador; historial de la tabla auditoria) ================= -->
+  <section id="view-actividad" class="view">
+    <div class="view-toolbar">
+      <h2 class="caja-titulo">📋 Actividad</h2>
+      <button type="button" class="btn btn-ghost empuja-derecha" id="btnRecargarActividad">↻ Actualizar</button>
+      <button type="button" class="btn btn-ghost" id="btnExportarAuditoriaPDF">🖨 Exportar PDF</button>
+    </div>
+    <p class="actividad-intro">Aquí queda todo lo que se hace en la app y quién lo hizo: lo que se crea, edita, anula, reactiva, envía a la papelera, restaura o elimina. Casi nada se borra: se anula con motivo.</p>
+    <div class="view-toolbar filtro-fecha-row actividad-filtros">
+      <label class="actividad-filtro"><span class="filtro-fecha-label">Desde</span><input type="date" id="auditoriaFiltroDesde"></label>
+      <label class="actividad-filtro"><span class="filtro-fecha-label">Hasta</span><input type="date" id="auditoriaFiltroHasta"></label>
+      <label class="actividad-filtro"><span class="filtro-fecha-label">Persona</span><select id="auditoriaFiltroUsuario"><option value="">Todas</option></select></label>
+      <label class="actividad-filtro"><span class="filtro-fecha-label">Acción</span><select id="auditoriaFiltroAccion"><option value="">Todas</option></select></label>
+      <label class="actividad-filtro"><span class="filtro-fecha-label">Tipo</span><select id="auditoriaFiltroTabla"><option value="">Todos</option></select></label>
+      <button type="button" class="btn btn-ghost btn-sm" id="btnLimpiarFiltroAuditoria">✕ Limpiar filtros</button>
+    </div>
+    <p class="field-note" id="auditoriaNotaLimite" hidden>Se muestran los 200 registros más recientes que coinciden con los filtros. Puede haber más: acota las fechas para ver otros.</p>
+    <div class="table-wrap">
+      <table class="data-table tabla-actividad" id="tablaAuditoria">
+        <thead>
+          <tr><th>Fecha y hora</th><th>Persona</th><th>Acción</th><th>Qué fue</th><th>Detalle</th></tr>
+        </thead>
+        <tbody id="tbodyAuditoria"></tbody>
+      </table>
+      <p class="empty-state" id="emptyAuditoria" hidden>No hay actividad registrada todavía.</p>
+    </div>
+  </section>
 
   <!-- ================= CAJA (contenido generado por js/caja.js) ================= -->
   <section id="view-caja" class="view active"></section>
@@ -919,6 +948,28 @@
   </div>
 </div>
 
+<!-- ================= MODAL ANULAR (un pago o un pedido: motivo obligatorio) ================= -->
+<div class="modal-backdrop" id="modalAnular" hidden>
+  <div class="modal">
+    <div class="modal-header">
+      <h2 id="anularTitulo">Anular</h2>
+    </div>
+    <form id="formAnular" novalidate>
+      <p class="registrar-pago-resumen" id="anularResumen"></p>
+      <div class="form-row">
+        <label for="anularMotivo">Motivo (obligatorio)</label>
+        <textarea id="anularMotivo" rows="3" maxlength="300" placeholder="Ej: se registró dos veces"></textarea>
+        <p class="field-note">Mínimo 3 letras. Queda guardado en el historial junto con quién lo hizo.</p>
+      </div>
+      <p class="auth-error" id="anularError" role="alert" hidden></p>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-ghost" data-close-modal="modalAnular">Volver</button>
+        <button type="submit" class="btn btn-peligro" id="btnConfirmarAnular">Anular</button>
+      </div>
+    </form>
+  </div>
+</div>
+
 <!-- ================= MODAL REGISTRAR PAGO ================= -->
 <div class="modal-backdrop" id="modalRegistrarPago" hidden>
   <div class="modal">
@@ -1265,42 +1316,6 @@
     <div id="modalAyudaContenido" class="ayuda-contenido"></div>
     <div class="modal-footer" style="padding:0 20px 18px">
       <button type="button" class="btn btn-primary" data-close-modal="modalAyuda">Cerrar</button>
-    </div>
-  </div>
-</div>
-
-<!-- ================= MODAL AUDITORÍA ================= -->
-<div class="modal-backdrop" id="modalAuditoria" hidden>
-  <div class="modal modal-lg">
-    <div class="modal-header">
-      <h2>📋 Actividad</h2>
-    </div>
-    <div style="padding:0 20px 18px">
-      <div class="view-toolbar filtro-fecha-row">
-        <label class="filtro-fecha-label">Tabla</label>
-        <select id="auditoriaFiltroTabla"><option value="">Todas</option></select>
-        <label class="filtro-fecha-label">Usuario</label>
-        <select id="auditoriaFiltroUsuario"><option value="">Todos</option></select>
-        <label class="filtro-fecha-label">Desde</label>
-        <input type="date" id="auditoriaFiltroDesde">
-        <label class="filtro-fecha-label">hasta</label>
-        <input type="date" id="auditoriaFiltroHasta">
-        <button type="button" class="btn btn-ghost btn-sm" id="btnLimpiarFiltroAuditoria">✕ Limpiar filtro</button>
-        <button type="button" class="btn btn-ghost" id="btnExportarAuditoriaPDF">🖨 Exportar PDF</button>
-      </div>
-      <p class="field-note" id="auditoriaNotaLimite" hidden>Mostrando los 200 registros más recientes que coinciden con el filtro — puede haber más en el historial completo; acota el rango de fechas para ver otros.</p>
-      <div class="table-wrap">
-        <table class="data-table" id="tablaAuditoria">
-          <thead>
-            <tr><th>Fecha</th><th>Usuario</th><th>Tabla</th><th>Acción</th><th>Resumen</th></tr>
-          </thead>
-          <tbody id="tbodyAuditoria"></tbody>
-        </table>
-        <p class="empty-state" id="emptyAuditoria" hidden>No hay actividad registrada todavía.</p>
-      </div>
-    </div>
-    <div class="modal-footer" style="padding:0 20px 18px">
-      <button type="button" class="btn btn-primary" data-close-modal="modalAuditoria">Cerrar</button>
     </div>
   </div>
 </div>

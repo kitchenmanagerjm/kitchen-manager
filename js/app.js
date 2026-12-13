@@ -412,6 +412,8 @@
       // el carrito es compartido entre cuentas (Supabase, sin copia local) -- se recalcula
       // fresco cada vez que se abre la pestaña, mismo criterio que Calendario/Rentabilidad.
       if (btn.dataset.view === 'compras') renderCompras();
+      // Actividad: se lee fresco del historial cada vez que se abre (solo administrador)
+      if (btn.dataset.view === 'actividad') abrirActividad();
     });
   });
 
@@ -3036,7 +3038,7 @@
             <td class="cell-muted cell-nowrap">${fechaHoraEntrega(p)}</td>
             <td class="pedido-platos">${platosTxt}</td>
             <td class="cell-nowrap">${money(c.total)}</td>
-            <td>${p.cancelado ? '<span class="btn-pago cancelado">🚫 Cancelado</span>' : insigniaPagoHTML(estadoPagoPedido(p, c.total).estado)}</td>
+            <td>${p.cancelado ? '<span class="etiqueta-anulado">ANULADO</span>' : insigniaPagoHTML(estadoPagoPedido(p, c.total).estado)}</td>
             <td class="cell-nowrap">${p.cancelado ? '—' : money(estadoPagoPedido(p, c.total).saldo)}</td>
           </tr>
         `;
@@ -3060,7 +3062,7 @@
           <td>${fechaHoraEntrega(p)}</td>
           <td>${platosTxt}</td>
           <td class="num">${money(c.total)}</td>
-          <td>${p.cancelado ? 'Cancelado' : ESTADO_PAGO_LABEL[estadoPagoPedido(p, c.total).estado]}</td>
+          <td>${p.cancelado ? 'Anulado' : ESTADO_PAGO_LABEL[estadoPagoPedido(p, c.total).estado]}</td>
           <td class="num">${p.cancelado ? '—' : money(estadoPagoPedido(p, c.total).saldo)}</td>
         </tr>
       `;
@@ -3096,7 +3098,7 @@
     </thead>
     <tbody>${filasHTML}</tbody>
     <tfoot>
-      <tr><td colspan="3">Total general (sin cancelados)</td><td class="num">${money(totalGeneral)}</td><td colspan="2"></td></tr>
+      <tr><td colspan="3">Total general (sin anulados)</td><td class="num">${money(totalGeneral)}</td><td colspan="2"></td></tr>
     </tfoot>
   </table>
 </body>
@@ -3342,6 +3344,7 @@
       estadoPreparacion: fila.estado_preparacion || 'sin_accion',
       notas: fila.notas || '',
       cancelado: !!fila.cancelado,
+      motivoAnulacion: fila.motivo_anulacion || '',
       jornadaId: fila.jornada_id || null,
       esMostrador: !!fila.es_mostrador,
       items: filasItems
@@ -3426,7 +3429,10 @@
   //  El estado de pago de un pedido sale de sus pagos: Total (suma de cantidad × precio de sus
   //  productos), Pagado (suma de sus pagos) y Saldo. pedidos.pagado lo mantiene un disparador
   //  de la base (verdadero solo cuando los pagos alcanzan el total): la app no lo marca a mano.
-  //  Los pagos se registran con la función registrar_pago_pedido y se borran por id.
+  //  Los pagos se registran con la función registrar_pago_pedido. No se borran: se ANULAN con
+  //  motivo (anular_pago_pedido). Un pago anulado se sigue mostrando tachado, pero NUNCA se suma:
+  //  pagosDePedido() devuelve solo los válidos y es lo único que usan Pagado, Saldo, panel del
+  //  evento, cierre del día, Finanzas, notas de entrega y Excel.
   //  Si la lectura de pedido_pagos falla, se usa pedidos.pagado como respaldo (Pagado o Sin pagar).
   // =========================================================
   const LS_PAGOS = 'costeo_pedido_pagos_v1';
@@ -3450,10 +3456,15 @@
       forma: f.forma === 'deposito' ? 'deposito' : 'efectivo',
       fecha: String(f.fecha || '').slice(0, 10), notas: f.notas || '',
       registradoPor: f.registrado_por || null, creadoEn: f.created_at || null,
+      anulado: !!f.anulado, anuladoAt: f.anulado_at || null, anuladoPor: f.anulado_por || null,
+      motivoAnulacion: f.motivo_anulacion || '',
     };
   }
   function ordenarPagos(l) { return l.sort((a, b) => `${a.fecha}${a.creadoEn || ''}`.localeCompare(`${b.fecha}${b.creadoEn || ''}`)); }
-  function pagosDePedido(id) { return pagosPorPedido.get(id) || []; }
+  // todos los pagos del pedido, también los anulados (solo para mostrarlos)
+  function pagosDePedidoTodos(id) { return pagosPorPedido.get(id) || []; }
+  // solo los pagos válidos: lo único que se suma en toda la app
+  function pagosDePedido(id) { return pagosDePedidoTodos(id).filter(pg => !pg.anulado); }
   const redondear2 = n => Math.round((Number(n) || 0) * 100) / 100;
   const ESTADO_PAGO_LABEL = { sin_pagar: 'Sin pagar', parcial: 'Pago parcial', pagado: 'Pagado' };
   const FORMA_PAGO_LABEL = { efectivo: '💵 Efectivo', deposito: '📱 QR' };
@@ -3537,14 +3548,19 @@
     await recargarPagosDePedido(pedidoId);
     refrescarVistasDePagos();
   }
-  async function eliminarPagoPedido(pago) {
-    const { error } = await window.supabaseClient.from('pedido_pagos').delete().eq('id', pago.id);
+  async function anularPagoPedido(pago, motivo) {
+    const { error } = await window.supabaseClient.rpc('anular_pago_pedido', { p_pago_id: pago.id, p_motivo: motivo });
     if (error) throw error;
     await recargarPagosDePedido(pago.pedidoId);
     refrescarVistasDePagos();
   }
   function hoyLocalISO() {
     const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  }
+  function fechaLocalISO(iso) {
+    const d = new Date(iso);
+    if (isNaN(d)) return '';
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   }
   function fechaCorta(iso) { if (!iso) return '—'; const [y, m, d] = iso.split('-'); return `${d}/${m}/${y}`; }
@@ -3622,24 +3638,73 @@
       btn.disabled = false;
     }
   });
-  async function confirmarEliminarPago(pagoId, pedidoId) {
-    const pago = pagosDePedido(pedidoId).find(x => x.id === pagoId);
-    if (!pago) return;
-    if (!confirm(`¿Eliminar el pago de ${money(pago.monto)} del ${fechaCorta(pago.fecha)} (${FORMA_PAGO_LABEL[pago.forma].replace(/^\S+\s/, '')})?`)) return;
+  // ---- ventana "Anular" (un pago o un pedido): el motivo es obligatorio, mínimo 3 letras ----
+  // op = { titulo, resumen (HTML ya escapado), boton, aviso, error, ejecutar(motivo) }
+  let anulacionEnCurso = null;
+  function letrasDe(texto) { return (String(texto).match(/\p{L}/gu) || []).length; }
+  function pedirMotivoAnulacion(op) {
+    anulacionEnCurso = op;
+    document.getElementById('anularTitulo').textContent = op.titulo;
+    document.getElementById('anularResumen').innerHTML = op.resumen;
+    document.getElementById('anularMotivo').value = '';
+    const err = document.getElementById('anularError');
+    err.hidden = true;
+    err.textContent = '';
+    document.getElementById('btnConfirmarAnular').textContent = op.boton;
+    openModal('modalAnular');
+    document.getElementById('anularMotivo').focus();
+  }
+  document.getElementById('formAnular').addEventListener('submit', async e => {
+    e.preventDefault();
+    if (!anulacionEnCurso) return;
+    const campo = document.getElementById('anularMotivo');
+    const err = document.getElementById('anularError');
+    const motivo = campo.value.trim();
+    if (letrasDe(motivo) < 3) {
+      err.textContent = 'Escribe el motivo (mínimo 3 letras).';
+      err.hidden = false;
+      campo.focus();
+      return;
+    }
+    const op = anulacionEnCurso;
+    const btn = document.getElementById('btnConfirmarAnular');
+    btn.disabled = true;
+    err.hidden = true;
     try {
-      await eliminarPagoPedido(pago);
-      showToast('Pago eliminado');
+      await op.ejecutar(motivo);
+      anulacionEnCurso = null;
+      closeModal('modalAnular');
+      showToast(op.aviso);
     } catch (ex) {
       console.error(ex);
-      showToast(`No se pudo eliminar el pago: ${ex.message || ex}`);
+      err.textContent = `${op.error}: ${ex.message || ex}`;
+      err.hidden = false;
+    } finally {
+      btn.disabled = false;
     }
+  });
+
+  // anular un pago: administrador y cajero (cocina no ve los pagos)
+  function confirmarAnularPago(pagoId, pedidoId) {
+    if (!['administrador', 'cajero'].includes(rolActual())) return;
+    const p = pedidos.find(x => x.id === pedidoId);
+    const pago = pagosDePedido(pedidoId).find(x => x.id === pagoId);
+    if (!p || !pago) return;
+    pedirMotivoAnulacion({
+      titulo: 'Anular pago',
+      resumen: `Pago de <b>${money(pago.monto)}</b> del ${fechaCorta(pago.fecha)} (${FORMA_PAGO_LABEL[pago.forma].replace(/^\S+\s/, '')}) · Pedido #${p.numeroPedido || '—'} de ${esc(clienteDePedido(p).nombre)}.<br>El pago no se borra: queda tachado, deja de contar en Pagado y Saldo, y se guarda quién lo anuló.`,
+      boton: 'Anular pago',
+      aviso: 'Pago anulado',
+      error: 'No se pudo anular el pago',
+      ejecutar: motivo => anularPagoPedido(pago, motivo),
+    });
   }
   // botones de pagos en cualquier parte de la app (delegados)
   document.addEventListener('click', e => {
     const br = e.target.closest('[data-registrar-pago]');
     if (br) { abrirRegistrarPago(br.getAttribute('data-registrar-pago')); return; }
-    const be = e.target.closest('[data-eliminar-pago]');
-    if (be) confirmarEliminarPago(be.getAttribute('data-eliminar-pago'), be.getAttribute('data-pedido'));
+    const ba = e.target.closest('[data-anular-pago]');
+    if (ba) confirmarAnularPago(ba.getAttribute('data-anular-pago'), ba.getAttribute('data-pedido'));
   });
 
   async function marcarPedidoEliminadoEnSupabase(id) {
@@ -3966,7 +4031,7 @@
 
   const ETIQUETA_ORDEN_PEDIDOS = {
     numeroPedido: 'N.°', cliente: 'Cliente', entrega: 'Entrega', jornada: 'Jornada/Evento', total: 'Total',
-    pago: 'Pago', preparacion: 'Preparación', entregaEstado: 'Entrega', cancelado: 'Cancelado',
+    pago: 'Pago', preparacion: 'Preparación', entregaEstado: 'Entrega', cancelado: 'Anulado',
   };
 
   function actualizarIndicadoresOrdenPedidos() {
@@ -4060,7 +4125,10 @@
             : `<button class="btn-pago ${p.estadoPreparacion || 'sin_accion'}" data-toggle-prep="${p.id}">${PREPARACION_LABEL[p.estadoPreparacion || 'sin_accion']}</button>`}</td>
           <td>${p.cancelado ? '<span class="cell-muted">—</span>' : `<button class="btn-pago ${p.estadoPreparacion === 'entregado' ? 'entregado' : 'entrega-pendiente'}" data-toggle-entrega="${p.id}">${p.estadoPreparacion === 'entregado' ? '✅ Entregado' : '📦 Pendiente'}</button>
             <span class="entrega-solo-lectura btn-pago ${p.estadoPreparacion === 'entregado' ? 'entregado' : 'entrega-pendiente'}">${p.estadoPreparacion === 'entregado' ? '✅ Entregado' : '📦 Pendiente'}</span>`}</td>
-          <td><button class="btn-pago ${p.cancelado ? 'cancelado' : 'no-cancelado'}" data-toggle-cancelado="${p.id}">${p.cancelado ? '🚫 Cancelado' : 'Cancelar'}</button></td>
+          <td class="celda-anulado">${p.cancelado
+            ? `<span class="etiqueta-anulado">ANULADO</span>${p.motivoAnulacion ? `<div class="anulado-motivo">Motivo: ${esc(p.motivoAnulacion)}</div>` : ''}
+              <button type="button" class="btn btn-ghost btn-sm" data-reactivar-pedido="${p.id}">↺ Reactivar</button>`
+            : `<button type="button" class="btn-pago no-cancelado" data-anular-pedido="${p.id}">Anular pedido</button>`}</td>
           <td class="pedido-notas" title="${esc(p.notas)}">${esc(p.notas) || '<span class="cell-muted">—</span>'}</td>
           <td class="col-actions">
             <button class="btn-icon" title="Imprimir comanda" aria-label="Imprimir comanda" data-comanda-pedido="${p.id}">🍳</button>
@@ -4084,8 +4152,10 @@
       b.addEventListener('click', () => togglePreparacionPedido(b.getAttribute('data-toggle-prep'))));
     tbodyPedidos.querySelectorAll('[data-toggle-entrega]').forEach(b =>
       b.addEventListener('click', () => toggleEntregaPedido(b.getAttribute('data-toggle-entrega'))));
-    tbodyPedidos.querySelectorAll('[data-toggle-cancelado]').forEach(b =>
-      b.addEventListener('click', () => toggleCanceladoPedido(b.getAttribute('data-toggle-cancelado'))));
+    tbodyPedidos.querySelectorAll('[data-anular-pedido]').forEach(b =>
+      b.addEventListener('click', () => anularPedido(b.getAttribute('data-anular-pedido'))));
+    tbodyPedidos.querySelectorAll('[data-reactivar-pedido]').forEach(b =>
+      b.addEventListener('click', () => reactivarPedido(b.getAttribute('data-reactivar-pedido'))));
     tbodyPedidos.querySelectorAll('[data-descargar-pedido]').forEach(b =>
       b.addEventListener('click', () => descargarDetallePedido(b.getAttribute('data-descargar-pedido'))));
     tbodyPedidos.querySelectorAll('[data-edit-pedido]').forEach(b =>
@@ -4171,7 +4241,7 @@
   tfoot td{font-weight:800;border-top:2px solid #000;border-bottom:none} tr{break-inside:avoid}
 </style></head><body>
   <h1>Lista de producción · ${esc(d.jornada.nombre)}</h1>
-  <p class="sub">${esc(marca.nombre)} · ${d.jornada.fecha ? fechaCorta(d.jornada.fecha) + ' · ' : ''}${d.cantidad} pedido(s), sin contar los cancelados</p>
+  <p class="sub">${esc(marca.nombre)} · ${d.jornada.fecha ? fechaCorta(d.jornada.fecha) + ' · ' : ''}${d.cantidad} pedido(s), sin contar los anulados</p>
   <table><thead><tr><th>Producto</th><th class="num">Cantidad</th></tr></thead>
     <tbody>${d.produccion.map(([n, c]) => `<tr><td>${esc(n)}</td><td class="num">${c}</td></tr>`).join('')}</tbody>
     <tfoot><tr><td>Total de productos</td><td class="num">${total}</td></tr></tfoot></table>
@@ -4254,36 +4324,53 @@
     showToast(`Marcado como: ${PREPARACION_LABEL[nuevoValor]}`);
   }
 
-  async function toggleCanceladoPedido(id) {
+  // Anular (en vez de cancelar o borrar): motivo obligatorio y función anular_pedido de la base,
+  // que deja cancelado = true y guarda el motivo. Un pedido anulado no cuenta en totales ni saldos.
+  // Cocina no anula; solo el administrador puede reactivarlo.
+  function refrescarTrasCambioDePedido() {
+    savePedidos();
+    renderPedidos();
+    renderClientes();
+    renderJornadas();
+    renderStatsFinanzas();
+  }
+  function anularPedido(id) {
     const p = pedidos.find(x => x.id === id);
-    let nuevoCancelado, nuevasNotas = p.notas;
-    if (!p.cancelado) {
-      const nota = prompt('¿Cancelar este pedido? No contará en las estadísticas de cobro ni de platos pedidos.\nPuedes escribir el motivo de la cancelación (opcional):', p.notas || '');
-      if (nota === null) return; // se cerró el prompt sin aceptar: no se cancela el pedido
-      nuevasNotas = nota.trim();
-      nuevoCancelado = true;
-    } else {
-      nuevoCancelado = false;
-    }
-    const clave = `cancelado:${id}`;
-    const miToken = siguienteTokenToggle(clave);
+    if (!p || p.cancelado || !['administrador', 'cajero'].includes(rolActual())) return;
+    pedirMotivoAnulacion({
+      titulo: `Anular pedido #${p.numeroPedido || '—'}`,
+      resumen: `Pedido de <b>${esc(clienteDePedido(p).nombre)}</b> por <b>${money(calcPedido(p).total)}</b>.<br>El pedido no se borra: queda marcado como ANULADO, deja de contar en los totales y saldos, y se guarda quién lo anuló.`,
+      boton: 'Anular pedido',
+      aviso: 'Pedido anulado',
+      error: 'No se pudo anular el pedido',
+      ejecutar: async motivo => {
+        if (esUuid(id)) {
+          const { error } = await window.supabaseClient.rpc('anular_pedido', { p_id: id, p_motivo: motivo });
+          if (error) throw error;
+        }
+        p.cancelado = true;
+        p.motivoAnulacion = motivo;
+        refrescarTrasCambioDePedido();
+      },
+    });
+  }
+  async function reactivarPedido(id) {
+    const p = pedidos.find(x => x.id === id);
+    if (!p || !p.cancelado) return;
+    if (rolActual() !== 'administrador') { showToast('Solo el administrador puede reactivar un pedido anulado.'); return; }
+    if (!confirm(`¿Reactivar el pedido de "${clienteDePedido(p).nombre}"? Volverá a contar en los totales y saldos.`)) return;
     if (esUuid(id)) {
       try {
-        await actualizarCamposPedidoEnSupabase(id, { cancelado: nuevoCancelado, notas: nuevasNotas });
+        await actualizarCamposPedidoEnSupabase(id, { cancelado: false });
       } catch (err) {
         console.error(err);
-        showToast(`No se pudo actualizar en Supabase (sigue sin aplicarse localmente): ${err.message || err}`);
+        showToast(`No se pudo reactivar el pedido: ${err.message || err}`);
         return;
       }
     }
-    if (!esTokenVigente(clave, miToken)) return;
-    p.cancelado = nuevoCancelado;
-    p.notas = nuevasNotas;
-    savePedidos();
-    renderPedidos();
-    renderJornadas();
-    renderStatsFinanzas();
-    showToast(nuevoCancelado ? 'Pedido marcado como cancelado' : 'Pedido reactivado');
+    p.cancelado = false;
+    refrescarTrasCambioDePedido();
+    showToast('Pedido reactivado');
   }
 
   async function deletePedido(id) {
@@ -4471,20 +4558,29 @@
     const p = id ? pedidos.find(x => x.id === id) : null;
     const total = totalForm !== undefined ? totalForm : calcPedido(currentFormPedido()).total;
     const e = p ? estadoPagoPedido(p, total) : { total: redondear2(total), pagado: 0, saldo: redondear2(total), estado: total > 0 ? 'sin_pagar' : 'pagado' };
-    document.getElementById('pedidoPagoInsignia').innerHTML = insigniaPagoHTML(e.estado);
+    document.getElementById('pedidoPagoInsignia').innerHTML = p && p.cancelado
+      ? `<span class="etiqueta-anulado">PEDIDO ANULADO</span>${p.motivoAnulacion ? ` <span class="cell-muted">Motivo: ${esc(p.motivoAnulacion)}</span>` : ''}`
+      : insigniaPagoHTML(e.estado);
     document.getElementById('pedidoPagosTotales').innerHTML = `
       <div><span>Total</span><b>${money(e.total)}</b></div>
       <div><span>Pagado</span><b>${money(e.pagado)}</b></div>
       <div class="${e.saldo > 0 ? 'saldo-pendiente' : ''}"><span>Saldo</span><b>${money(e.saldo)}</b></div>`;
     const lista = document.getElementById('pedidoPagosLista');
-    const pagos = p ? pagosDePedido(p.id) : [];
-    lista.innerHTML = pagos.length ? pagos.map(pg => `
+    const pagos = p ? pagosDePedidoTodos(p.id) : [];
+    lista.innerHTML = pagos.length ? pagos.map(pg => pg.anulado ? `
+      <li class="pago-anulado">
+        <span class="pago-fecha">${fechaCorta(pg.fecha)}</span>
+        <s class="pago-monto">${money(pg.monto)}</s>
+        <span class="pago-forma-txt">${FORMA_PAGO_LABEL[pg.forma]}</span>
+        <span class="etiqueta-anulado">ANULADO</span>
+        <span class="pago-anulado-info">Motivo: ${esc(pg.motivoAnulacion || '—')} · Anuló: ${esc(nombreQuienRegistro(pg.anuladoPor))}${pg.anuladoAt ? ' · ' + fechaHoraAuditoria(pg.anuladoAt) : ''}</span>
+      </li>` : `
       <li>
         <span class="pago-fecha">${fechaCorta(pg.fecha)}</span>
         <b class="pago-monto">${money(pg.monto)}</b>
         <span class="pago-forma-txt">${FORMA_PAGO_LABEL[pg.forma]}</span>
         <span class="pago-quien cell-muted">${esc(nombreQuienRegistro(pg.registradoPor))}</span>
-        <button type="button" class="btn-icon danger" title="Eliminar pago" aria-label="Eliminar pago de ${money(pg.monto)}" data-eliminar-pago="${esc(pg.id)}" data-pedido="${esc(p.id)}">🗑</button>
+        <button type="button" class="btn btn-ghost btn-sm" aria-label="Anular pago de ${money(pg.monto)}" data-anular-pago="${esc(pg.id)}" data-pedido="${esc(p.id)}">Anular pago</button>
       </li>`).join('') : `<li class="cell-muted pagos-vacio">${p ? 'Todavía no hay pagos registrados.' : 'Podrás registrar más pagos después de guardar el pedido.'}</li>`;
     document.getElementById('btnRegistrarPagoPedido').hidden = !p;
     document.getElementById('pedidoPagoInicial').hidden = !!p;
@@ -4850,7 +4946,7 @@
           <td>${p.cancelado ? '—' : ESTADO_PAGO_LABEL[estadoPagoPedido(p, c.total).estado]}</td>
           <td class="num">${p.cancelado ? '—' : money(estadoPagoPedido(p, c.total).saldo)}</td>
           <td>${PREPARACION_LABEL[p.estadoPreparacion || 'sin_accion']}</td>
-          <td>${p.cancelado ? 'Cancelado' : '—'}</td>
+          <td>${p.cancelado ? 'Anulado' + (p.motivoAnulacion ? ': ' + esc(p.motivoAnulacion) : '') : '—'}</td>
           <td>${esc(p.notas) || '—'}</td>
         </tr>
       `;
@@ -6979,12 +7075,15 @@
       </ul>
       <h4>Pagos en partes</h4>
       <p>Cada pedido muestra <strong>Total, Pagado y Saldo</strong> y una insignia: Sin pagar, Pago parcial o Pagado. Con <strong>"+ Registrar pago"</strong> (o el botón <strong>💵 Cobrar</strong> de la fila) anotas cada pago con su monto, forma (Efectivo o QR) y fecha. Si el monto supera el saldo, la app te avisa antes de guardar.</p>
+      <h4>Anular en vez de borrar</h4>
+      <p>Si un pago se anotó mal, toca <strong>"Anular pago"</strong> y escribe el motivo (obligatorio, mínimo 3 letras). El pago no se borra: queda tachado con la etiqueta ANULADO, el motivo, quién y cuándo, y deja de contar en Pagado, Saldo, el cierre del día y los reportes. Pueden anular pagos el administrador y el cajero.</p>
+      <p>Todo queda en la pestaña <strong>📋 Actividad</strong> (solo el administrador): qué se hizo y quién lo hizo. Solo el administrador puede eliminar algo para siempre, desde la Papelera.</p>
       <h4>En la tabla</h4>
       <ul>
         <li>Tres estados: <strong>Preparación</strong> y <strong>Entrega</strong> se cambian con un clic, sin abrir el pedido; <strong>Pago</strong> se calcula solo desde los pagos.</li>
         <li>Filtra por estado de pago o toca <strong>"💰 Pendientes de cobro"</strong> para ver solo los que tienen saldo.</li>
         <li>Elige un <strong>evento</strong> para ver su panel: total encargado, cobrado, por cobrar, lo que falta preparar y entregar, la lista de producción (imprimible) y los deudores.</li>
-        <li>"Cancelado" también se cambia con un clic.</li>
+        <li><strong>Anular pedido</strong> en vez de borrarlo: te pide un motivo (obligatorio) y el pedido queda marcado como ANULADO, apagado, sin contar en totales ni saldos. Solo el administrador puede <strong>Reactivarlo</strong>.</li>
         <li>Haz clic en cualquier encabezado de columna para ordenar (como en Excel) — un segundo clic invierte el orden.</li>
         <li>El filtro "Entrega desde/hasta" acota la tabla y las tarjetas de estadísticas a un rango de fechas.</li>
         <li>La columna "Jornada/Evento" muestra a qué Jornada pertenece cada pedido.</li>
@@ -7066,23 +7165,25 @@
   document.getElementById('btnAyudaFinanzasRentabilidad').addEventListener('click', () => abrirAyuda('finanzasRentabilidad', 'Ayuda — Finanzas · Rentabilidad'));
 
   // =========================================================
-  //  AUDITORÍA (Fase C) — historial de solo lectura, 100% desde Supabase (auditoria).
-  //  Las 8 tablas principales ya tienen triggers que escriben ahí solas (datos_anteriores/
-  //  datos_nuevos = to_jsonb(OLD)/to_jsonb(NEW), columnas crudas de la BD, snake_case) --
-  //  este bloque solo lee y traduce esas filas a un resumen legible. Nunca inserta/actualiza/
-  //  borra nada en "auditoria" (ni siquiera podría: RLS solo permite SELECT e INSERT vía
-  //  trigger, no UPDATE/DELETE desde el cliente).
+  //  ACTIVIDAD (pestaña solo del administrador) — historial de solo lectura (tabla auditoria).
+  //  Los disparadores de la base escriben ahí solos: accion (crear, editar, papelera, restaurar,
+  //  anular, reactivar, eliminar), quién (usuario_id / usuario_email) y las columnas crudas de
+  //  antes y después (snake_case). Acá solo se leen y se traducen a frases en español.
+  //  Lo eliminado definitivamente trae una copia en datos_anteriores (pedidos: _items, _pagos,
+  //  _cliente; recetas: _ingredientes, _otros_costos) que se muestra en un desplegable.
+  //  La base solo deja leer este historial al administrador (el resto recibe 0 filas).
+  //  Nunca se muestran contraseñas: no se guardan en el historial y, por las dudas, cualquier
+  //  campo con nombre de clave se descarta.
   // =========================================================
   function nombreClientePorId(id) {
-    if (!id) return '—';
+    if (!id) return '';
     const c = clientes.find(x => x.id === id);
     if (c) return c.nombre;
-    if (clientesEliminadosPorId.has(id)) return `${clientesEliminadosPorId.get(id)}${etiquetaEnPapeleraHTML(true)}`;
+    if (clientesEliminadosPorId.has(id)) return `${clientesEliminadosPorId.get(id)} (eliminado)`;
     return '(cliente eliminado)';
   }
 
-  // fecha() (la de siempre) solo devuelve el día -- acá interesa también la hora, ya que en un
-  // historial de actividad puede haber varias entradas el mismo día.
+  // fecha() (la de siempre) solo devuelve el día -- acá interesa también la hora
   function fechaHoraAuditoria(iso) {
     if (!iso) return '—';
     const d = new Date(iso);
@@ -7097,97 +7198,105 @@
     return s.length > max ? s.slice(0, max) + '…' : s;
   }
 
-  // por tabla: "identificar" arma la frase "Tipo + valor" que se usa en crear/eliminar/editar
-  // (ej. `Insumo "Cebolla colla"`, `Pedido #123`), y "campos" mapea cada columna cruda de la
-  // BD (snake_case, tal cual sale de to_jsonb) a una etiqueta legible + un formateador opcional
-  // -- un valor string simple (sin formateador) usa truncarTexto() por defecto.
-  const AUDITORIA_CONFIG = {
+  const siNo = v => (v ? 'Sí' : 'No');
+  // por tabla: etiqueta legible de cada columna cruda + un formateador opcional (para "Editó …")
+  const AUDITORIA_CAMPOS = {
     insumos: {
-      identificar: d => `Insumo "${d.nombre || '(sin nombre)'}"`,
-      campos: {
-        nombre: 'Nombre', categoria: 'Categoría',
-        unidad: { label: 'Unidad', formato: v => (UNITS[v] ? UNITS[v].label : v) },
-        precio: { label: 'Precio', formato: money },
-        proveedor: 'Proveedor',
-        merma_pct: { label: 'Merma %', formato: v => `${v || 0}%` },
-      },
+      nombre: 'Nombre', categoria: 'Categoría',
+      unidad: { label: 'Unidad', formato: v => (UNITS[v] ? UNITS[v].label : v) },
+      precio: { label: 'Precio', formato: money },
+      proveedor: 'Proveedor',
+      merma_pct: { label: 'Merma %', formato: v => `${v || 0}%` },
     },
     recetas: {
-      identificar: d => `Receta "${d.nombre || '(sin nombre)'}"`,
-      campos: {
-        nombre: 'Nombre', categoria: 'Categoría', porciones: 'Porciones',
-        margen_pct: { label: 'Margen %', formato: v => `${v ?? 0}%` },
-        precio_venta: { label: 'Precio de venta', formato: money },
-        descripcion: 'Descripción', preparacion: 'Preparación',
-        favorito: { label: 'Favorito', formato: v => (v ? 'Sí' : 'No') },
-        foto: { label: 'Foto', formato: () => '(actualizada)' },
-      },
+      nombre: 'Nombre', categoria: 'Categoría', subcategoria: 'Subcategoría', porciones: 'Porciones',
+      margen_pct: { label: 'Margen %', formato: v => `${v ?? 0}%` },
+      precio_venta: { label: 'Precio de venta', formato: money },
+      descripcion: 'Descripción', preparacion: 'Preparación',
+      favorito: { label: 'Favorito', formato: siNo },
+      disponible_caja: { label: 'Disponible en Caja', formato: siNo },
+      foto: { label: 'Foto', formato: () => '(actualizada)' },
     },
-    clientes: {
-      identificar: d => `Cliente "${d.nombre || '(sin nombre)'}"`,
-      campos: { nombre: 'Nombre', telefono: 'Teléfono', direccion: 'Dirección', notas: 'Notas' },
-    },
+    clientes: { nombre: 'Nombre', telefono: 'Teléfono', direccion: 'Dirección', notas: 'Notas' },
     jornadas: {
-      identificar: d => `Jornada "${d.nombre || '(sin nombre)'}"`,
-      campos: {
-        nombre: 'Nombre',
-        tipo: { label: 'Tipo', formato: v => (v === 'evento' ? 'Evento' : 'Venta regular') },
-        fecha: { label: 'Fecha', formato: v => fecha(v) },
-        ingreso_manual: { label: 'Ingreso manual', formato: money },
-        notas: 'Notas',
-        incluir_en_analisis: { label: 'Incluir en Reporte de Rentabilidad', formato: v => (v === false ? 'No' : 'Sí') },
-      },
+      nombre: 'Nombre',
+      tipo: { label: 'Tipo', formato: v => (v === 'evento' ? 'Evento' : 'Venta regular') },
+      fecha: { label: 'Fecha', formato: v => fecha(v) },
+      ingreso_manual: { label: 'Ingreso manual', formato: money },
+      notas: 'Notas',
+      incluir_en_analisis: { label: 'Incluir en Reporte de Rentabilidad', formato: v => (v === false ? 'No' : 'Sí') },
     },
     pedidos: {
-      identificar: d => (d.numero_pedido ? `Pedido #${d.numero_pedido}` : 'Pedido'),
-      campos: {
-        cliente_id: { label: 'Cliente', formato: nombreClientePorId },
-        fecha_entrega: { label: 'Fecha de entrega', formato: v => fecha(v) },
-        hora_entrega: { label: 'Hora de entrega', formato: v => (v ? v.slice(0, 5) : '—') },
-        pagado: { label: 'Pago', formato: v => (v ? 'Cobrado' : 'Pendiente') },
-        tipo_pago: { label: 'Tipo de pago', formato: v => TIPO_PAGO_LABEL[v || ''] },
-        estado_preparacion: { label: 'Preparación', formato: v => PREPARACION_LABEL[v || 'sin_accion'] },
-        cancelado: { label: 'Cancelado', formato: v => (v ? 'Sí' : 'No') },
-        jornada_id: { label: 'Jornada', formato: v => (v ? nombreJornada(v) : '— Sin jornada —') },
-        notas: 'Notas',
-        es_mostrador: { label: 'Venta del local (Caja)', formato: v => (v ? 'Sí' : 'No') },
-      },
+      cliente_id: { label: 'Cliente', formato: v => nombreClientePorId(v) || '—' },
+      fecha_entrega: { label: 'Fecha de entrega', formato: v => fecha(v) },
+      hora_entrega: { label: 'Hora de entrega', formato: v => (v ? v.slice(0, 5) : '—') },
+      pagado: { label: 'Pago', formato: v => (v ? 'Cobrado' : 'Pendiente') },
+      tipo_pago: { label: 'Tipo de pago', formato: v => TIPO_PAGO_LABEL[v || ''] },
+      estado_preparacion: { label: 'Preparación', formato: v => PREPARACION_LABEL[v || 'sin_accion'] },
+      cancelado: { label: 'Anulado', formato: siNo },
+      motivo_anulacion: 'Motivo de anulación',
+      jornada_id: { label: 'Jornada', formato: v => (v ? nombreJornada(v) : '— Sin jornada —') },
+      notas: 'Notas',
+      es_mostrador: { label: 'Venta del local (Caja)', formato: siNo },
+    },
+    pedido_pagos: {
+      monto: { label: 'Monto', formato: money },
+      forma: { label: 'Forma', formato: v => (v === 'deposito' ? 'QR' : 'Efectivo') },
+      fecha: { label: 'Fecha', formato: v => fecha(v) },
+      notas: 'Notas',
+      anulado: { label: 'Anulado', formato: siNo },
+      motivo_anulacion: 'Motivo de anulación',
     },
     gastos: {
-      identificar: d => `Gasto "${d.concepto || '(sin concepto)'}"`,
-      campos: {
-        fecha: { label: 'Fecha', formato: v => fecha(v) },
-        categoria: 'Categoría', concepto: 'Concepto',
-        monto: { label: 'Monto', formato: money },
-        jornada_id: { label: 'Jornada', formato: v => (v ? nombreJornada(v) : 'General') },
-      },
+      fecha: { label: 'Fecha', formato: v => fecha(v) },
+      categoria: 'Categoría', concepto: 'Concepto',
+      monto: { label: 'Monto', formato: money },
+      jornada_id: { label: 'Jornada', formato: v => (v ? nombreJornada(v) : 'General') },
     },
     donaciones_jornada: {
-      identificar: d => `Donación "${d.concepto || '(sin concepto)'}"`,
-      campos: {
-        jornada_id: { label: 'Jornada', formato: v => nombreJornada(v) },
-        concepto: 'Concepto',
-        monto: { label: 'Monto', formato: money },
-        fecha: { label: 'Fecha', formato: v => fecha(v) },
-      },
+      jornada_id: { label: 'Jornada', formato: v => nombreJornada(v) },
+      concepto: 'Concepto',
+      monto: { label: 'Monto', formato: money },
+      fecha: { label: 'Fecha', formato: v => fecha(v) },
     },
     capital_movimientos: {
-      identificar: d => `${d.tipo === 'aporte' ? 'Aporte' : 'Retiro'} de ${money(d.monto)}`,
-      campos: {
-        tipo: { label: 'Tipo', formato: v => (v === 'aporte' ? 'Aporte' : 'Retiro') },
-        fecha: { label: 'Fecha', formato: v => fecha(v) },
-        monto: { label: 'Monto', formato: money },
-        notas: 'Notas',
-      },
+      tipo: { label: 'Tipo', formato: v => (v === 'aporte' ? 'Aporte' : 'Retiro') },
+      fecha: { label: 'Fecha', formato: v => fecha(v) },
+      monto: { label: 'Monto', formato: money },
+      notas: 'Notas',
+    },
+    compras_lotes: {
+      insumo_id: { label: 'Insumo', formato: v => nombreInsumoPorId(v) || '—' },
+      cantidad: 'Cantidad',
+      precio: { label: 'Precio', formato: money },
+      monto: { label: 'Monto', formato: money },
+      total: { label: 'Total', formato: money },
+      proveedor: 'Proveedor',
+      fecha: { label: 'Fecha', formato: v => fecha(v) },
+    },
+    usuarios_roles: {
+      nombre: 'Nombre', rol: 'Rol', nickname: 'Usuario',
+      activo: { label: 'Activo', formato: siNo },
     },
   };
   const AUDITORIA_TABLA_LABEL = {
-    insumos: 'Insumos', recetas: 'Recetas', pedidos: 'Pedidos', clientes: 'Clientes',
-    jornadas: 'Jornadas', gastos: 'Gastos', capital_movimientos: 'Capital', donaciones_jornada: 'Donaciones',
+    pedidos: 'Pedidos', pedido_pagos: 'Pagos', recetas: 'Recetas', insumos: 'Insumos', clientes: 'Clientes',
+    gastos: 'Gastos', jornadas: 'Jornadas', capital_movimientos: 'Capital', donaciones_jornada: 'Donaciones',
+    compras_lotes: 'Compras', usuarios_roles: 'Usuarios',
   };
-  // nunca se muestran como "cambio" -- son metadatos, no algo que un usuario reconozca como
-  // haber editado. deleted_at se maneja aparte (es la Papelera, no un campo cualquiera).
-  const AUDITORIA_CAMPOS_IGNORADOS = new Set(['id', 'user_id', 'created_at', 'updated_at']);
+  const ACCION_INFO = {
+    crear: { etiqueta: 'Crear', verbo: 'Creó' },
+    editar: { etiqueta: 'Editar', verbo: 'Editó' },
+    anular: { etiqueta: 'Anular', verbo: 'Anuló' },
+    reactivar: { etiqueta: 'Reactivar', verbo: 'Reactivó' },
+    papelera: { etiqueta: 'Papelera', verbo: 'Envió a la papelera' },
+    restaurar: { etiqueta: 'Restaurar', verbo: 'Restauró' },
+    eliminar: { etiqueta: 'Eliminar', verbo: 'Eliminó definitivamente' },
+  };
+  // nunca se muestran como "cambio": son metadatos. deleted_at se maneja aparte (Papelera).
+  const AUDITORIA_CAMPOS_IGNORADOS = new Set(['id', 'user_id', 'created_at', 'updated_at', 'registrado_por', 'anulado_por', 'anulado_at', 'posicion']);
+  const CAMPO_SECRETO = /clave|password|contrase|secret|token/i;
+  const campoVisible = campo => !AUDITORIA_CAMPOS_IGNORADOS.has(campo) && !CAMPO_SECRETO.test(campo) && !String(campo).startsWith('_');
 
   function auditoriaEtiquetaCampo(camposCfg, campo) {
     const c = camposCfg[campo];
@@ -7197,157 +7306,294 @@
   function auditoriaFormatoCampo(camposCfg, campo, valor) {
     const c = camposCfg[campo];
     if (valor === null || valor === undefined) return '—';
+    if (typeof valor === 'object') return '(datos)';
     if (!c) return truncarTexto(valor);
     return typeof c === 'string' ? truncarTexto(valor) : c.formato(valor);
   }
 
-  // compara datos_anteriores vs datos_nuevos y devuelve solo las frases de los campos que de
-  // verdad cambiaron (ej. "Precio: Bs 7 → Bs 8") -- si algo desapareció de la comparación
-  // (updated_at, ids) es a propósito, ver AUDITORIA_CAMPOS_IGNORADOS.
+  // compara antes/después y devuelve solo los campos que de verdad cambiaron ("Precio: Bs 7 → Bs 8")
   function auditoriaDiferencias(tabla, anteriores, nuevos) {
-    const camposCfg = (AUDITORIA_CONFIG[tabla] || {}).campos || {};
+    const camposCfg = AUDITORIA_CAMPOS[tabla] || {};
     const a = anteriores || {}, n = nuevos || {};
     const claves = new Set([...Object.keys(a), ...Object.keys(n)]);
     const cambios = [];
     claves.forEach(campo => {
-      if (AUDITORIA_CAMPOS_IGNORADOS.has(campo)) return;
+      if (!campoVisible(campo)) return;
       const va = a[campo], vn = n[campo];
       if (campo === 'deleted_at') {
         if (!va && vn) cambios.push('Movió a la Papelera');
         else if (va && !vn) cambios.push('Restauró desde la Papelera');
         return;
       }
-      const na = va === null || va === undefined ? null : String(va);
-      const nn = vn === null || vn === undefined ? null : String(vn);
+      const na = va === null || va === undefined ? null : JSON.stringify(va);
+      const nn = vn === null || vn === undefined ? null : JSON.stringify(vn);
       if (na === nn) return;
-      const etiqueta = auditoriaEtiquetaCampo(camposCfg, campo);
-      cambios.push(`${etiqueta}: ${auditoriaFormatoCampo(camposCfg, campo, va)} → ${auditoriaFormatoCampo(camposCfg, campo, vn)}`);
+      cambios.push(`${auditoriaEtiquetaCampo(camposCfg, campo)}: ${auditoriaFormatoCampo(camposCfg, campo, va)} → ${auditoriaFormatoCampo(camposCfg, campo, vn)}`);
     });
     return cambios;
   }
 
-  function resumenAuditoria(fila) {
-    const cfg = AUDITORIA_CONFIG[fila.tabla];
-    if (!cfg) return `${fila.accion} en ${fila.tabla}`;
-    if (fila.accion === 'crear') return `Creó ${cfg.identificar(fila.datos_nuevos || {})}`;
-    if (fila.accion === 'eliminar') return `Eliminó ${cfg.identificar(fila.datos_anteriores || {})} definitivamente`;
-    if (fila.accion === 'editar') {
-      const id = cfg.identificar(fila.datos_nuevos || fila.datos_anteriores || {});
-      const cambios = auditoriaDiferencias(fila.tabla, fila.datos_anteriores, fila.datos_nuevos);
-      return cambios.length ? `Editó ${id} — ${cambios.join(', ')}` : `Guardó ${id} (sin cambios relevantes)`;
-    }
-    return `${fila.accion} ${cfg.identificar(fila.datos_nuevos || fila.datos_anteriores || {})}`;
-  }
-
-  const ACCION_LABEL = { crear: '🟢 Creó', editar: '✎ Editó', eliminar: '🔴 Eliminó' };
-  const LIMITE_FILAS_AUDITORIA = 200;
-
-  // Tabla se puebla una sola vez con las 8 conocidas (fijas, no dependen de datos). Usuario se
-  // puebla con los emails que de verdad aparecen en el historial -- se refresca cada vez que se
-  // abre el modal, con una consulta liviana (solo la columna usuario_email, sin traer todo el
-  // resto de cada fila) para no tener que adivinar quién ha usado la app.
-  function poblarFiltroTablaAuditoria() {
-    const sel = document.getElementById('auditoriaFiltroTabla');
-    if (sel.options.length > 1) return; // ya poblado, no hace falta repetirlo cada vez que se abre
-    Object.entries(AUDITORIA_TABLA_LABEL).forEach(([valor, etiqueta]) => {
-      sel.appendChild(new Option(etiqueta, valor));
-    });
-  }
-
-  async function poblarFiltroUsuarioAuditoria() {
-    const sel = document.getElementById('auditoriaFiltroUsuario');
-    const seleccionActual = sel.value;
+  // ---- nombres de personas: gestionar-usuarios (listar) y, si no se puede, el correo ----
+  const nombresActividad = new Map();
+  let nombresActividadCargados = false;
+  async function cargarNombresActividad() {
+    if (nombresActividadCargados) return;
     try {
-      const { data, error } = await window.supabaseClient
-        .from('auditoria')
-        .select('usuario_email')
-        .order('created_at', { ascending: false })
-        .limit(1000);
+      const { data, error } = await window.supabaseClient.functions.invoke('gestionar-usuarios', { body: { accion: 'listar' } });
       if (error) throw error;
-      const emails = Array.from(new Set((data || []).map(f => f.usuario_email).filter(Boolean))).sort();
-      sel.innerHTML = '<option value="">Todos</option>' + emails.map(e => `<option value="${esc(e)}">${esc(e)}</option>`).join('');
-      sel.value = emails.includes(seleccionActual) ? seleccionActual : '';
+      const lista = Array.isArray(data) ? data : ((data && (data.usuarios || data.data)) || []);
+      lista.forEach(u => {
+        const id = u.user_id || u.id;
+        const nombre = u.nombre || u.nickname || u.usuario || u.email || '';
+        if (id && nombre) nombresActividad.set(id, nombre);
+      });
+      nombresActividadCargados = true;
     } catch (err) {
-      console.warn('No se pudo cargar la lista de usuarios de Auditoría:', err.message || err);
+      console.warn('Actividad: no se pudo leer la lista de usuarios, se muestra el correo:', err.message || err);
+    }
+  }
+  function personaAuditoria(fila) {
+    return nombresActividad.get(fila.usuario_id) || nombresUsuarios.get(fila.usuario_id) || fila.usuario_email || 'Desconocido';
+  }
+  function nombreUsuarioRol(d) {
+    return d.nombre || nombresActividad.get(d.user_id) || d.nickname || 'un usuario';
+  }
+  function nombreInsumoPorId(id) {
+    const i = id && insumos.find(x => x.id === id);
+    return i ? i.nombre : '';
+  }
+  function nombreRecetaPorId(id) {
+    const r = id && recetas.find(x => x.id === id);
+    return r ? r.nombre : (id && recetasEliminadasPorId.has(id) ? recetasEliminadasPorId.get(id) : '(receta)');
+  }
+
+  // ---- frases: "<verbo> <qué>" ----
+  function clienteDeDatosPedido(d) {
+    if (d._cliente && d._cliente.nombre) return d._cliente.nombre;
+    return d.cliente_id ? nombreClientePorId(d.cliente_id) : '';
+  }
+  function frasePedido(d) {
+    const cliente = clienteDeDatosPedido(d);
+    const num = d.numero_pedido ? ` #${d.numero_pedido}` : '';
+    if (cliente) return `el pedido de ${cliente}`;
+    return d.es_mostrador ? `la venta del local${num}` : `el pedido${num}`;
+  }
+  function frasePedidoPorId(id) {
+    const p = id && pedidos.find(x => x.id === id);
+    if (!p) return 'de un pedido';
+    const frase = frasePedido({ cliente_id: p.clienteId, numero_pedido: p.numeroPedido, es_mostrador: p.esMostrador });
+    return frase.replace(/^el /, 'del ').replace(/^la /, 'de la ');
+  }
+  function compraDeInsumo(d) {
+    const nombre = nombreInsumoPorId(d.insumo_id) || d.insumo_nombre || d.nombre || '';
+    return nombre ? ` (${nombre})` : '';
+  }
+  const AUDITORIA_QUE = {
+    pedidos: frasePedido,
+    pedido_pagos: d => `el pago de ${money(d.monto)} ${frasePedidoPorId(d.pedido_id)}`,
+    recetas: d => `la receta ${d.nombre || '(sin nombre)'}`,
+    insumos: d => `el insumo ${d.nombre || '(sin nombre)'}`,
+    clientes: d => `el cliente ${d.nombre || '(sin nombre)'}`,
+    gastos: d => `el gasto ${d.concepto || '(sin concepto)'} de ${money(d.monto)}`,
+    jornadas: d => `la jornada ${d.nombre || '(sin nombre)'}`,
+    capital_movimientos: d => `el ${d.tipo === 'retiro' ? 'retiro' : 'aporte'} de capital de ${money(d.monto)}`,
+    donaciones_jornada: d => `la donación ${d.concepto ? d.concepto + ' ' : ''}de ${money(d.monto)}`,
+    compras_lotes: d => `la compra de insumo${compraDeInsumo(d)}`,
+    usuarios_roles: d => `el usuario ${nombreUsuarioRol(d)}`,
+  };
+  function fraseUsuarioEditado(a, n) {
+    const quien = nombreUsuarioRol({ ...a, ...n });
+    const partes = [];
+    if ('rol' in a && 'rol' in n && a.rol !== n.rol) partes.push(`Cambió el rol de ${quien}: ${a.rol || '—'} → ${n.rol || '—'}`);
+    if ('activo' in a && 'activo' in n && !!a.activo !== !!n.activo) partes.push(`${n.activo ? 'Activó' : 'Desactivó'} a ${quien}`);
+    if ('nombre' in a && 'nombre' in n && (a.nombre || '') !== (n.nombre || '')) partes.push(`Cambió el nombre de ${a.nombre || '—'} a ${n.nombre || '—'}`);
+    return partes.length ? partes.join(' · ') : `Editó el usuario ${quien}`;
+  }
+  function datosPrincipales(fila) {
+    const a = fila.datos_anteriores || {}, n = fila.datos_nuevos || {};
+    return fila.accion === 'eliminar' || !Object.keys(n).length ? a : n;
+  }
+  function fraseAuditoria(fila) {
+    const a = fila.datos_anteriores || {}, n = fila.datos_nuevos || {};
+    const d = datosPrincipales(fila);
+    const info = ACCION_INFO[fila.accion];
+    const que = AUDITORIA_QUE[fila.tabla];
+    if (!info || !que) return `${info ? info.verbo : (fila.accion || 'Cambio')} en ${AUDITORIA_TABLA_LABEL[fila.tabla] || fila.tabla}`;
+    if (fila.tabla === 'pedido_pagos' && fila.accion === 'crear') return `Registró ${que(d)}`;
+    if (fila.tabla === 'compras_lotes' && fila.accion === 'crear') return `Registró una compra de insumo${compraDeInsumo(d)}`;
+    if (fila.tabla === 'pedidos' && fila.accion === 'crear' && d.es_mostrador && !clienteDeDatosPedido(d)) return `Registró ${frasePedido(d)}`;
+    if (fila.tabla === 'usuarios_roles' && fila.accion === 'editar') return fraseUsuarioEditado(a, n);
+    if (fila.accion === 'anular') return `${info.verbo} ${que(d)}${d.motivo_anulacion ? ` (motivo: ${d.motivo_anulacion})` : ''}`;
+    return `${info.verbo} ${que(d)}`;
+  }
+
+  // ---- detalle: cambios (editar) o copia de lo eliminado (desplegable) ----
+  const cant = v => Number(v) || 0;
+  function listaHTML(items) { return items.length ? `<ul>${items.map(x => `<li>${x}</li>`).join('')}</ul>` : '<p class="cell-muted">Nada.</p>'; }
+  function copiaEliminadaHTML(tabla, d) {
+    if (tabla === 'pedidos') {
+      const c = d._cliente || {};
+      const items = Array.isArray(d._items) ? d._items : [];
+      const pagos = Array.isArray(d._pagos) ? d._pagos : [];
+      const total = items.reduce((s, it) => s + cant(it.cantidad) * cant(it.precio_unitario), 0);
+      return `
+        <p><b>Cliente:</b> ${c.nombre ? esc(c.nombre) + (c.telefono ? ' · ' + esc(c.telefono) : '') : (d.es_mostrador ? 'Venta del local' : esc(clienteDeDatosPedido(d) || '—'))}</p>
+        <p><b>Entrega:</b> ${d.fecha_entrega ? fechaCorta(String(d.fecha_entrega).slice(0, 10)) : '—'}${d.numero_pedido ? ` · Pedido #${esc(d.numero_pedido)}` : ''}${d.cancelado ? ' · estaba ANULADO' : ''}</p>
+        <p><b>Productos</b></p>
+        ${listaHTML(items.map(it => `${cant(it.cantidad)} × ${esc(it.receta_nombre || nombreRecetaPorId(it.receta_id))} — ${money(cant(it.cantidad) * cant(it.precio_unitario))}`))}
+        ${items.length ? `<p><b>Total:</b> ${money(total)}</p>` : ''}
+        <p><b>Pagos</b></p>
+        ${listaHTML(pagos.map(pg => `${pg.fecha ? fechaCorta(String(pg.fecha).slice(0, 10)) : '—'} · ${money(pg.monto)} · ${pg.forma === 'deposito' ? 'QR' : 'Efectivo'}${pg.anulado ? ` · ANULADO${pg.motivo_anulacion ? ' (' + esc(pg.motivo_anulacion) + ')' : ''}` : ''}`))}`;
+    }
+    if (tabla === 'recetas') {
+      const ingredientes = Array.isArray(d._ingredientes) ? d._ingredientes : [];
+      const otros = Array.isArray(d._otros_costos) ? d._otros_costos : [];
+      return `
+        <p><b>Receta:</b> ${esc(d.nombre || '(sin nombre)')}${d.categoria ? ' · ' + esc(d.categoria) : ''}${d.precio_venta ? ' · ' + money(d.precio_venta) : ''}</p>
+        <p><b>Ingredientes</b></p>
+        ${listaHTML(ingredientes.map(i => `${esc(i.insumo_nombre || nombreInsumoPorId(i.insumo_id) || '(insumo)')} — ${cant(i.cantidad)} ${esc(UNITS[i.unidad] ? UNITS[i.unidad].label : (i.unidad || ''))}`))}
+        <p><b>Otros costos</b></p>
+        ${listaHTML(otros.map(o => `${esc(o.concepto || o.nombre || o.descripcion || '(costo)')} — ${money(o.monto ?? o.costo ?? o.valor ?? 0)}`))}`;
+    }
+    const camposCfg = AUDITORIA_CAMPOS[tabla] || {};
+    return listaHTML(Object.keys(d).filter(k => campoVisible(k) && k !== 'deleted_at' && d[k] !== null && d[k] !== '')
+      .map(k => `${esc(auditoriaEtiquetaCampo(camposCfg, k))}: ${esc(auditoriaFormatoCampo(camposCfg, k, d[k]))}`));
+  }
+  function detalleAuditoriaHTML(fila) {
+    if (fila.accion === 'eliminar') {
+      return `<details class="actividad-copia"><summary>Ver lo que se eliminó</summary>${copiaEliminadaHTML(fila.tabla, fila.datos_anteriores || {})}</details>`;
+    }
+    if (fila.accion === 'editar' && fila.tabla !== 'usuarios_roles') {
+      const cambios = auditoriaDiferencias(fila.tabla, fila.datos_anteriores, fila.datos_nuevos);
+      return cambios.length ? `<ul class="actividad-cambios">${cambios.map(c => `<li>${esc(c)}</li>`).join('')}</ul>` : '<span class="cell-muted">Sin cambios a la vista</span>';
+    }
+    return '<span class="cell-muted">—</span>';
+  }
+  function detalleAuditoriaTexto(fila) {
+    if (fila.accion === 'eliminar') return 'Copia guardada en el historial';
+    if (fila.accion === 'editar' && fila.tabla !== 'usuarios_roles') return auditoriaDiferencias(fila.tabla, fila.datos_anteriores, fila.datos_nuevos).join(' · ') || '—';
+    return '—';
+  }
+
+  const LIMITE_FILAS_AUDITORIA = 200;
+  const selAud = id => document.getElementById(id);
+
+  // Acción y Tipo son fijos; Persona sale de quienes aparecen de verdad en el historial
+  function poblarFiltrosFijosAuditoria() {
+    const tipo = selAud('auditoriaFiltroTabla');
+    if (tipo.options.length <= 1) Object.entries(AUDITORIA_TABLA_LABEL).forEach(([v, e]) => tipo.appendChild(new Option(e, v)));
+    const accion = selAud('auditoriaFiltroAccion');
+    if (accion.options.length <= 1) Object.entries(ACCION_INFO).forEach(([v, i]) => accion.appendChild(new Option(i.etiqueta, v)));
+  }
+  async function poblarFiltroUsuarioAuditoria() {
+    const sel = selAud('auditoriaFiltroUsuario');
+    const actual = sel.value;
+    try {
+      const { data, error } = await window.supabaseClient.from('auditoria')
+        .select('usuario_id, usuario_email').order('created_at', { ascending: false }).limit(1000);
+      if (error) throw error;
+      const personas = new Map();
+      (data || []).forEach(fl => {
+        const clave = fl.usuario_id || (fl.usuario_email ? 'email:' + fl.usuario_email : '');
+        if (clave && !personas.has(clave)) personas.set(clave, personaAuditoria(fl));
+      });
+      const ordenadas = Array.from(personas.entries()).sort((x, y) => x[1].localeCompare(y[1]));
+      sel.innerHTML = '<option value="">Todas</option>' + ordenadas.map(([v, n]) => `<option value="${esc(v)}">${esc(n)}</option>`).join('');
+      sel.value = personas.has(actual) ? actual : '';
+    } catch (err) {
+      console.warn('Actividad: no se pudo cargar la lista de personas:', err.message || err);
     }
   }
 
-  // lee los filtros activos y corre la MISMA consulta (tabla/usuario/rango de fechas + tope de
-  // 200 filas) para la tabla en pantalla y para "Exportar PDF" -- así el PDF nunca puede
-  // divergir de lo que se está viendo en ese momento.
+  // la MISMA consulta para la tabla y para "Exportar PDF" (nunca divergen)
   async function consultarAuditoriaFiltrada() {
-    const tabla = document.getElementById('auditoriaFiltroTabla').value;
-    const usuario = document.getElementById('auditoriaFiltroUsuario').value;
-    const desde = document.getElementById('auditoriaFiltroDesde').value;
-    const hasta = document.getElementById('auditoriaFiltroHasta').value;
-
+    const tabla = selAud('auditoriaFiltroTabla').value;
+    const persona = selAud('auditoriaFiltroUsuario').value;
+    const accion = selAud('auditoriaFiltroAccion').value;
+    const desde = selAud('auditoriaFiltroDesde').value;
+    const hasta = selAud('auditoriaFiltroHasta').value;
     let q = window.supabaseClient.from('auditoria').select('*').order('created_at', { ascending: false }).limit(LIMITE_FILAS_AUDITORIA);
     if (tabla) q = q.eq('tabla', tabla);
-    if (usuario) q = q.eq('usuario_email', usuario);
-    if (desde) q = q.gte('created_at', desde + 'T00:00:00');
-    if (hasta) q = q.lte('created_at', hasta + 'T23:59:59');
-
+    if (accion) q = q.eq('accion', accion);
+    if (persona) q = persona.startsWith('email:') ? q.eq('usuario_email', persona.slice(6)) : q.eq('usuario_id', persona);
+    // días en hora local (no UTC): lo hecho a las 22:00 sigue siendo de ese día
+    if (desde) q = q.gte('created_at', new Date(desde + 'T00:00:00').toISOString());
+    if (hasta) q = q.lte('created_at', new Date(hasta + 'T23:59:59.999').toISOString());
     const { data, error } = await q;
-    return { data, error, tabla, usuario, desde, hasta };
+    return { data: data || [], error, tabla, persona, accion, desde, hasta };
   }
 
-  async function cargarAuditoria() {
-    const tbody = document.getElementById('tbodyAuditoria');
-    const empty = document.getElementById('emptyAuditoria');
-    const nota = document.getElementById('auditoriaNotaLimite');
+  function filaAuditoriaHTML(fila) {
+    const info = ACCION_INFO[fila.accion];
+    return `
+      <tr>
+        <td class="cell-nowrap" data-label="Fecha y hora">${fechaHoraAuditoria(fila.created_at)}</td>
+        <td data-label="Persona">${esc(personaAuditoria(fila))}</td>
+        <td data-label="Acción"><span class="accion-chip accion-${esc(fila.accion || '')}">${esc(info ? info.etiqueta : (fila.accion || '—'))}</span></td>
+        <td data-label="Qué fue"><span class="actividad-tipo">${esc(AUDITORIA_TABLA_LABEL[fila.tabla] || fila.tabla || '')}</span> <span class="actividad-frase">${esc(fraseAuditoria(fila))}</span></td>
+        <td data-label="Detalle" class="actividad-detalle">${detalleAuditoriaHTML(fila)}</td>
+      </tr>`;
+  }
 
-    tbody.innerHTML = `<tr><td colspan="5" class="cell-muted">Cargando…</td></tr>`;
+  let tokenAuditoria = 0;
+  async function cargarAuditoria() {
+    if (rolActual() !== 'administrador') return;
+    const miToken = ++tokenAuditoria;
+    const tbody = selAud('tbodyAuditoria');
+    const empty = selAud('emptyAuditoria');
+    const nota = selAud('auditoriaNotaLimite');
+    tbody.innerHTML = '<tr><td colspan="5" class="cell-muted">Cargando…</td></tr>';
     empty.hidden = true;
     nota.hidden = true;
-
     const { data, error } = await consultarAuditoriaFiltrada();
+    if (miToken !== tokenAuditoria) return; // llegó una consulta más nueva
     if (error) {
       tbody.innerHTML = '';
       empty.hidden = false;
       empty.textContent = `No se pudo cargar la actividad: ${error.message || error}`;
       return;
     }
-
     if (!data.length) {
       tbody.innerHTML = '';
       empty.hidden = false;
       empty.textContent = 'No hay actividad que coincida con el filtro.';
       return;
     }
-
     nota.hidden = data.length < LIMITE_FILAS_AUDITORIA;
-    tbody.innerHTML = data.map(fila => `
-      <tr>
-        <td class="cell-nowrap">${fechaHoraAuditoria(fila.created_at)}</td>
-        <td>${esc(fila.usuario_email) || '<span class="cell-muted">desconocido</span>'}</td>
-        <td>${AUDITORIA_TABLA_LABEL[fila.tabla] || esc(fila.tabla)}</td>
-        <td class="cell-nowrap">${ACCION_LABEL[fila.accion] || esc(fila.accion)}</td>
-        <td>${esc(resumenAuditoria(fila))}</td>
-      </tr>
-    `).join('');
+    tbody.innerHTML = data.map(filaAuditoriaHTML).join('');
+  }
+
+  async function abrirActividad() {
+    if (rolActual() !== 'administrador') return;
+    poblarFiltrosFijosAuditoria();
+    await cargarNombresActividad();
+    await poblarFiltroUsuarioAuditoria();
+    cargarAuditoria();
   }
 
   async function generarPDFAuditoria() {
-    const btn = document.getElementById('btnExportarAuditoriaPDF');
+    if (rolActual() !== 'administrador') return;
+    const btn = selAud('btnExportarAuditoriaPDF');
     btn.disabled = true;
     try {
-      const { data, error, tabla, usuario, desde, hasta } = await consultarAuditoriaFiltrada();
+      const { data, error, tabla, persona, accion, desde, hasta } = await consultarAuditoriaFiltrada();
       if (error) { showToast(`No se pudo exportar: ${error.message || error}`); return; }
       if (!data.length) { showToast('No hay actividad que coincida con el filtro para exportar.'); return; }
-
+      const textoOpcion = id => { const s = selAud(id); return s.options[s.selectedIndex] ? s.options[s.selectedIndex].text : ''; };
       const filtrosTxt = [
-        tabla ? `Tabla: ${AUDITORIA_TABLA_LABEL[tabla] || tabla}` : null,
-        usuario ? `Usuario: ${usuario}` : null,
+        tabla ? `Tipo: ${AUDITORIA_TABLA_LABEL[tabla] || tabla}` : null,
+        accion ? `Acción: ${ACCION_INFO[accion] ? ACCION_INFO[accion].etiqueta : accion}` : null,
+        persona ? `Persona: ${textoOpcion('auditoriaFiltroUsuario')}` : null,
         desde || hasta ? `Rango: ${desde ? fecha(desde) : 'inicio'} al ${hasta ? fecha(hasta) : 'hoy'}` : null,
-      ].filter(Boolean).join(' · ') || 'Sin filtros (todas las tablas y usuarios)';
+      ].filter(Boolean).join(' · ') || 'Sin filtros';
 
       const filasHTML = data.map(fila => `
         <tr>
           <td>${fechaHoraAuditoria(fila.created_at)}</td>
-          <td>${esc(fila.usuario_email) || 'desconocido'}</td>
-          <td>${esc(AUDITORIA_TABLA_LABEL[fila.tabla] || fila.tabla)}</td>
-          <td>${esc((ACCION_LABEL[fila.accion] || fila.accion).replace(/^[^\s]+\s/, ''))}</td>
-          <td>${esc(resumenAuditoria(fila))}</td>
+          <td>${esc(personaAuditoria(fila))}</td>
+          <td>${esc(ACCION_INFO[fila.accion] ? ACCION_INFO[fila.accion].etiqueta : fila.accion)}</td>
+          <td>${esc(fraseAuditoria(fila))}</td>
+          <td>${esc(detalleAuditoriaTexto(fila))}</td>
         </tr>
       `).join('');
 
@@ -7385,7 +7631,7 @@
   ${data.length >= LIMITE_FILAS_AUDITORIA ? `<p class="nota">Mostrando los ${LIMITE_FILAS_AUDITORIA} registros más recientes que coinciden con el filtro — puede haber más en el historial completo.</p>` : ''}
   <table>
     <thead>
-      <tr><th style="width:15%">Fecha</th><th style="width:18%">Usuario</th><th style="width:10%">Tabla</th><th style="width:10%">Acción</th><th>Resumen</th></tr>
+      <tr><th style="width:14%">Fecha y hora</th><th style="width:14%">Persona</th><th style="width:9%">Acción</th><th style="width:33%">Qué fue</th><th>Detalle</th></tr>
     </thead>
     <tbody>${filasHTML}</tbody>
   </table>
@@ -7402,23 +7648,19 @@
       btn.disabled = false;
     }
   }
-  document.getElementById('btnExportarAuditoriaPDF').addEventListener('click', generarPDFAuditoria);
+  selAud('btnExportarAuditoriaPDF').addEventListener('click', generarPDFAuditoria);
+  selAud('btnRecargarActividad').addEventListener('click', abrirActividad);
 
-  document.getElementById('btnAuditoria').addEventListener('click', async () => {
-    poblarFiltroTablaAuditoria();
-    openModal('modalAuditoria');
-    await poblarFiltroUsuarioAuditoria();
-    cargarAuditoria();
+  // el botón 📋 Actividad de arriba lleva a la pestaña
+  selAud('btnAuditoria').addEventListener('click', () => {
+    const b = document.querySelector('.tab-btn[data-view="actividad"]');
+    if (b) b.click();
   });
-  document.getElementById('auditoriaFiltroTabla').addEventListener('change', cargarAuditoria);
-  document.getElementById('auditoriaFiltroUsuario').addEventListener('change', cargarAuditoria);
-  document.getElementById('auditoriaFiltroDesde').addEventListener('input', cargarAuditoria);
-  document.getElementById('auditoriaFiltroHasta').addEventListener('input', cargarAuditoria);
-  document.getElementById('btnLimpiarFiltroAuditoria').addEventListener('click', () => {
-    document.getElementById('auditoriaFiltroTabla').value = '';
-    document.getElementById('auditoriaFiltroUsuario').value = '';
-    document.getElementById('auditoriaFiltroDesde').value = '';
-    document.getElementById('auditoriaFiltroHasta').value = '';
+  ['auditoriaFiltroTabla', 'auditoriaFiltroUsuario', 'auditoriaFiltroAccion'].forEach(id => selAud(id).addEventListener('change', cargarAuditoria));
+  selAud('auditoriaFiltroDesde').addEventListener('input', cargarAuditoria);
+  selAud('auditoriaFiltroHasta').addEventListener('input', cargarAuditoria);
+  selAud('btnLimpiarFiltroAuditoria').addEventListener('click', () => {
+    ['auditoriaFiltroTabla', 'auditoriaFiltroUsuario', 'auditoriaFiltroAccion', 'auditoriaFiltroDesde', 'auditoriaFiltroHasta'].forEach(id => { selAud(id).value = ''; });
     cargarAuditoria();
   });
 
@@ -8325,7 +8567,7 @@
     // ---------- PedidoItems / Pedidos ----------
     const pedidosOrdenados = pedidos.slice().sort((a, b) => `${a.fechaEntrega}${a.horaEntrega}`.localeCompare(`${b.fechaEntrega}${b.horaEntrega}`));
     const itemsAOA = [['Pedido', 'Cliente', 'Plato', 'Cantidad', 'Precio unitario (congelado)', 'Subtotal', 'ID Pedido', 'ID Receta']];
-    const pedidosAOA = [['N°', 'Cliente', 'Teléfono', 'Entrega', 'Jornada', 'Total', 'Pagado', 'Cancelado', 'Preparación', 'Notas', 'Total platos', 'ID', 'Monto pagado', 'Saldo', 'Estado de pago', 'Venta del local (Caja)']];
+    const pedidosAOA = [['N°', 'Cliente', 'Teléfono', 'Entrega', 'Jornada', 'Total', 'Pagado', 'Anulado', 'Preparación', 'Notas', 'Total platos', 'ID', 'Monto pagado', 'Saldo', 'Estado de pago', 'Venta del local (Caja)', 'Motivo de anulación']];
     const itemsFormulas = [];
     const pedidosFormulas = [];
     let itemRow = 1;
@@ -8345,6 +8587,7 @@
         p.jornadaId ? (nombreJornada(p.jornadaId) || '') : '',
         c.total, !!p.pagado, !!p.cancelado, PREPARACION_LABEL[p.estadoPreparacion || 'sin_accion'], p.notas || '', c.totalPlatos,
         p.id, estadoPagoPedido(p, c.total).pagado, estadoPagoPedido(p, c.total).saldo, ESTADO_PAGO_LABEL[estadoPagoPedido(p, c.total).estado], !!p.esMostrador,
+        p.cancelado ? (p.motivoAnulacion || '') : '',
       ]);
       const rIdx = pedidosAOA.length - 2;
       const excelRow = rIdx + 2;
@@ -8362,6 +8605,14 @@
       pg.forma === 'deposito' ? 'QR / Depósito' : 'Efectivo', pg.notas || '', nombreQuienRegistro(pg.registradoPor), p.id, pg.id,
     ])));
     hojas.push({ nombre: 'Pagos', aoa: pagosAOA, formulas: [] });
+    // los pagos anulados no se suman en ninguna hoja: quedan aparte, solo como registro
+    const anuladosAOA = [['Pedido', 'Cliente', 'Fecha del pago', 'Monto', 'Forma', 'Motivo de anulación', 'Anulado por', 'Anulado el', 'ID Pedido', 'ID']];
+    pedidosOrdenados.forEach(p => pagosDePedidoTodos(p.id).filter(pg => pg.anulado).forEach(pg => anuladosAOA.push([
+      p.numeroPedido ? '#' + p.numeroPedido : '', clienteDePedido(p).nombre, pg.fecha, pg.monto,
+      pg.forma === 'deposito' ? 'QR / Depósito' : 'Efectivo', pg.motivoAnulacion || '', nombreQuienRegistro(pg.anuladoPor),
+      pg.anuladoAt ? fechaHoraAuditoria(pg.anuladoAt) : '', p.id, pg.id,
+    ])));
+    hojas.push({ nombre: 'PagosAnulados', aoa: anuladosAOA, formulas: [] });
 
     // ---------- Clientes ----------
     const clientesOrdenados = clientes.slice().sort((a, b) => a.nombre.localeCompare(b.nombre));
@@ -8780,10 +9031,18 @@
     showToast('Elemento restaurado');
   }
 
+  const AVISO_BORRADO_DEFINITIVO = 'Esto se borra para siempre. Quedará registrado en el historial quién lo hizo.';
+  function soloAdministradorBorra() {
+    if (rolActual() === 'administrador') return true;
+    showToast('Solo el administrador puede eliminar definitivamente.');
+    return false;
+  }
   async function eliminarDefinitivoDePapelera(idx) {
-    if (!confirm('¿Eliminar definitivamente este elemento? Esta acción no se puede deshacer.')) return;
+    if (!soloAdministradorBorra()) return;
     const cfg = PAPELERA_CONFIG[papeleraTipoActual];
     const entry = papelera[papeleraTipoActual][idx];
+    if (!entry) return;
+    if (!confirm(`¿Eliminar definitivamente "${cfg.describir(entry.item)}"?\n\n${AVISO_BORRADO_DEFINITIVO}`)) return;
     if (cfg.alEliminarDefinitivo && esUuid(entry.item.id)) {
       try {
         await cfg.alEliminarDefinitivo(entry.item);
@@ -8803,7 +9062,8 @@
     const cfg = PAPELERA_CONFIG[papeleraTipoActual];
     const lista = papelera[papeleraTipoActual];
     if (!lista.length) return;
-    if (!confirm('¿Vaciar la papelera? Esta acción no se puede deshacer y eliminará todos los elementos definitivamente.')) return;
+    if (!soloAdministradorBorra()) return;
+    if (!confirm(`¿Vaciar la papelera? Se eliminarán definitivamente ${lista.length} elemento(s).\n\n${AVISO_BORRADO_DEFINITIVO}`)) return;
     if (cfg.alEliminarDefinitivo) {
       while (lista.length) {
         const entry = lista[0];
@@ -8967,6 +9227,7 @@
       etiquetaTipoPago: TIPO_PAGO_LABEL[p.tipoPago || ''] || '',
       estadoPreparacion: p.estadoPreparacion || 'sin_accion',
       cancelado: !!p.cancelado,
+      motivoAnulacion: p.motivoAnulacion || '',
       notas: p.notas || '',
       items: c.items.map(it => ({ recetaId: it.recetaId, nombre: it.nombre, cantidad: it.cantidad || 0, precio: it.precioUnitario, subtotal: it.subtotal })),
       total: c.total,
@@ -9022,7 +9283,7 @@
       const salida = [];
       pagosPorPedido.forEach((lista, pedidoId) => {
         const p = pedidos.find(x => x.id === pedidoId);
-        lista.filter(pg => pg.fecha === fecha).forEach(pg => salida.push({
+        lista.filter(pg => !pg.anulado && pg.fecha === fecha).forEach(pg => salida.push({
           ...pg, esMostrador: !!(p && p.esMostrador), cancelado: !!(p && p.cancelado),
           numeroPedido: p ? p.numeroPedido : null, cliente: p && p.clienteId ? clienteDePedido(p).nombre : '',
         }));
@@ -9030,6 +9291,32 @@
       return salida;
     },
     pagosLeidos() { return pagosCargados; },
+    // "Anuladas" del cierre: pagos anulados ese día (por fecha de anulación) y pedidos anulados
+    // con entrega ese día o anulados ese día según el historial (el historial solo lo lee el
+    // administrador: para el resto ni se consulta y se cuentan los de entrega ese día).
+    async anuladasDelDia(fecha) {
+      const pedidoRef = p => ({ numeroPedido: p ? p.numeroPedido : null, cliente: p && p.clienteId ? clienteDePedido(p).nombre : '', esMostrador: !!(p && p.esMostrador) });
+      const pagos = [];
+      pagosPorPedido.forEach((lista, pedidoId) => {
+        const p = pedidos.find(x => x.id === pedidoId);
+        lista.filter(pg => pg.anulado && (pg.anuladoAt ? fechaLocalISO(pg.anuladoAt) : pg.fecha) === fecha).forEach(pg => pagos.push({
+          ...pedidoRef(p), monto: pg.monto, forma: pg.forma, motivo: pg.motivoAnulacion || '', quien: pg.anuladoPor ? nombreQuienRegistro(pg.anuladoPor) : '',
+        }));
+      });
+      const quienPorPedido = new Map();
+      if (rolActual() === 'administrador') try {
+        const desde = new Date(fecha + 'T00:00:00'), hasta = new Date(fecha + 'T23:59:59.999');
+        const { data, error } = await window.supabaseClient.from('auditoria')
+          .select('registro_id, usuario_id, usuario_email, created_at')
+          .eq('tabla', 'pedidos').eq('accion', 'anular')
+          .gte('created_at', desde.toISOString()).lte('created_at', hasta.toISOString());
+        if (!error) (data || []).forEach(f => quienPorPedido.set(f.registro_id, nombresUsuarios.get(f.usuario_id) || f.usuario_email || ''));
+      } catch (e) { /* sin historial: solo los de entrega ese día */ }
+      const listaPedidos = pedidos.filter(p => p.cancelado && (p.fechaEntrega === fecha || quienPorPedido.has(p.id))).map(p => ({
+        ...pedidoRef(p), monto: calcPedido(p).total, motivo: p.motivoAnulacion || '', quien: quienPorPedido.get(p.id) || '',
+      }));
+      return { pedidos: listaPedidos, pagos };
+    },
     sincronizarPedidos() { return sincronizarPedidosDesdeSupabase(); },
   };
 

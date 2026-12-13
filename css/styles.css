@@ -179,6 +179,8 @@ main{padding:20px 24px 60px;max-width:2400px;margin:0 auto}
 .btn-primary{background:var(--accent);border-color:var(--accent);color:#fff}
 .btn-primary:hover{background:var(--accent-dark)}
 .btn-ghost{background:var(--surface)}
+.btn-peligro{background:var(--bad);border-color:var(--bad);color:#fff}
+.btn-peligro:hover{filter:brightness(.92)}
 .btn-sm{padding:6px 10px;font-size:12.5px}
 .btn-lg{padding:13px 22px;font-size:15.5px;border-radius:10px}
 .btn-icon{
@@ -943,6 +945,7 @@ body.caja-cobrando #modalPedido{visibility:hidden}
 .caja-modal .cierre h4{margin:14px 0 6px;font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--text-muted)}
 .caja-modal .ci-fila{display:flex;justify-content:space-between;gap:10px;padding:4px 0;border-bottom:1px solid var(--border)}
 .caja-modal .ci-fila.fuerte{font-size:16px}
+.caja-modal .ci-det{font-size:12px;color:var(--text-muted)}
 .caja-modal .ci-tabla{width:100%;border-collapse:collapse}
 .caja-modal .ci-tabla th,.caja-modal .ci-tabla td{padding:5px 4px;border-bottom:1px solid var(--border);text-align:left}
 .caja-modal .ci-tabla .n{text-align:right;white-space:nowrap}
@@ -1007,10 +1010,14 @@ body.caja-cobrando #modalPedido{visibility:hidden}
    ROLES (js/roles.js + body[data-rol]) Y USUARIOS Y FUNCIONES (js/usuarios.js)
    display:none: lo oculto tampoco se alcanza con el teclado.
    ========================================================= */
-/* sin rol confirmado no se ve ninguna pantalla; la pestaña Usuarios es solo del administrador */
+/* sin rol confirmado no se ve ninguna pantalla; Usuarios y Actividad son solo del administrador */
 body:not([data-rol]) main{visibility:hidden}
 body:not([data-rol="administrador"]) .tab-btn[data-view="usuarios"],
-body:not([data-rol="administrador"]) #view-usuarios{display:none!important}
+body:not([data-rol="administrador"]) #view-usuarios,
+body:not([data-rol="administrador"]) .tab-btn[data-view="actividad"],
+body:not([data-rol="administrador"]) #view-actividad{display:none!important}
+/* reactivar un pedido anulado: solo el administrador */
+body:not([data-rol="administrador"]) [data-reactivar-pedido]{display:none!important}
 
 /* --- cajero y cocina: sin Data, Actividad ni Papelera --- */
 body[data-rol="cajero"] #btnAbrirDatos, body[data-rol="cocina"] #btnAbrirDatos,
@@ -1023,7 +1030,6 @@ body[data-rol="cajero"] .calendario-badge-evento, body[data-rol="cocina"] .calen
 body[data-rol="cajero"] #view-insumos, body[data-rol="cajero"] #view-recetas,
 body[data-rol="cajero"] #view-compras, body[data-rol="cajero"] #view-finanzas{display:none!important}
 body[data-rol="cajero"] #tbodyPedidos [data-del-pedido],
-body[data-rol="cajero"] #tbodyPedidos [data-toggle-cancelado],
 body[data-rol="cajero"] #tbodyClientes [data-del-cliente]{display:none!important}
 
 /* --- cocina: Pedidos (solo Preparación), Calendario y Recetas en solo lectura, sin costos --- */
@@ -1031,7 +1037,7 @@ body[data-rol="cocina"] #view-caja, body[data-rol="cocina"] #view-clientes, body
 body[data-rol="cocina"] #view-compras, body[data-rol="cocina"] #view-finanzas{display:none!important}
 body[data-rol="cocina"] #btnNuevoPedido, body[data-rol="cocina"] #btnExportarPedidosPDF,
 body[data-rol="cocina"] #tbodyPedidos [data-toggle-pago], body[data-rol="cocina"] #tbodyPedidos [data-toggle-tipopago],
-body[data-rol="cocina"] #tbodyPedidos [data-toggle-cancelado], body[data-rol="cocina"] #tbodyPedidos [data-edit-pedido],
+body[data-rol="cocina"] #tbodyPedidos [data-anular-pedido], body[data-rol="cocina"] #tbodyPedidos [data-edit-pedido],
 body[data-rol="cocina"] #tbodyPedidos [data-del-pedido], body[data-rol="cocina"] #tbodyPedidos [data-nota-pedido]{display:none!important}
 body[data-rol="cocina"] #btnNuevaReceta, body[data-rol="cocina"] #btnCategoriasReceta,
 body[data-rol="cocina"] #cardsRecetas .recipe-card-metrics, body[data-rol="cocina"] #cardsRecetas .recipe-card-head .badge,
@@ -1125,10 +1131,11 @@ tr.usuario-inactivo td{color:var(--text-muted)}
 .panel-evento-lista h4{margin:0 0 6px;font-size:12.5px;text-transform:uppercase;letter-spacing:.04em;color:var(--text-muted)}
 .panel-evento-lista .num{text-align:right}
 
-/* roles: cocina solo cambia Preparación (Entrega y pagos se ven, no se tocan); borrar pagos es del administrador */
-body[data-rol="cocina"] [data-registrar-pago], body[data-rol="cocina"] [data-eliminar-pago],
+/* roles: cocina solo cambia Preparación (Entrega y el estado de pago se ven, no se tocan);
+   anular pagos: administrador y cajero */
+body[data-rol="cocina"] [data-registrar-pago], body[data-rol="cocina"] [data-anular-pago],
 body[data-rol="cocina"] [data-toggle-entrega], body[data-rol="cocina"] #btnRegistrarPagoPedido,
-body[data-rol="cajero"] [data-eliminar-pago],
+body[data-rol="cocina"] #pedidoPagosSeccion, body[data-rol="cocina"] .pago-montos,
 body[data-rol="cocina"] #btnPendientesCobro, body[data-rol="cocina"] #pedidosFiltroPago{display:none!important}
 body[data-rol="cocina"] .entrega-solo-lectura{display:inline-block}
 
@@ -1136,4 +1143,52 @@ body[data-rol="cocina"] .entrega-solo-lectura{display:inline-block}
   .pedido-pagos-totales{grid-template-columns:1fr 1fr 1fr}
   .pedido-pagos-totales b{font-size:14px}
   .filtro-evento{flex-basis:100%}
+}
+
+/* =========================================================
+   ANULAR EN VEZ DE BORRAR (pagos y pedidos) Y PESTAÑA ACTIVIDAD
+   ========================================================= */
+.etiqueta-anulado{display:inline-block;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:800;letter-spacing:.06em;background:var(--bad-soft);color:var(--bad);white-space:nowrap}
+.celda-anulado{min-width:120px}
+.anulado-motivo{font-size:11.5px;color:var(--text-muted);margin:3px 0 4px;white-space:normal;max-width:200px;line-height:1.35}
+.pedido-pagos-lista li.pago-anulado{background:transparent;border:1px dashed var(--border);color:var(--text-muted)}
+.pago-anulado .pago-monto{color:var(--text-muted)}
+.pago-anulado-info{flex-basis:100%;font-size:12px;line-height:1.4;color:var(--text-muted)}
+#formAnular textarea{width:100%}
+
+/* Actividad */
+.actividad-intro{margin:0 0 12px;font-size:13.5px;color:var(--text-muted);line-height:1.45}
+.actividad-filtros{align-items:flex-end;gap:10px}
+.actividad-filtro{display:flex;flex-direction:column;gap:3px}
+.actividad-filtro select,.actividad-filtro input{min-height:38px}
+.tabla-actividad td{vertical-align:top}
+.actividad-tipo{display:inline-block;padding:1px 7px;margin-right:4px;border-radius:6px;font-size:11px;font-weight:700;background:var(--surface-alt);color:var(--text-muted);border:1px solid var(--border)}
+.actividad-frase{line-height:1.45}
+.actividad-detalle{font-size:12.5px;min-width:180px}
+.actividad-cambios{margin:0;padding-left:16px}
+.actividad-copia summary{cursor:pointer;font-weight:700;color:var(--info)}
+.actividad-copia p{margin:6px 0 2px}
+.actividad-copia ul{margin:0;padding-left:18px}
+.accion-chip{display:inline-block;padding:3px 9px;border-radius:999px;font-size:12px;font-weight:800;white-space:nowrap}
+.accion-crear{background:var(--good-soft);color:var(--good)}
+.accion-editar{background:var(--info-soft);color:var(--info)}
+.accion-anular{background:var(--warn-soft);color:var(--warn)}
+.accion-reactivar{background:var(--accent-soft);color:var(--accent-dark)}
+.accion-papelera{background:var(--surface-alt);color:var(--text-muted);border:1px solid var(--border)}
+.accion-restaurar{background:rgba(139,92,246,.16);color:#7c3aed}
+:root[data-theme="dark"] .accion-restaurar{color:#c4b5fd}
+@media (prefers-color-scheme: dark){ :root:not([data-theme="light"]) .accion-restaurar{color:#c4b5fd} }
+.accion-eliminar{background:var(--bad);color:#fff}
+
+@media (max-width:640px){
+  .actividad-filtro{flex:1 1 45%}
+  .actividad-filtro select,.actividad-filtro input{width:100%}
+  /* en el celular cada evento es una tarjeta */
+  .tabla-actividad thead{display:none}
+  .tabla-actividad,.tabla-actividad tbody,.tabla-actividad tr,.tabla-actividad td{display:block;width:100%}
+  .tabla-actividad tr{border:1px solid var(--border);border-radius:var(--radius);margin-bottom:10px;padding:8px 10px;background:var(--surface)}
+  .tabla-actividad td{border:none;padding:3px 0;white-space:normal}
+  .tabla-actividad td::before{content:attr(data-label);display:block;font-size:10.5px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--text-muted)}
+  .celda-anulado{min-width:0}
+  #formAnular .modal-footer .btn{min-height:44px;flex:1 1 auto;justify-content:center}
 }

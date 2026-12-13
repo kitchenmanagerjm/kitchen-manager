@@ -11,7 +11,7 @@
 
   // el orden importa: la primera es la que se abre si la pestaña recordada no está permitida
   const PESTANAS = {
-    administrador: ['caja', 'pedidos', 'calendario', 'clientes', 'insumos', 'recetas', 'compras', 'finanzas', 'usuarios'],
+    administrador: ['caja', 'pedidos', 'calendario', 'clientes', 'insumos', 'recetas', 'compras', 'finanzas', 'usuarios', 'actividad'],
     cajero: ['caja', 'pedidos', 'calendario', 'clientes'],
     cocina: ['pedidos', 'calendario', 'recetas'],
   };

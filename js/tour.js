@@ -47,6 +47,14 @@
       texto: 'En la tabla, Preparación y Entrega se cambian con un clic, sin abrir el pedido; el Pago se calcula solo con los pagos registrados. Así sabes qué falta preparar, entregar y cobrar.',
     },
     {
+      vista: 'pedidos', objetivo: '#tablaPedidos th[data-sort="cancelado"]', roles: ['administrador', 'cajero'],
+      titulo: 'Anula en vez de borrar',
+      texto: () => 'Si un pedido o un pago se anotó mal, no se borra: toca «Anular pedido» o, dentro del pedido, «Anular pago», y escribe el motivo (es obligatorio). Queda marcado como ANULADO y deja de contar en totales y saldos. '
+        + (window.kmRoles && window.kmRoles.rol() === 'administrador'
+          ? 'Solo tú, como administrador, puedes reactivar un pedido anulado o eliminar algo para siempre desde la Papelera.'
+          : 'Solo el administrador puede reactivar un pedido anulado o eliminar algo para siempre.'),
+    },
+    {
       vista: 'calendario', objetivo: '#calendarioGrid',
       titulo: 'Calendario de entregas',
       texto: 'Cada día muestra cuántos pedidos se entregan y los eventos programados. Toca un día para ver sus pedidos.',
@@ -85,6 +93,11 @@
       vista: 'usuarios', objetivo: '#btnNuevoUsuario',
       titulo: 'Administra usuarios y funciones',
       texto: 'Crea usuarios y asígnales una función: administrador, cajero o cocina. Desde aquí también cambias su función, los desactivas o les cambias la contraseña.',
+    },
+    {
+      vista: 'actividad', objetivo: '#view-actividad .actividad-filtros',
+      titulo: 'Mira la actividad',
+      texto: 'Aquí ves qué se hizo y quién lo hizo: lo creado, editado, anulado (con su motivo), reactivado, enviado a la papelera, restaurado y eliminado. Filtra por fecha, persona, acción y tipo. Solo la ve el administrador.',
     },
     {
       vista: null, objetivo: '#btnAbrirDatos',
@@ -137,6 +150,7 @@
     return !window.kmRoles || window.kmRoles.puede(v);
   }
   function pasoDisponible(p) {
+    if (p.roles && window.kmRoles && !p.roles.includes(window.kmRoles.rol())) return false;
     if (p.vista) {
       const tab = document.querySelector('.tab-btn[data-view="' + p.vista + '"]');
       if (!tab || !visible(tab)) return false;
