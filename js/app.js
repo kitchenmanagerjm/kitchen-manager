@@ -752,9 +752,10 @@
     // RLS, no acá) -- por eso ya NO se filtra por user_id: se traen los insumos de TODOS los
     // usuarios, sin importar quién los creó.
     // cajero, cocina y "Cajero y cocina" no reciben precios de compra: solo id, nombre, unidad y categoría
+    // (vista insumos_basico, sin precios; el administrador usa la tabla completa)
     const { data, error } = await window.supabaseClient
-      .from('insumos')
-      .select(tienePermiso('leerPreciosDeCompra') ? '*' : 'id,nombre,unidad,categoria')
+      .from(tienePermiso('leerPreciosDeCompra') ? 'insumos' : 'insumos_basico')
+      .select(tienePermiso('leerPreciosDeCompra') ? '*' : 'id,nombre,unidad,categoria,subcategoria')
       .is('deleted_at', null)
       .order('nombre');
     if (error) {
@@ -1805,6 +1806,18 @@
     };
   }
 
+  // Recetas para vender (cajero): una sola lectura con las columnas que usan Caja y Pedidos,
+  // compartida entre la carga inicial y la Caja (si las dos la piden casi juntas, va una sola
+  // petición). Trae también las de la papelera (deleted_at) para los nombres de pedidos viejos.
+  const COLUMNAS_RECETAS_VENTA = 'id,nombre,categoria,subcategoria,porciones,precio_venta,disponible_caja,deleted_at';
+  let recetasVentaPromesa = null, recetasVentaHora = 0;
+  function leerRecetasVenta() {
+    if (recetasVentaPromesa && Date.now() - recetasVentaHora < 5000) return recetasVentaPromesa;
+    recetasVentaHora = Date.now();
+    recetasVentaPromesa = Promise.resolve(window.supabaseClient.from('recetas').select(COLUMNAS_RECETAS_VENTA).order('nombre'));
+    return recetasVentaPromesa;
+  }
+
   async function sincronizarRecetasDesdeSupabase() {
     // se traen TODAS las recetas (vivas y en la Papelera de Supabase), sin filtrar por
     // deleted_at, para poder mostrar el nombre real de un plato eliminado en Pedidos (ver
@@ -1814,7 +1827,10 @@
     // cajero, cocina y "Cajero y cocina" no reciben datos de costo: sin margen ni otros costos (los
     // ingredientes, solo cantidad y unidad, los reciben quienes ven "Ver receta")
     const conCostos = tienePermiso('leerPreciosDeCompra');
-    const { data: filasTodas, error: errRecetas } = await window.supabaseClient
+    // el cajero (sin "Ver receta") solo recibe lo que usan Caja y Pedidos (sin descripción,
+    // preparación ni foto), en una lectura compartida con la Caja (leerRecetasVenta)
+    const soloVenta = !conCostos && !tienePermiso('verReceta');
+    const { data: filasTodas, error: errRecetas } = soloVenta ? await leerRecetasVenta() : await window.supabaseClient
       .from('recetas')
       .select(conCostos ? '*' : 'id,nombre,categoria,subcategoria,porciones,precio_venta,foto,descripcion,preparacion,favorito,deleted_at')
       .order('nombre');
@@ -1988,6 +2004,7 @@
   // fotos que ya estaban subidas.
   async function resolverUrlFotoReceta(receta) {
     if (!receta.foto) return null;
+    if (window.kmRoles && !window.kmRoles.puede('recetas')) return null; // sin la pestaña Recetas no se firman fotos
     if (esFotoBase64(receta.foto)) return receta.foto;
     // El bloque de init llama a renderRecetas() con lo que ya había en localStorage ANTES de que
     // auth.js confirme la sesión (para no dejar la pantalla en blanco mientras se sincroniza) --
@@ -4036,6 +4053,13 @@
   }
 
   async function sincronizarPagosDesdeSupabase(idsPedidos) {
+    // sin montos (cocina) no se leen los pagos: el estado de pago no se le muestra
+    if (!tienePermiso('verMontos')) {
+      pagosPorPedido = new Map();
+      pagosCargados = false;
+      cargarNombresUsuarios();
+      return;
+    }
     try {
       let filas = [];
       if (idsPedidos.length) {
@@ -4058,10 +4082,11 @@
     savePagos();
     cargarNombresUsuarios();
   }
-  // "quién registró": nombre desde usuarios_roles si se puede leer; si no, un texto genérico
+  // "quién registró" (pagos y anulaciones): nombre desde usuarios_roles (administrador) o la
+  // vista usuarios_nombres (los demás); si no se puede leer, un texto genérico
   async function cargarNombresUsuarios() {
     try {
-      const { data, error } = await window.supabaseClient.from('usuarios_roles').select('user_id, nombre');
+      const { data, error } = await window.supabaseClient.from(rolActual() === 'administrador' ? 'usuarios_roles' : 'usuarios_nombres').select('user_id, nombre');
       if (!error && Array.isArray(data)) data.forEach(r => nombresUsuarios.set(r.user_id, r.nombre || ''));
     } catch (e) { /* sin nombres: se muestra un texto genérico */ }
   }
@@ -4390,9 +4415,10 @@
   let paquetesPorId = new Map(); // id -> { id, nombre, descripcion, precioVenta, cupo, fechaEvento, activo, deletedAt, items }
   async function sincronizarCatalogoVentaDesdeSupabase() {
     try {
+      const conTablas = rolActual() === 'administrador'; // los demás leen las vistas de venta (sin costos)
       const [rv, pq, pi] = await Promise.all([
-        window.supabaseClient.from('productos_reventa').select('id,nombre,categoria,activo,deleted_at,disponible_caja' + (tienePermiso('verMontos') ? ',precio_venta' : '') + (tienePermiso('verCostos') ? ',costo,insumo_id,insumo_cantidad,insumo_unidad' : '')).order('nombre'),
-        window.supabaseClient.from('paquetes').select('id,nombre,descripcion,cupo,fecha_evento,activo,deleted_at' + (tienePermiso('verMontos') ? ',precio_venta' : '')).order('nombre'),
+        window.supabaseClient.from(conTablas ? 'productos_reventa' : 'productos_reventa_venta').select('id,nombre,categoria,activo,deleted_at,disponible_caja' + (tienePermiso('verMontos') ? ',precio_venta' : '') + (tienePermiso('verCostos') ? ',costo,insumo_id,insumo_cantidad,insumo_unidad' : '')).order('nombre'),
+        window.supabaseClient.from(conTablas ? 'paquetes' : 'paquetes_venta').select('id,nombre,descripcion,cupo,fecha_evento,activo,deleted_at' + (tienePermiso('verMontos') ? ',precio_venta' : '')).order('nombre'),
         window.supabaseClient.from('paquete_items').select('paquete_id,receta_id,producto_reventa_id,cantidad'),
       ]);
       const err = rv.error || pq.error || pi.error;
@@ -6551,6 +6577,7 @@
   // token, solo se aplica al DOM la respuesta de la llamada más reciente que se haya disparado.
   let statsFinanzasToken = 0;
   async function renderStatsFinanzas() {
+    if (rolActual() !== 'administrador') return; // la vista "resumen" (Finanzas) es solo del administrador
     const miToken = ++statsFinanzasToken;
     const f = await calcFinanzas();
     if (miToken !== statsFinanzasToken) return;
@@ -10424,6 +10451,7 @@
     };
   }
   window.kmApp = {
+    leerRecetasVenta, // Caja del cajero: la misma lectura de recetas que la carga inicial
     // Producción > Reventa: insumos vivos (sin papelera) para "De un insumo", unidades y ayuda
     insumosParaReventa: () => insumos.map(i => ({ id: i.id, nombre: i.nombre, unidad: i.unidad, categoria: i.categoria || '' })).sort((a, b) => a.nombre.localeCompare(b.nombre)),
     unidadesReventa: () => UNIDADES_REVENTA.map(k => ({ valor: k, etiqueta: UNITS[k].label, grupo: UNITS[k].group })),

@@ -228,19 +228,22 @@
   });
 
   // ---------------- datos ----------------
+  function esRol(r) { return !!(window.kmRoles && window.kmRoles.rol() === r); }
   async function cargarProductos() {
     if (!window.supabaseClient || !window.SUPABASE_USER_ID) return;
     cargando = true; errorCarga = '';
     renderProductos();
     try {
-      const { data, error } = await window.supabaseClient
+      // el cajero comparte la lectura de recetas con la carga inicial de la app (una sola petición)
+      const compartida = esRol('cajero') && window.kmApp && window.kmApp.leerRecetasVenta;
+      const { data, error } = compartida ? await window.kmApp.leerRecetasVenta() : await window.supabaseClient
         .from('recetas')
         .select('id,nombre,categoria,subcategoria,precio_venta,disponible_caja,deleted_at')
         .is('deleted_at', null)
         .order('nombre');
       if (error) throw error;
       // la lista se arma completa (recetas + reventa) y recién ahí se muestra
-      let nuevos = (data || []).map(f => ({
+      let nuevos = (data || []).filter(f => !f.deleted_at).map(f => ({
         id: f.id,
         nombre: f.nombre || '',
         categoria: (f.categoria || '').trim() || 'Otros',
@@ -253,7 +256,8 @@
       // reventa y extras (agua, sodas, extras, empaque): activos y no eliminados. Si falla, la
       // Caja sigue funcionando con las recetas.
       try {
-        const rv = await window.supabaseClient.from('productos_reventa')
+        // los que no son administrador leen la vista de venta (sin costos)
+        const rv = await window.supabaseClient.from(esRol('administrador') ? 'productos_reventa' : 'productos_reventa_venta')
           .select('id,nombre,categoria,precio_venta,activo,deleted_at,disponible_caja').is('deleted_at', null).order('nombre');
         if (rv.error) throw rv.error;
         nuevos = nuevos.concat((rv.data || []).filter(f => f.activo !== false).map(f => ({
@@ -1271,10 +1275,15 @@
   function repintarCaja() {
     try { renderProductos(); } catch (err) { console.warn('Caja: no se pudieron repintar los productos', err); }
   }
+  // reventa: los que no son administrador la leen desde la vista de venta
+  function tablaLectura(p) {
+    const t = p.tabla || 'recetas';
+    return t === 'productos_reventa' && !esRol('administrador') ? 'productos_reventa_venta' : t;
+  }
   async function releerDisponible(p) {
     try {
       const { data, error } = await conTiempoLimite(
-        window.supabaseClient.from(p.tabla || 'recetas').select('disponible_caja').eq('id', p.dbId || p.id).maybeSingle(), TIEMPO_LIMITE_MS);
+        window.supabaseClient.from(tablaLectura(p)).select('disponible_caja').eq('id', p.dbId || p.id).maybeSingle(), TIEMPO_LIMITE_MS);
       if (error || !data) return false;
       p.disponible = p.confirmado = !!data.disponible_caja;
       return true;
