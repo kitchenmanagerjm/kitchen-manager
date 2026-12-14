@@ -102,7 +102,7 @@
     {
       vista: 'produccion', objetivo: '#subtabsProduccion',
       titulo: 'Arma paquetes y reventa',
-      texto: 'En Producción cargas lo que compras para revender o empacar, y armas paquetes (por ejemplo, para un evento) con tus productos y los de reventa. Ves el costo, el margen sobre el precio y un precio sugerido. Solo la ve el administrador.',
+      texto: 'En Producción cargas lo que compras para revender o empacar, y armas paquetes (por ejemplo, para un evento) con tus productos y los de reventa. Ves el costo, el margen sobre el precio y un precio sugerido. El costo de un extra puede salir de un insumo (por ejemplo, 120 ml de leche): si cambias el precio del insumo, se actualiza solo. Solo la ve el administrador.',
     },
     {
       vista: 'produccion', objetivo: '#subtabsProduccion [data-prodview="planes"]',

@@ -77,18 +77,20 @@
         : { nombre: '(paquete no encontrado)', grupo: 'Paquete', costoUnit: 0, precioVigente: null, incompleto: true };
     }
     const rv = P.reventa().find(x => x.id === it.reventaId);
-    return rv ? { nombre: rv.nombre, grupo: 'Reventa', costoUnit: rv.costo, precioVigente: rv.precioVenta, incompleto: false }
+    const ic = rv ? window.kmCostoReventaInfo(rv) : null; // función central: manual o desde su insumo
+    return rv ? { nombre: rv.nombre, grupo: 'Reventa', costoUnit: ic.costo, precioVigente: rv.precioVenta, incompleto: ic.incompleto }
       : { nombre: '(producto no encontrado)', grupo: 'Reventa', costoUnit: 0, precioVigente: null, incompleto: true };
   }
   function calcFila(it, ctx) {
     const inf = infoPlanItem(it, ctx);
     const cantidad = Number(it.cantidad) || 0;
     const precio = it.precioVenta === null || it.precioVenta === undefined || !isFinite(it.precioVenta) ? null : Number(it.precioVenta);
+    const sinCosto = !!inf.incompleto && !(inf.costoUnit > 0); // costo 0 o vacío: sin margen
     return {
-      ...inf, cantidad, precio,
+      ...inf, cantidad, precio, sinCosto,
       costoTotal: inf.costoUnit * cantidad,
       ingreso: (precio || 0) * cantidad,
-      margen: precio === null ? null : M.margenSobrePrecio(precio, inf.costoUnit),
+      margen: precio === null || sinCosto ? null : M.margenSobrePrecio(precio, inf.costoUnit),
     };
   }
   function totales(filas) {
@@ -126,10 +128,11 @@
     const agregarReventa = (id, cantidad) => {
       const rv = P.reventa().find(x => x.id === id);
       const vg = rv && P.vigCosto ? P.vigCosto(rv) : null;
+      const ic = rv ? window.kmCostoReventaInfo(rv) : null; // función central: manual o desde su insumo
       const a = reventa.get(id) || { id, nombre: rv ? rv.nombre : '(producto no encontrado)', categoria: rv ? rv.categoria : '', proveedor: rv ? rv.proveedor : '', cantidad: 0, costo: 0,
-        estado_precio: vg ? vg.estado : null, texto_precio: vg ? vg.texto : '', dias_precio: vg ? vg.dias : null };
+        estado_precio: vg ? vg.estado : null, texto_precio: vg ? vg.texto : '', dias_precio: vg ? vg.dias : null, costo_incompleto: !ic || ic.incompleto };
       a.cantidad += cantidad;
-      a.costo += (rv ? rv.costo : 0) * cantidad;
+      a.costo += (ic ? ic.costo : 0) * cantidad;
       reventa.set(id, a);
     };
     items.forEach(it => {
@@ -432,6 +435,7 @@
         cantidad: Number(s.cantidad) || 0, precio: s.precio_venta === null || s.precio_venta === undefined ? null : Number(s.precio_venta),
         costoUnit: Number(s.costo_unitario) || 0, costoTotal: Number(s.costo_total) || 0, ingreso: Number(s.ingreso) || 0,
         margen: s.margen_pct === null || s.margen_pct === undefined ? null : Number(s.margen_pct), incompleto: !!s.costo_incompleto,
+        sinCosto: !!s.costo_incompleto && !(Number(s.costo_unitario) > 0),
       }));
     }
     const ctx = contexto();
@@ -450,7 +454,7 @@
         <td data-label="Costo unit." class="num">${money(f.costoUnit)}</td>
         <td data-label="Costo" class="num" data-celda="costo">${money(f.costoTotal)}</td>
         <td data-label="Ingreso" class="num" data-celda="ingreso">${money(f.ingreso)}</td>
-        <td data-label="Margen" data-celda="margen">${badgeMargen(f.margen)}</td>
+        <td data-label="Margen" data-celda="margen">${badgeMargen(f.margen, f.sinCosto)}</td>
         <td class="col-actions">${ro ? '' : `<button type="button" class="btn btn-ghost btn-sm" data-plan-quitar="${i}" aria-label="Quitar ${esc(f.nombre)}">Quitar</button>`}</td></tr>`).join('')
       : `<tr><td colspan="8" class="cell-muted">${ro ? 'Sin productos.' : 'Todavía no hay productos: búscalos arriba para agregarlos.'}</td></tr>`;
     renderResumen(filas);
@@ -498,7 +502,7 @@
     }
     if (l.reventa.length) {
       html += '<h5>Reventa y empaque</h5><table class="data-table plan-compras-tabla"><thead><tr><th>Producto</th><th class="num">Cantidad</th><th class="num">Costo</th><th>Proveedor</th></tr></thead><tbody>';
-      html += l.reventa.map(x => `<tr><td data-label="Producto">${esc(x.nombre)}${paraImprimir ? (vigDe(x) && V.porRevisar(vigDe(x)) ? ` <span class="imp-ambar">(${esc(vigDe(x).texto)})</span>` : '') : V.insignia(vigDe(x))}</td><td data-label="Cantidad" class="num">${cantidadTxt(x.cantidad)}</td><td data-label="Costo" class="num">${money(x.costo)}</td><td data-label="Proveedor">${esc(x.proveedor) || '—'}</td></tr>`).join('');
+      html += l.reventa.map(x => `<tr><td data-label="Producto">${esc(x.nombre)}${x.costo_incompleto ? ` <span class="${paraImprimir ? 'imp-ambar' : 'prod-alerta'}">costo incompleto</span>` : ''}${paraImprimir ? (vigDe(x) && V.porRevisar(vigDe(x)) ? ` <span class="imp-ambar">(${esc(vigDe(x).texto)})</span>` : '') : V.insignia(vigDe(x))}</td><td data-label="Cantidad" class="num">${cantidadTxt(x.cantidad)}</td><td data-label="Costo" class="num">${money(x.costo)}</td><td data-label="Proveedor">${esc(x.proveedor) || '—'}</td></tr>`).join('');
       html += `</tbody><tfoot><tr><td>Total reventa y empaque</td><td></td><td class="num">${money(l.total_reventa)}</td><td></td></tr></tfoot></table>`;
     }
     html += `<p class="plan-compras-total">Total estimado de compras: <b>${money(l.total)}</b></p>`;
@@ -531,7 +535,7 @@
     const grupo = (titulo, items) => (items.length ? `<div class="prod-res-grupo">${titulo}</div>` + items.join('') : '');
     res.innerHTML = (grupo('Mis productos', recs.map(r => `<button type="button" class="prod-res-item" data-plan-agregar="receta" data-id="${esc(r.id)}"><span>${esc(r.nombre)}${r.incompleto ? ' <span class="prod-alerta">costo incompleto</span>' : ''}</span><b>${money(r.costoPorcion)} / porción</b></button>`))
       + grupo('Paquetes', pqs.map(p => `<button type="button" class="prod-res-item" data-plan-agregar="paquete" data-id="${esc(p.id)}"><span>${esc(p.nombre)}</span><b>${money(P.costoPaquete(p.items, ctx.recetas))}</b></button>`))
-      + grupo('Reventa y empaque', rvs.map(r => `<button type="button" class="prod-res-item" data-plan-agregar="reventa" data-id="${esc(r.id)}"><span>${esc(r.nombre)}</span><b>${money(r.costo)}</b></button>`)))
+      + grupo('Reventa y empaque', rvs.map(r => `<button type="button" class="prod-res-item" data-plan-agregar="reventa" data-id="${esc(r.id)}"><span>${esc(r.nombre)}</span><b>${money(window.kmCostoReventa(r))}</b></button>`)))
       || '<p class="cell-muted prod-res-vacio">No hay productos que coincidan.</p>';
     res.hidden = false;
   }
@@ -566,7 +570,7 @@
     const tr = inp.closest('tr');
     tr.querySelector('[data-celda="costo"]').textContent = money(f.costoTotal);
     tr.querySelector('[data-celda="ingreso"]').textContent = money(f.ingreso);
-    tr.querySelector('[data-celda="margen"]').innerHTML = badgeMargen(f.margen);
+    tr.querySelector('[data-celda="margen"]').innerHTML = badgeMargen(f.margen, f.sinCosto);
     renderResumen();
     renderCompras();
   });

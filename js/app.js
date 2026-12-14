@@ -1466,11 +1466,30 @@
     }
   });
 
+  // "Lo usan N productos de reventa (...)": se consulta a la base (solo el administrador lee
+  // insumo_id de productos_reventa); si no responde, se usa el catálogo ya cargado.
+  async function avisoReventaDeInsumos(ids) {
+    if (!tienePermiso('verCostos') || !ids.length) return '';
+    let filas;
+    try {
+      const { data, error } = await conLimite(window.supabaseClient.from('productos_reventa').select('id,nombre,insumo_id').is('deleted_at', null).in('insumo_id', ids), 8000);
+      if (error) throw error;
+      filas = data || [];
+    } catch (err) {
+      console.warn('No se pudo revisar qué productos de reventa usan el insumo:', err.message || err);
+      filas = [...reventaPorId.values()].filter(r => !r.deletedAt && ids.includes(r.insumoId));
+    }
+    if (!filas.length) return '';
+    const n = filas.length;
+    return `Lo usa${n === 1 ? '' : 'n'} ${n} producto${n === 1 ? '' : 's'} de reventa (${filas.map(r => r.nombre).join(', ')}): su costo quedará incompleto hasta que elijas otro insumo.`;
+  }
+
   async function deleteInsumo(id) {
     const enUso = recetas.filter(r => r.ingredientes.some(ing => ing.insumoId === id));
-    const msg = enUso.length
-      ? `Este insumo se usa en ${enUso.length} receta(s) (${enUso.map(r => r.nombre).join(', ')}). Si lo eliminas, esas recetas quedarán con un ingrediente faltante. ¿Eliminar de todas formas?`
-      : '¿Eliminar este insumo?';
+    const avisoReventa = await avisoReventaDeInsumos([id]);
+    let partes = enUso.length ? `Este insumo se usa en ${enUso.length} receta(s) (${enUso.map(r => r.nombre).join(', ')}). Si lo eliminas, esas recetas quedarán con un ingrediente faltante.` : '';
+    if (avisoReventa) partes += (partes ? '\n\n' : '') + avisoReventa;
+    const msg = partes ? `${partes} ¿Eliminar de todas formas?` : '¿Eliminar este insumo?';
     if (!confirm(msg)) return;
     try {
       await marcarInsumoEliminadoEnSupabase(id);
@@ -1598,6 +1617,45 @@
     if (!r) return 0;
     return tienePermiso('leerPreciosDeCompra') ? calcReceta(r).precioReferencia : (r.precioVenta > 0 ? r.precioVenta : 0);
   }
+
+  // =========================================================
+  //  COSTO DE UN PRODUCTO DE REVENTA — función central: window.kmCostoReventa(producto)
+  //  - Con insumo_id: cantidad por porción (convertida a la unidad del insumo: g↔kg, ml↔l, igual
+  //    que calcIngrediente) × precio efectivo del insumo (con merma), con el precio ACTUAL.
+  //  - Sin insumo_id: el costo escrito a mano (columna costo).
+  //  Costo 0 o vacío, insumo eliminado o sin precio, o unidad que no corresponde = costo incompleto.
+  //  window.kmCostoReventaInfo(producto) da además el detalle (motivo, insumo, vigencia).
+  //  Solo la usa el administrador: los demás roles no reciben costo ni insumo_*.
+  //  Acepta el producto en camelCase (insumoId...) o como fila de la base (insumo_id...).
+  // =========================================================
+  const UNIDADES_REVENTA = ['g', 'kg', 'ml', 'l', 'unidad'];
+  const numeroCorto = n => Number(n || 0).toLocaleString('es-CO', { maximumFractionDigits: 2 });
+  const campoReventa = (p, camel, snake) => (p[camel] !== undefined ? p[camel] : p[snake]);
+  function infoCostoReventa(p) {
+    const prod = p || {};
+    const insumoId = campoReventa(prod, 'insumoId', 'insumo_id') || null;
+    if (!insumoId) {
+      const costo = Number(prod.costo) || 0;
+      const vigencia = estadoVigencia(costo, campoReventa(prod, 'costoFecha', 'costo_fecha'), campoReventa(prod, 'costoHasta', 'costo_vigente_hasta'));
+      return costo > 0
+        ? { costo, desdeInsumo: false, incompleto: false, motivo: '', vigencia }
+        : { costo: 0, desdeInsumo: false, incompleto: true, motivo: 'Falta el costo', vigencia };
+    }
+    const cantidad = Number(campoReventa(prod, 'insumoCantidad', 'insumo_cantidad')) || 0;
+    const unidad = campoReventa(prod, 'insumoUnidad', 'insumo_unidad') || '';
+    const base = { desdeInsumo: true, insumoId, cantidad, unidad };
+    const ins = insumos.find(i => i.id === insumoId);
+    if (!ins) return { ...base, costo: 0, incompleto: true, motivo: 'El insumo ya no existe', nombreInsumo: '(insumo eliminado)', precioTexto: '', vigencia: { estado: 'sinprecio', dias: null, texto: 'El insumo ya no existe' } };
+    const uIns = UNITS[ins.unidad], uUso = UNITS[unidad];
+    const precioTexto = `precio del insumo: ${money(ins.precio)} por ${uIns ? uIns.label.split(' ')[0] : ins.unidad}, con merma ${numeroCorto(ins.mermaPct)} %`;
+    const conInsumo = { ...base, nombreInsumo: ins.nombre, unidadInsumo: ins.unidad, precioTexto, vigencia: vigenciaInsumo(ins) };
+    if (!uUso || !uIns || uUso.group !== uIns.group) return { ...conInsumo, costo: 0, incompleto: true, motivo: 'Unidad no compatible con el insumo' };
+    if (!(Number(ins.precio) > 0)) return { ...conInsumo, costo: 0, incompleto: true, motivo: 'El insumo no tiene precio' };
+    if (!(cantidad > 0)) return { ...conInsumo, costo: 0, incompleto: true, motivo: 'Falta la cantidad por porción' };
+    return { ...conInsumo, costo: (cantidad * uUso.factor) * (costoEfectivoInsumo(ins) / uIns.factor), incompleto: false, motivo: '' };
+  }
+  window.kmCostoReventa = p => infoCostoReventa(p).costo;
+  window.kmCostoReventaInfo = infoCostoReventa;
 
   function pctMargenPrecio(c) { const m = margenSobrePrecio(c.precioReferencia, c.costoPorPlato); return m === null ? '—' : pct(m); }
 
@@ -4326,12 +4384,12 @@
   //  Se leen todos (también los de la papelera) para que un pedido viejo siga mostrando el
   //  nombre. Cajero y cocina no reciben el costo (solo el administrador lo usa, en Finanzas).
   // =========================================================
-  let reventaPorId = new Map();  // id -> { id, nombre, categoria, costo, precioVenta, activo, deletedAt, disponibleCaja }
+  let reventaPorId = new Map();  // id -> { id, nombre, categoria, costo, precioVenta, activo, deletedAt, disponibleCaja, insumoId, insumoCantidad, insumoUnidad }
   let paquetesPorId = new Map(); // id -> { id, nombre, descripcion, precioVenta, cupo, fechaEvento, activo, deletedAt, items }
   async function sincronizarCatalogoVentaDesdeSupabase() {
     try {
       const [rv, pq, pi] = await Promise.all([
-        window.supabaseClient.from('productos_reventa').select('id,nombre,categoria,activo,deleted_at,disponible_caja' + (tienePermiso('verMontos') ? ',precio_venta' : '') + (tienePermiso('verCostos') ? ',costo' : '')).order('nombre'),
+        window.supabaseClient.from('productos_reventa').select('id,nombre,categoria,activo,deleted_at,disponible_caja' + (tienePermiso('verMontos') ? ',precio_venta' : '') + (tienePermiso('verCostos') ? ',costo,insumo_id,insumo_cantidad,insumo_unidad' : '')).order('nombre'),
         window.supabaseClient.from('paquetes').select('id,nombre,descripcion,cupo,fecha_evento,activo,deleted_at' + (tienePermiso('verMontos') ? ',precio_venta' : '')).order('nombre'),
         window.supabaseClient.from('paquete_items').select('paquete_id,receta_id,producto_reventa_id,cantidad'),
       ]);
@@ -4341,6 +4399,7 @@
       reventaPorId = new Map((rv.data || []).map(f => [f.id, {
         id: f.id, nombre: f.nombre || '', categoria: f.categoria || '', costo: Number(f.costo) || 0, precioVenta: n(f.precio_venta),
         activo: f.activo !== false, deletedAt: f.deleted_at || null, disponibleCaja: !!f.disponible_caja,
+        insumoId: f.insumo_id || null, insumoCantidad: n(f.insumo_cantidad), insumoUnidad: f.insumo_unidad || null,
       }]));
       paquetesPorId = new Map((pq.data || []).map(f => [f.id, {
         id: f.id, nombre: f.nombre || '', descripcion: f.descripcion || '', precioVenta: n(f.precio_venta), cupo: n(f.cupo),
@@ -4392,14 +4451,14 @@
     if (!cont.length) return [{ nombre: it.nombre, cantidad: it.cantidad || 0 }];
     return cont.map(c => ({ nombre: c.tipo === 'reventa' ? `${c.nombre} (reventa)` : c.nombre, cantidad: c.cantidad * (it.cantidad || 0) }));
   }
-  // costo de HOY de un ítem: receta = calcReceta; reventa = su costo; paquete = suma de su
-  // contenido con esas mismas cuentas (igual que Producción)
+  // costo de HOY de un ítem: receta = calcReceta; reventa = kmCostoReventa (manual o desde su
+  // insumo); paquete = suma de su contenido con esas mismas cuentas (igual que Producción)
   function costoUnitarioItem(it) {
-    if (it.reventaId) return (reventaPorId.get(it.reventaId) || {}).costo || 0;
+    if (it.reventaId) return window.kmCostoReventa(reventaPorId.get(it.reventaId));
     if (it.paqueteId) {
       const pq = paquetesPorId.get(it.paqueteId);
       if (!pq) return 0;
-      return pq.items.reduce((s, i) => s + (i.recetaId ? costoActualReceta(i.recetaId) : ((reventaPorId.get(i.reventaId) || {}).costo || 0)) * (i.cantidad || 0), 0);
+      return pq.items.reduce((s, i) => s + (i.recetaId ? costoActualReceta(i.recetaId) : window.kmCostoReventa(reventaPorId.get(i.reventaId))) * (i.cantidad || 0), 0);
     }
     return it.recetaId ? costoActualReceta(it.recetaId) : 0;
   }
@@ -7745,6 +7804,15 @@
         <li>Días sin nada no muestran ninguna marca.</li>
       </ul>
     `,
+    reventa: `
+      <p>Aquí cargas lo que compras para revender o empacar (agua, sodas, extras, empaque), con su costo y su precio de venta.</p>
+      <ul>
+        <li><strong>Costo desde un insumo:</strong> en «¿De dónde sale el costo?» elige <strong>«De un insumo»</strong>, el insumo y la cantidad por porción (por ejemplo, 120 ml de leche vegetal). El costo se calcula con el precio actual del insumo y su merma: si cambias el precio del insumo, el costo se actualiza solo. Su vigencia es la del insumo: confírmala en Insumos.</li>
+        <li><strong>«Lo escribo yo»:</strong> escribes el costo a mano. Si está vacío o en 0 verás «Falta el costo» y el margen no se calcula.</li>
+        <li>El margen es sobre el precio de venta; si no pones precio, ves un precio sugerido.</li>
+        <li>«Mostrar en la Caja» lo pone a la venta en la Caja (necesita precio de venta).</li>
+      </ul>
+    `,
     compras: `
       <p>Calcula y organiza tus compras de insumos según los platos que planeas preparar.</p>
       <h4>Cómo agregar platos</h4>
@@ -10104,7 +10172,8 @@
     const cfg = PAPELERA_CONFIG[papeleraTipoActual];
     const entry = papelera[papeleraTipoActual][idx];
     if (!entry) return;
-    if (!confirm(`¿Eliminar definitivamente "${cfg.describir(entry.item)}"?\n\n${AVISO_BORRADO_DEFINITIVO}`)) return;
+    const avisoReventa = papeleraTipoActual === 'insumos' ? await avisoReventaDeInsumos([entry.item.id]) : '';
+    if (!confirm(`¿Eliminar definitivamente "${cfg.describir(entry.item)}"?${avisoReventa ? `\n\n${avisoReventa}` : ''}\n\n${AVISO_BORRADO_DEFINITIVO}`)) return;
     if (cfg.alEliminarDefinitivo && esUuid(entry.item.id)) {
       try {
         await cfg.alEliminarDefinitivo(entry.item);
@@ -10125,7 +10194,8 @@
     const lista = papelera[papeleraTipoActual];
     if (!lista.length) return;
     if (!soloAdministradorBorra()) return;
-    if (!confirm(`¿Vaciar la papelera? Se eliminarán definitivamente ${lista.length} elemento(s).\n\n${AVISO_BORRADO_DEFINITIVO}`)) return;
+    const avisoReventa = papeleraTipoActual === 'insumos' ? await avisoReventaDeInsumos(lista.map(e => e.item.id).filter(esUuid)) : '';
+    if (!confirm(`¿Vaciar la papelera? Se eliminarán definitivamente ${lista.length} elemento(s).${avisoReventa ? `\n\n${avisoReventa}` : ''}\n\n${AVISO_BORRADO_DEFINITIVO}`)) return;
     if (cfg.alEliminarDefinitivo) {
       while (lista.length) {
         const entry = lista[0];
@@ -10301,6 +10371,11 @@
     };
   }
   window.kmApp = {
+    // Producción > Reventa: insumos vivos (sin papelera) para "De un insumo", unidades y ayuda
+    insumosParaReventa: () => insumos.map(i => ({ id: i.id, nombre: i.nombre, unidad: i.unidad, categoria: i.categoria || '' })).sort((a, b) => a.nombre.localeCompare(b.nombre)),
+    unidadesReventa: () => UNIDADES_REVENTA.map(k => ({ valor: k, etiqueta: UNITS[k].label, grupo: UNITS[k].group })),
+    grupoUnidad: u => (UNITS[u] ? UNITS[u].group : null),
+    abrirAyuda,
     // misma actualización que usa el botón "Preparación" de la tabla de Pedidos
     // (actualizarCamposPedidoEnSupabase + token de secuencia), fijando directamente "entregado"
     async marcarPedidoEntregado(id) {

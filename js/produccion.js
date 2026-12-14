@@ -18,7 +18,10 @@
   // ---------------- márgenes (definidos una sola vez en app.js) ----------------
   const { MARGEN_MINIMO, MARGEN_OBJETIVO, margenSobrePrecio, precioSugerido, nivelMargen } = window.kmMargenes;
   const V = window.kmVigencia; // vigencia de precios (misma regla que Insumos)
-  const vigCosto = r => V.estado(r.costo, r.costoFecha, r.costoHasta);
+  // costo de un producto de reventa: SIEMPRE con la función central de app.js (manual o desde su
+  // insumo, con el precio actual). La vigencia de uno con insumo es la del insumo.
+  const infoCosto = r => window.kmCostoReventaInfo(r);
+  const vigCosto = r => infoCosto(r).vigencia;
   // insumos (de las recetas) y productos de reventa con precio/costo por revisar en una lista de ítems
   function porRevisarDeItems(items, recetasMap) {
     const vistos = new Set(), lista = [];
@@ -80,7 +83,8 @@
     if (error) throw error;
     return data;
   }
-  function badgeMargen(m) {
+  function badgeMargen(m, sinCosto) {
+    if (sinCosto) return '<span class="prod-margen prod-margen-sin">Sin costo</span>';
     const n = nivelMargen(m);
     return `<span class="prod-margen prod-margen-${n}">${n === 'sin' ? 'Sin precio' : pct(m)}</span>`;
   }
@@ -99,6 +103,8 @@
     disponibleCaja: !!f.disponible_caja, cajaConfirmado: !!f.disponible_caja,
     costoFecha: f.costo_fecha ? String(f.costo_fecha).slice(0, 10) : null,
     costoHasta: f.costo_vigente_hasta ? String(f.costo_vigente_hasta).slice(0, 10) : null,
+    insumoId: f.insumo_id || null, insumoUnidad: f.insumo_unidad || null,
+    insumoCantidad: f.insumo_cantidad === null || f.insumo_cantidad === undefined ? null : Number(f.insumo_cantidad),
   });
   const filaAPaquete = (f, items) => ({
     id: f.id, nombre: f.nombre || '', descripcion: f.descripcion || '',
@@ -148,8 +154,9 @@
         : { nombre: '(receta eliminada)', grupo: 'Mis productos', costo: 0, incompleto: true, sinPrecioVenta: false };
     }
     const p = reventa.find(x => x.id === it.reventaId) || reventaExtra.get(it.reventaId);
+    const ic = p ? infoCosto(p) : null;
     return p
-      ? { nombre: p.nombre + (p.deletedAt ? ' (en la papelera)' : (p.activo ? '' : ' (inactivo)')), grupo: 'Reventa y empaque', costo: p.costo, incompleto: false }
+      ? { nombre: p.nombre + (p.deletedAt ? ' (en la papelera)' : (p.activo ? '' : ' (inactivo)')), grupo: 'Reventa y empaque', costo: ic.costo, incompleto: ic.incompleto }
       : { nombre: '(producto no encontrado)', grupo: 'Reventa y empaque', costo: 0, incompleto: true };
   }
   function costoPaquete(items, recetasMap) {
@@ -176,7 +183,8 @@
         <button type="button" class="btn btn-primary" id="prodNuevoReventa">+ Nuevo producto</button>
         <input type="search" id="prodBuscarReventa" class="prod-buscar" placeholder="Buscar producto..." autocomplete="off">
         <select id="prodFiltroCategoria" aria-label="Filtrar por categoría"><option value="">Todas las categorías</option></select>
-        <button type="button" class="btn btn-ghost empuja-derecha" id="prodPapeleraReventa">🗑 Papelera</button>
+        <button type="button" class="btn btn-ghost empuja-derecha" id="prodAyudaReventa" title="Ayuda">❓ Ayuda</button>
+        <button type="button" class="btn btn-ghost" id="prodPapeleraReventa">🗑 Papelera</button>
       </div>
       <div class="table-wrap">
         <table class="data-table prod-tabla" id="prodTablaReventa">
@@ -240,15 +248,30 @@
           <div><label for="prodRvProveedor">Proveedor (opcional)</label><input type="text" id="prodRvProveedor" maxlength="120"></div>
         </div>
         <datalist id="prodListaCategorias"></datalist>
+        <div class="form-row"><label id="prodRvOrigenTitulo">¿De dónde sale el costo?</label>
+          <div class="prod-origen" role="radiogroup" aria-labelledby="prodRvOrigenTitulo">
+            <label><input type="radio" name="prodRvOrigen" id="prodRvOrigenManual" value="manual" checked> Lo escribo yo</label>
+            <label><input type="radio" name="prodRvOrigen" id="prodRvOrigenInsumo" value="insumo"> De un insumo</label>
+          </div></div>
+        <div class="prod-insumo-bloque" id="prodRvBloqueInsumo" hidden>
+          <div class="form-row"><label for="prodRvInsumoBuscar">Insumo</label>
+            <input type="search" id="prodRvInsumoBuscar" class="prod-buscar" placeholder="Busca el insumo..." autocomplete="off" aria-controls="prodRvInsumo">
+            <select id="prodRvInsumo" aria-label="Insumo del que sale el costo"></select></div>
+          <div class="form-row form-row-split">
+            <div><label for="prodRvInsumoCantidad">Cantidad por porción</label><input type="text" inputmode="decimal" id="prodRvInsumoCantidad" placeholder="Ej: 120"></div>
+            <div><label for="prodRvInsumoUnidad">Unidad</label><select id="prodRvInsumoUnidad"></select></div>
+          </div>
+          <div class="prod-insumo-calculo" id="prodRvInsumoCalculo" aria-live="polite"></div>
+        </div>
         <div class="form-row form-row-split">
-          <div><label for="prodRvCosto">Costo (lo que te cuesta, Bs)</label><input type="text" inputmode="decimal" id="prodRvCosto" placeholder="0"></div>
+          <div id="prodRvCostoManual"><label for="prodRvCosto">Costo (lo que te cuesta, Bs)</label><input type="text" inputmode="decimal" id="prodRvCosto" placeholder="0"></div>
           <div><label for="prodRvPrecio">Precio de venta (opcional, Bs)</label><input type="text" inputmode="decimal" id="prodRvPrecio" placeholder="Vacío = sin precio"></div>
         </div>
         <div class="prod-calculo" id="prodRvCalculo" aria-live="polite"></div>
         <div class="form-row form-row-split vig-form">
           <div><label>Costo desde</label><p class="vig-desde" id="prodRvCostoDesde">—</p>
             <button type="button" class="btn btn-ghost btn-sm" id="prodRvConfirmarCosto" hidden>Confirmar costo vigente</button></div>
-          <div><label for="prodRvVigenteHasta">Vigente hasta (opcional)</label><input type="date" id="prodRvVigenteHasta">
+          <div id="prodRvHastaBloque"><label for="prodRvVigenteHasta">Vigente hasta (opcional)</label><input type="date" id="prodRvVigenteHasta">
             <p class="field-note">Después de esa fecha el costo aparece como vencido. Al cambiar el costo, se reinicia sola.</p></div>
         </div>
         <div class="form-row"><label for="prodRvNotas">Notas (opcional)</label><textarea id="prodRvNotas" rows="2"></textarea></div>
@@ -334,15 +357,20 @@
       .filter(r => (!sel.value || (r.categoria || 'Sin categoría') === sel.value) && (!q || norm(r.nombre).includes(q) || norm(r.proveedor).includes(q) || norm(r.categoria).includes(q)))
       .sort((a, b) => (b.activo - a.activo) || a.nombre.localeCompare(b.nombre));
     $('prodTbodyReventa').innerHTML = lista.map(r => {
-      const m = margenSobrePrecio(r.precioVenta, r.costo);
-      const sug = r.precioVenta === null ? precioSugerido(r.costo) : null;
+      const ic = infoCosto(r);
+      const sinCosto = !(ic.costo > 0); // costo 0 o vacío: el margen no se calcula
+      const m = sinCosto ? null : margenSobrePrecio(r.precioVenta, ic.costo);
+      const sug = r.precioVenta === null ? precioSugerido(ic.costo) : null;
+      const celdaCosto = ic.incompleto
+        ? (ic.desdeInsumo ? `<span class="prod-alerta">Costo incompleto</span><div class="cell-muted prod-notas">${esc(ic.motivo)}</div>` : '<span class="prod-alerta">Falta el costo</span>')
+        : `${money(ic.costo)} ${V.insignia(ic.vigencia)}`;
       return `<tr class="${r.activo ? '' : 'prod-inactivo'}" data-reventa="${esc(r.id)}">
-        <td data-label="Producto" class="cell-nombre">${esc(r.nombre)}${r.notas ? `<div class="cell-muted prod-notas">${esc(r.notas)}</div>` : ''}</td>
+        <td data-label="Producto" class="cell-nombre">${esc(r.nombre)}${ic.desdeInsumo ? `<div><span class="prod-desde-insumo">desde insumo: ${esc(ic.nombreInsumo)}</span></div>` : ''}${r.notas ? `<div class="cell-muted prod-notas">${esc(r.notas)}</div>` : ''}</td>
         <td data-label="Categoría">${esc(r.categoria) || '<span class="cell-muted">—</span>'}</td>
         <td data-label="Proveedor">${esc(r.proveedor) || '<span class="cell-muted">—</span>'}</td>
-        <td data-label="Costo" class="num">${money(r.costo)} ${V.insignia(vigCosto(r))}</td>
+        <td data-label="Costo" class="num">${celdaCosto}</td>
         <td data-label="Precio" class="num">${r.precioVenta === null ? `<span class="cell-muted">Sin precio de venta</span>${sug ? `<div class="prod-sugerido">Sugerido ${money(sug)}</div>` : ''}` : money(r.precioVenta)}</td>
-        <td data-label="Margen">${badgeMargen(m)}${nivelMargen(m) === 'bajo' ? ' <span class="prod-alerta">Margen bajo</span>' : ''}</td>
+        <td data-label="Margen">${badgeMargen(m, sinCosto)}${!sinCosto && nivelMargen(m) === 'bajo' ? ' <span class="prod-alerta">Margen bajo</span>' : ''}</td>
         <td data-label="Estado"><span class="usuario-estado ${r.activo ? 'activo' : 'inactivo'}">${r.activo ? 'Activo' : 'Inactivo'}</span></td>
         <td data-label="Caja"><label class="caja-switch prod-switch" title="${r.precioVenta === null ? 'Define el precio de venta para mostrarlo en la Caja' : 'Mostrar en la Caja'}">
           <input type="checkbox" role="switch" data-rv-caja="${esc(r.id)}" ${r.disponibleCaja ? 'checked' : ''} ${r.precioVenta === null && !r.disponibleCaja ? 'disabled' : ''} aria-label="Mostrar ${esc(r.nombre)} en la Caja">
@@ -359,6 +387,7 @@
     vacio.textContent = !cargado ? 'Cargando…' : (reventa.length ? 'No hay productos que coincidan.' : 'Todavía no hay productos de reventa. Crea el primero con «+ Nuevo producto».');
   }
   $('prodBuscarReventa').addEventListener('input', renderReventa);
+  $('prodAyudaReventa').addEventListener('click', () => { if (window.kmApp && window.kmApp.abrirAyuda) window.kmApp.abrirAyuda('reventa', 'Ayuda — Reventa y empaque'); });
   $('prodFiltroCategoria').addEventListener('change', renderReventa);
 
   let reventaEditando = null; // id o null (nuevo)
@@ -370,6 +399,14 @@
     $('prodRvCategoria').value = r ? r.categoria : '';
     $('prodRvProveedor').value = r ? r.proveedor : '';
     $('prodRvCosto').value = r ? String(r.costo).replace('.', ',') : '';
+    const conInsumo = !!(r && r.insumoId);
+    $('prodRvOrigenInsumo').checked = conInsumo;
+    $('prodRvOrigenManual').checked = !conInsumo;
+    $('prodRvInsumoUnidad').innerHTML = unidadesReventa().map(u => `<option value="${esc(u.valor)}">${esc(u.etiqueta)}</option>`).join('');
+    $('prodRvInsumoUnidad').value = conInsumo && r.insumoUnidad ? r.insumoUnidad : 'g';
+    $('prodRvInsumoCantidad').value = conInsumo && r.insumoCantidad !== null ? String(r.insumoCantidad).replace('.', ',') : '';
+    $('prodRvInsumoBuscar').value = '';
+    pintarInsumosReventa(conInsumo ? r.insumoId : '');
     $('prodRvPrecio').value = r && r.precioVenta !== null ? String(r.precioVenta).replace('.', ',') : '';
     $('prodRvNotas').value = r ? r.notas : '';
     $('prodRvVigenteHasta').value = r && r.costoHasta ? r.costoHasta : '';
@@ -380,8 +417,62 @@
     abrirModal('prodModalReventa');
     $('prodRvNombre').focus();
   }
+  // ---- "¿De dónde sale el costo?": "Lo escribo yo" o "De un insumo" ----
+  function unidadesReventa() { return window.kmApp && window.kmApp.unidadesReventa ? window.kmApp.unidadesReventa() : []; }
+  function insumosReventa() { return window.kmApp && window.kmApp.insumosParaReventa ? window.kmApp.insumosParaReventa() : []; }
+  function origenReventa() { return $('prodRvOrigenInsumo').checked ? 'insumo' : 'manual'; }
+  // el producto tal como está en el formulario (para la función central)
+  function productoDelForm() {
+    if (origenReventa() !== 'insumo') { const c = num($('prodRvCosto').value); return { costo: c === null || !isFinite(c) ? 0 : c }; }
+    const c = num($('prodRvInsumoCantidad').value);
+    return { insumoId: $('prodRvInsumo').value || null, insumoCantidad: c === null || !isFinite(c) ? 0 : c, insumoUnidad: $('prodRvInsumoUnidad').value };
+  }
+  // desplegable buscable de insumos (solo los vivos; el elegido se conserva aunque no coincida)
+  function pintarInsumosReventa(elegido) {
+    const sel = $('prodRvInsumo');
+    const actual = elegido !== undefined ? elegido : sel.value;
+    const q = norm($('prodRvInsumoBuscar').value.trim());
+    const todos = insumosReventa();
+    const lista = todos.filter(i => !q || i.id === actual || norm(i.nombre).includes(q) || norm(i.categoria).includes(q));
+    let html = '<option value="">Elige un insumo…</option>' + lista.map(i => `<option value="${esc(i.id)}">${esc(i.nombre)} (${esc(i.unidad)})</option>`).join('');
+    if (actual && !todos.some(i => i.id === actual)) html += `<option value="${esc(actual)}">(insumo eliminado)</option>`;
+    sel.innerHTML = html;
+    sel.value = actual || '';
+    if (!sel.value && q && lista.length === 1) sel.value = lista[0].id; // una sola coincidencia: se elige sola
+  }
+  // al elegir insumo, si la unidad no es de su tipo se pasa a la unidad chica (g, ml o unidad)
+  function alCambiarInsumo() {
+    const ins = insumosReventa().find(i => i.id === $('prodRvInsumo').value);
+    const uSel = $('prodRvInsumoUnidad');
+    const grupo = u => (window.kmApp && window.kmApp.grupoUnidad ? window.kmApp.grupoUnidad(u) : null);
+    if (ins && grupo(uSel.value) !== grupo(ins.unidad)) {
+      const chica = { peso: 'g', volumen: 'ml', conteo: 'unidad' }[grupo(ins.unidad)];
+      if (chica) uSel.value = chica;
+    }
+    calculoReventa();
+  }
+  ['prodRvOrigenManual', 'prodRvOrigenInsumo'].forEach(id => $(id).addEventListener('change', () => {
+    if (origenReventa() === 'insumo') pintarInsumosReventa();
+    calculoReventa();
+  }));
+  $('prodRvInsumoBuscar').addEventListener('input', () => { pintarInsumosReventa(); alCambiarInsumo(); });
+  $('prodRvInsumo').addEventListener('change', alCambiarInsumo);
+  $('prodRvInsumoCantidad').addEventListener('input', calculoReventa);
+  $('prodRvInsumoUnidad').addEventListener('change', calculoReventa);
+
   function pintarCostoDesde() {
     const r = reventaEditando ? reventa.find(x => x.id === reventaEditando) : null;
+    const conInsumo = origenReventa() === 'insumo';
+    $('prodRvHastaBloque').hidden = conInsumo;
+    if (conInsumo) {
+      // la vigencia es la del insumo: se confirma en Insumos, no acá
+      $('prodRvConfirmarCosto').hidden = true;
+      const ic = infoCosto(productoDelForm());
+      $('prodRvCostoDesde').innerHTML = ic.desdeInsumo && ic.unidadInsumo
+        ? `${V.insignia(ic.vigencia)} <span class="cell-muted">${esc(ic.vigencia.texto)}</span><div class="field-note" id="prodRvNotaInsumo">El costo viene del insumo «${esc(ic.nombreInsumo)}»: confírmalo en Insumos.</div>`
+        : '<span class="cell-muted">El costo viene del insumo que elijas arriba.</span>';
+      return;
+    }
     $('prodRvConfirmarCosto').hidden = !r;
     if (!r) { $('prodRvCostoDesde').textContent = 'Se fija sola al guardar.'; return; }
     const e = vigCosto(r);
@@ -406,9 +497,27 @@
     } finally { b.disabled = false; }
   });
   function calculoReventa() {
-    const costo = num($('prodRvCosto').value);
+    const conInsumo = origenReventa() === 'insumo';
+    $('prodRvBloqueInsumo').hidden = !conInsumo;
+    $('prodRvCostoManual').hidden = conInsumo;
+    pintarCostoDesde();
+    let costo;
+    if (conInsumo) {
+      const ic = infoCosto(productoDelForm());
+      const box = $('prodRvInsumoCalculo');
+      if (!ic.desdeInsumo) box.innerHTML = '<span class="cell-muted">Elige el insumo del que sale el costo.</span>';
+      else if (ic.motivo === 'Unidad no compatible con el insumo') box.innerHTML = `<span class="prod-alerta">Unidad no compatible con el insumo</span> <span class="cell-muted">(el insumo está en ${esc(ic.unidadInsumo)})</span>`;
+      else if (ic.incompleto) box.innerHTML = `<span class="prod-alerta">Costo incompleto: ${esc(ic.motivo)}</span>${ic.precioTexto ? `<div class="cell-muted">${esc(ic.precioTexto)}</div>` : ''}`;
+      else box.innerHTML = `Costo por porción: <b id="prodRvCostoCalculado">${money(ic.costo)}</b><div class="cell-muted" id="prodRvPrecioInsumo">${esc(ic.precioTexto)}</div>`;
+      costo = ic.costo;
+    } else costo = num($('prodRvCosto').value);
     const precio = num($('prodRvPrecio').value);
     const cont = $('prodRvCalculo');
+    if (precio !== null && isFinite(precio) && (costo === null || costo === 0)) {
+      cont.className = 'prod-calculo prod-calculo-sin';
+      cont.innerHTML = '<b>Sin costo</b> · el margen se calcula cuando tengas el costo.';
+      return;
+    }
     if (precio === null) {
       const sug = costo > 0 ? precioSugerido(costo) : null;
       cont.className = 'prod-calculo prod-calculo-sin';
@@ -431,18 +540,36 @@
     const mostrar = t => { err.textContent = t; err.hidden = false; };
     err.hidden = true;
     const nombre = $('prodRvNombre').value.trim();
-    const costo = num($('prodRvCosto').value);
     const precio = num($('prodRvPrecio').value);
+    const conInsumo = origenReventa() === 'insumo';
     if (!nombre) return mostrar('Escribe el nombre del producto.');
-    if (costo === null || !isFinite(costo) || costo < 0) return mostrar('Escribe el costo (un número igual o mayor a 0).');
+    let costo, origen;
+    if (conInsumo) {
+      // costo = el calculado en este momento (respaldo de lectura); la app siempre lo recalcula
+      // con el precio actual del insumo
+      const p = productoDelForm();
+      if (!p.insumoId) return mostrar('Elige el insumo del que sale el costo.');
+      if (!(p.insumoCantidad > 0)) return mostrar('Escribe la cantidad por porción (un número mayor a 0).');
+      const ic = infoCosto(p);
+      if (ic.motivo === 'El insumo ya no existe') return mostrar('Ese insumo ya no existe: elige otro.');
+      if (ic.motivo === 'Unidad no compatible con el insumo') return mostrar('Unidad no compatible con el insumo.');
+      costo = Math.round(ic.costo * 10000) / 10000;
+      origen = { insumo_id: p.insumoId, insumo_cantidad: p.insumoCantidad, insumo_unidad: p.insumoUnidad };
+    } else {
+      costo = num($('prodRvCosto').value);
+      if (costo === null || !isFinite(costo) || costo < 0) return mostrar('Escribe el costo (un número igual o mayor a 0).');
+      origen = { insumo_id: null, insumo_cantidad: null, insumo_unidad: null };
+    }
     if (precio !== null && (!isFinite(precio) || precio < 0)) return mostrar('El precio de venta debe ser un número igual o mayor a 0, o déjalo vacío.');
-    const m = margenSobrePrecio(precio, costo);
+    const m = costo > 0 ? margenSobrePrecio(precio, costo) : null; // sin costo no hay margen
     const datos = {
       nombre, categoria: $('prodRvCategoria').value.trim() || null, proveedor: $('prodRvProveedor').value.trim() || null,
       costo, precio_venta: precio, margen_pct: m === null ? null : Math.round(m * 100) / 100, notas: $('prodRvNotas').value.trim() || null,
+      ...origen,
     };
-    // nunca se manda costo_fecha (la base la fija sola si cambia el costo); vigente hasta solo si se tocó
-    if ($('prodRvVigenteHasta').dataset.tocado) datos.costo_vigente_hasta = $('prodRvVigenteHasta').value || null;
+    // nunca se manda costo_fecha (la base la fija sola si cambia el costo); vigente hasta solo si se
+    // tocó y el costo es manual (con insumo, la vigencia es la del insumo)
+    if (!conInsumo && $('prodRvVigenteHasta').dataset.tocado) datos.costo_vigente_hasta = $('prodRvVigenteHasta').value || null;
     const btn = $('prodRvGuardar');
     guardandoReventa = true; btn.disabled = true;
     try {
@@ -582,7 +709,8 @@
       .sort((a, b) => (b.activo - a.activo) || (a.fechaEvento || '9999').localeCompare(b.fechaEvento || '9999') || a.nombre.localeCompare(b.nombre));
     $('prodTbodyPaquetes').innerHTML = lista.map(p => {
       const costo = costoPaquete(p.items, recetasMap);
-      const m = margenSobrePrecio(p.precioVenta, costo);
+      const sinCosto = p.items.length > 0 && !(costo > 0);
+      const m = sinCosto ? null : margenSobrePrecio(p.precioVenta, costo);
       const incompleto = p.items.some(it => infoItem(it, recetasMap).incompleto);
       return `<tr class="${p.activo ? '' : 'prod-inactivo'}" data-paquete="${esc(p.id)}">
         <td data-label="Paquete" class="cell-nombre">${esc(p.nombre)}<div class="cell-muted prod-notas">${p.items.length} producto${p.items.length === 1 ? '' : 's'}${incompleto ? ' · <span class="prod-alerta">costo incompleto</span>' : ''}</div></td>
@@ -590,7 +718,7 @@
         <td data-label="Cupo">${textoCupo(p.cupo)}</td>
         <td data-label="Costo" class="num">${money(costo)}</td>
         <td data-label="Precio" class="num">${p.precioVenta === null ? '<span class="cell-muted">Sin precio</span>' : money(p.precioVenta)}</td>
-        <td data-label="Margen">${badgeMargen(m)}</td>
+        <td data-label="Margen">${badgeMargen(m, sinCosto)}</td>
         <td data-label="Estado"><span class="usuario-estado ${p.activo ? 'activo' : 'inactivo'}">${p.activo ? 'Activo' : 'Inactivo'}</span></td>
         <td class="col-actions prod-acciones">
           <button type="button" class="btn btn-ghost btn-sm" data-pq-editar="${esc(p.id)}">Editar</button>
@@ -653,7 +781,8 @@
     const costo = costoPaquete(editor.items, recetasMap);
     const precio = num($('prodPqPrecio').value);
     const sug = precioSugerido(costo);
-    const m = precio === null || !isFinite(precio) ? null : margenSobrePrecio(precio, costo);
+    const sinCosto = editor.items.length > 0 && !(costo > 0);
+    const m = precio === null || !isFinite(precio) || sinCosto ? null : margenSobrePrecio(precio, costo);
     const n = nivelMargen(m);
     const cupo = parseInt($('prodPqCupo').value, 10);
     $('prodPqCupoTexto').textContent = cupo > 0 ? `${textoCupo(cupo)} en total.` : 'Sin límite de paquetes.';
@@ -663,7 +792,7 @@
       <div class="prod-calculo-grid">
         <div><span>Costo total</span><b id="prodPqCosto">${money(costo)}</b></div>
         <div><span>Precio de venta</span><b>${precio === null || !isFinite(precio) ? 'Sin precio' : money(precio)}</b></div>
-        <div><span>Margen</span><b id="prodPqMargen">${pct(m)}</b></div>
+        <div><span>Margen</span><b id="prodPqMargen">${sinCosto ? 'Sin costo' : pct(m)}</b></div>
         <div><span>Ganancia</span><b id="prodPqGanancia">${m === null ? '—' : money(precio - costo)}</b></div>
         <div><span>Sugerido (${MARGEN_OBJETIVO} %)</span><b id="prodPqSugerido">${sug ? money(sug) : '—'}</b></div>
       </div>
@@ -686,7 +815,7 @@
     const rvs = reventa.filter(r => r.activo && (norm(r.nombre).includes(q) || norm(r.categoria).includes(q))).slice(0, 12);
     const grupo = (titulo, items) => items.length ? `<div class="prod-res-grupo">${titulo}</div>` + items.join('') : '';
     cont.innerHTML = (grupo('Mis productos', recs.map(r => `<button type="button" class="prod-res-item" data-agregar-receta="${esc(r.id)}"><span>${esc(r.nombre)}${r.incompleto ? ' <span class="prod-alerta">costo incompleto</span>' : ''}${r.sinPrecioVenta ? ' <span class="prod-aviso">sin precio de venta</span>' : ''}</span><b>${money(r.costoPorcion)} / porción</b></button>`))
-      + grupo('Reventa y empaque', rvs.map(r => `<button type="button" class="prod-res-item" data-agregar-reventa="${esc(r.id)}"><span>${esc(r.nombre)}</span><b>${money(r.costo)}</b></button>`)))
+      + grupo('Reventa y empaque', rvs.map(r => { const ic = infoCosto(r); return `<button type="button" class="prod-res-item" data-agregar-reventa="${esc(r.id)}"><span>${esc(r.nombre)}${ic.incompleto ? ' <span class="prod-alerta">costo incompleto</span>' : ''}</span><b>${money(ic.costo)}</b></button>`; })))
       || '<p class="cell-muted prod-res-vacio">No hay productos que coincidan.</p>';
     cont.hidden = false;
   }
@@ -787,7 +916,7 @@
   const alCargar = [];
   window.kmProduccion = {
     esc, money, pct, num, norm, fechaCorta, aviso, esAdmin, ejecutar, badgeMargen, crearModal, abrirModal, cerrarModal,
-    recetasCosto, infoItem, costoPaquete, textoCupo, vigCosto,
+    recetasCosto, infoItem, costoPaquete, textoCupo, vigCosto, infoCosto,
     reventa: () => reventa,
     paquetes: () => paquetes,
     cargado: () => cargado,

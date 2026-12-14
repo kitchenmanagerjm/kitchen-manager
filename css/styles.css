@@ -1228,6 +1228,15 @@ body[data-rol="cocina"] .entrega-solo-lectura{display:inline-block}
 .prod-margen-sin{background:var(--surface-alt);color:var(--text-muted);border:1px solid var(--border)}
 .prod-alerta{display:inline-block;font-size:12px;font-weight:700;color:var(--bad)}
 .prod-alerta-bloque{display:block;margin:8px 0 0}
+/* Reventa: costo desde un insumo */
+.prod-origen{display:flex;flex-wrap:wrap;gap:8px 18px;margin-top:2px}
+.form-row .prod-origen label{display:inline-flex;align-items:center;gap:6px;margin:0;font-size:14px;color:var(--text);cursor:pointer;white-space:nowrap}
+.prod-origen input[type="radio"]{width:auto;min-width:0;margin:0;flex:0 0 auto}
+.prod-insumo-bloque{border:1px solid var(--border);border-radius:10px;padding:10px 12px 4px;margin:0 0 12px;background:var(--surface-alt)}
+.prod-insumo-bloque select,.prod-insumo-bloque .prod-buscar{width:100%;max-width:none}
+.prod-insumo-bloque select{margin-top:6px}
+.prod-insumo-calculo{font-size:13px;line-height:1.45;margin:0 0 8px}
+.prod-desde-insumo{display:inline-block;margin-top:3px;padding:1px 7px;border-radius:6px;font-size:11px;font-weight:700;background:var(--info-soft);color:var(--info)}
 .prod-grupo{font-size:11px}
 .prod-calculo{margin:4px 0 12px;padding:10px 12px;border-radius:10px;border:1px solid var(--border);background:var(--surface-alt);font-size:13.5px}
 .prod-calculo-bajo{border-color:var(--bad);background:var(--bad-soft)}
