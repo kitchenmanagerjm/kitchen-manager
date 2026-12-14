@@ -361,6 +361,8 @@
   const toastEl = document.getElementById('toast');
   let toastTimer = null;
   function showToast(msg) {
+    // rechazo de permisos de la base: un mensaje claro, nunca el texto técnico
+    if (/No tienes permiso para hacer esto/.test(String(msg)) || (window.kmTextoTecnicoDePermiso && window.kmTextoTecnicoDePermiso(msg))) msg = 'No tienes permiso para hacer esto.';
     toastEl.textContent = msg;
     toastEl.hidden = false;
     clearTimeout(toastTimer);
@@ -926,6 +928,7 @@
   // es solo historial). A propósito NO toca insumos.precio bajo ninguna circunstancia -- son
   // independientes: esto solo borra un punto del registro histórico, nunca el precio actual.
   async function eliminarRegistroHistorialPrecio(id) {
+    if (!puedeEliminar()) return;
     const { error } = await window.supabaseClient.from('insumo_historial_precios').delete().eq('id', id);
     if (error) throw error;
   }
@@ -950,7 +953,7 @@
       historial = await obtenerHistorialPreciosInsumo(insumoId);
     } catch (err) {
       console.error(err);
-      showToast(`No se pudo cargar el historial de precios: ${err.message || err}`);
+      showToast(`No se pudo cargar el historial de precios: ${kmTextoError(err)}`);
       closeModal('modalHistorialPrecios');
       return;
     }
@@ -1018,7 +1021,7 @@
       await eliminarRegistroHistorialPrecio(registroId);
     } catch (err) {
       console.error(err);
-      showToast(`No se pudo eliminar el registro: ${err.message || err}`);
+      showToast(`No se pudo eliminar el registro: ${kmTextoError(err)}`);
       return;
     }
     showToast('Registro eliminado del historial');
@@ -1168,7 +1171,7 @@
     const ids = [...seleccionInsumos];
     if (!ids.length || !confirm(`¿Confirmar que el precio de ${ids.length} insumo(s) sigue vigente hoy? No cambia ningún precio.`)) return;
     try { await actualizarVigenciaInsumos(ids, { precio_fecha: hoyVigencia() }); seleccionInsumos.clear(); renderInsumos(); showToast(`Precio confirmado en ${ids.length} insumo(s)`); }
-    catch (err) { console.warn(err); showToast(`No se pudo guardar: ${err.message || err}`); }
+    catch (err) { console.warn(err); showToast(`No se pudo guardar: ${kmTextoError(err)}`); }
   });
   document.getElementById('btnMasivoHasta').addEventListener('click', async () => {
     const ids = [...seleccionInsumos];
@@ -1176,7 +1179,7 @@
     if (!ids.length) return;
     if (!hasta) { showToast('Elige la fecha de "Vigente hasta".'); return; }
     try { await actualizarVigenciaInsumos(ids, { precio_vigente_hasta: hasta }); seleccionInsumos.clear(); renderInsumos(); showToast(`Vigente hasta ${fechaCorta(hasta)} en ${ids.length} insumo(s)`); }
-    catch (err) { console.warn(err); showToast(`No se pudo guardar: ${err.message || err}`); }
+    catch (err) { console.warn(err); showToast(`No se pudo guardar: ${kmTextoError(err)}`); }
   });
   document.getElementById('btnMasivoLimpiar').addEventListener('click', () => { seleccionInsumos.clear(); renderInsumos(); });
 
@@ -1348,7 +1351,7 @@
       showToast('Precio confirmado como vigente hoy');
     } catch (err) {
       console.warn(err);
-      showToast(`No se pudo confirmar el precio: ${err.message || err}`);
+      showToast(`No se pudo confirmar el precio: ${kmTextoError(err)}`);
     } finally {
       b.disabled = false;
     }
@@ -1374,7 +1377,7 @@
           }).join('')}</ul>`
         : '<p class="cell-muted">Todavía no hay compras registradas de este insumo.</p>');
     } catch (err) {
-      cont.innerHTML = `<p class="cell-muted">No se pudieron leer los últimos precios pagados: ${esc(err.message || String(err))}</p>`;
+      cont.innerHTML = `<p class="cell-muted">No se pudieron leer los últimos precios pagados: ${esc(kmTextoError(err))}</p>`;
     }
   }
 
@@ -1463,7 +1466,7 @@
       closeModal('modalInsumo');
     } catch (err) {
       console.error(err);
-      showToast(`No se pudo guardar en Supabase (sigue sin aplicarse localmente): ${err.message || err}`);
+      showToast(`No se pudo guardar en Supabase (sigue sin aplicarse localmente): ${kmTextoError(err)}`);
     } finally {
       btnGuardar.disabled = false;
     }
@@ -1488,6 +1491,7 @@
   }
 
   async function deleteInsumo(id) {
+    if (!puedeEliminar()) return;
     const enUso = recetas.filter(r => r.ingredientes.some(ing => ing.insumoId === id));
     const avisoReventa = await avisoReventaDeInsumos([id]);
     let partes = enUso.length ? `Este insumo se usa en ${enUso.length} receta(s) (${enUso.map(r => r.nombre).join(', ')}). Si lo eliminas, esas recetas quedarán con un ingrediente faltante.` : '';
@@ -1498,7 +1502,7 @@
       await marcarInsumoEliminadoEnSupabase(id);
     } catch (err) {
       console.error(err);
-      showToast(`No se pudo eliminar en Supabase (sigue sin aplicarse localmente): ${err.message || err}`);
+      showToast(`No se pudo eliminar en Supabase (sigue sin aplicarse localmente): ${kmTextoError(err)}`);
       return;
     }
     moverAPapelera('insumos', insumos.find(x => x.id === id));
@@ -1940,7 +1944,7 @@
       .update({ subcategoria: (data.subcategoria || '').trim() }).eq('id', id);
     if (errSub) {
       console.error('No se pudo guardar la subcategoría:', errSub);
-      showToast(`La receta se guardó, pero no su subcategoría: ${errSub.message || errSub}`);
+      showToast(`La receta se guardó, pero no su subcategoría: ${kmTextoError(errSub)}`);
     }
   }
 
@@ -2094,7 +2098,7 @@
         await actualizarFavoritoRecetaEnSupabase(id, nuevoValor);
       } catch (err) {
         console.error(err);
-        showToast(`No se pudo actualizar en Supabase (sigue sin aplicarse localmente): ${err.message || err}`);
+        showToast(`No se pudo actualizar en Supabase (sigue sin aplicarse localmente): ${kmTextoError(err)}`);
         return;
       }
     }
@@ -2293,7 +2297,7 @@
       closeModal('modalCategoria');
     } catch (ex) {
       console.warn('No se pudo cambiar la categoría', ex);
-      err.textContent = `No se pudo guardar: ${ex.message || ex}`;
+      err.textContent = `No se pudo guardar: ${kmTextoError(ex)}`;
       err.hidden = false;
     } finally {
       btn.disabled = false;
@@ -2372,7 +2376,7 @@
       await guardarRecetaEnSupabase(nuevoId, copia);
     } catch (err) {
       console.error(err);
-      showToast(`No se pudo duplicar en Supabase (sigue sin aplicarse localmente): ${err.message || err}`);
+      showToast(`No se pudo duplicar en Supabase (sigue sin aplicarse localmente): ${kmTextoError(err)}`);
       return;
     }
     recetas.push(copia);
@@ -2499,7 +2503,7 @@
       actualizarBadgeCarrito();
     } catch (err) {
       console.error(err);
-      showToast(`No se pudo agregar al carrito: ${err.message || err}`);
+      showToast(`No se pudo agregar al carrito: ${kmTextoError(err)}`);
     } finally {
       btn.disabled = false;
     }
@@ -2604,6 +2608,7 @@
   }
 
   async function deleteReceta(id) {
+    if (!puedeEliminar()) return;
     const r = recetas.find(x => x.id === id);
     const enPedidos = pedidos.filter(p => p.items.some(it => it.recetaId === id));
     const msg = enPedidos.length
@@ -2614,7 +2619,7 @@
       await marcarRecetaEliminadaEnSupabase(id);
     } catch (err) {
       console.error(err);
-      showToast(`No se pudo eliminar en Supabase (sigue sin aplicarse localmente): ${err.message || err}`);
+      showToast(`No se pudo eliminar en Supabase (sigue sin aplicarse localmente): ${kmTextoError(err)}`);
       return;
     }
     moverAPapelera('recetas', r);
@@ -3083,7 +3088,7 @@
       closeModal('modalReceta');
     } catch (err) {
       console.error(err);
-      showToast(`No se pudo guardar en Supabase (sigue sin aplicarse localmente): ${err.message || err}`);
+      showToast(`No se pudo guardar en Supabase (sigue sin aplicarse localmente): ${kmTextoError(err)}`);
     } finally {
       btnGuardar.disabled = false;
     }
@@ -3670,6 +3675,7 @@
   });
 
   async function deleteCliente(id) {
+    if (!puedeEliminar()) return;
     const c = clientes.find(x => x.id === id);
     const numPedidos = pedidos.filter(p => p.clienteId === id).length;
     const msg = numPedidos
@@ -3684,7 +3690,7 @@
         await marcarClienteEliminadoEnSupabase(id);
       } catch (err) {
         console.error(err);
-        showToast(`No se pudo eliminar en Supabase (sigue sin aplicarse localmente): ${err.message || err}`);
+        showToast(`No se pudo eliminar en Supabase (sigue sin aplicarse localmente): ${kmTextoError(err)}`);
         return;
       }
       // así renderPedidos() (justo abajo) ya puede mostrar el nombre real + "Eliminado" sin
@@ -3860,7 +3866,7 @@
       }
     } catch (err) {
       console.error(err);
-      showToast(`No se pudo guardar en Supabase (sigue sin aplicarse localmente): ${err.message || err}`);
+      showToast(`No se pudo guardar en Supabase (sigue sin aplicarse localmente): ${kmTextoError(err)}`);
     } finally {
       btnGuardar.disabled = false;
     }
@@ -4210,7 +4216,7 @@
       showToast(`Pago registrado: ${money(monto)}. ${e2.saldo > 0 ? 'Saldo ' + money(e2.saldo) : 'Pedido pagado'}`);
     } catch (ex) {
       console.error(ex);
-      err.textContent = `No se pudo registrar el pago: ${ex.message || ex}`;
+      err.textContent = `No se pudo registrar el pago: ${kmTextoError(ex)}`;
       err.hidden = false;
     } finally {
       btn.disabled = false;
@@ -4255,7 +4261,7 @@
       showToast(op.aviso);
     } catch (ex) {
       console.error(ex);
-      err.textContent = `${op.error}: ${ex.message || ex}`;
+      err.textContent = `${op.error}: ${kmTextoError(ex)}`;
       err.hidden = false;
     } finally {
       btn.disabled = false;
@@ -4513,7 +4519,7 @@
       return r;
     } catch (err) {
       console.warn('No se pudo verificar el cupo del paquete:', err.message || err);
-      const r = { estado: 'error', error: err.message || String(err) };
+      const r = { estado: 'error', error: kmTextoError(err) };
       cupoVendidos.set(clave, r);
       return r;
     }
@@ -5010,7 +5016,7 @@
         await actualizarCamposPedidoEnSupabase(id, { estado_preparacion: nuevoValor });
       } catch (err) {
         console.error(err);
-        showToast(`No se pudo actualizar en Supabase (sigue sin aplicarse localmente): ${err.message || err}`);
+        showToast(`No se pudo actualizar en Supabase (sigue sin aplicarse localmente): ${kmTextoError(err)}`);
         return;
       }
     }
@@ -5033,7 +5039,7 @@
         await actualizarCamposPedidoEnSupabase(id, { estado_preparacion: nuevoValor });
       } catch (err) {
         console.error(err);
-        showToast(`No se pudo actualizar en Supabase (sigue sin aplicarse localmente): ${err.message || err}`);
+        showToast(`No se pudo actualizar en Supabase (sigue sin aplicarse localmente): ${kmTextoError(err)}`);
         return;
       }
     }
@@ -5088,7 +5094,7 @@
         if (error) throw error;
       } catch (err) {
         console.warn('No se pudo reactivar el pedido:', err);
-        showToast(`No se pudo reactivar el pedido: ${err.message || err}`);
+        showToast(`No se pudo reactivar el pedido: ${kmTextoError(err)}`);
         return;
       }
     }
@@ -5101,6 +5107,7 @@
   }
 
   async function deletePedido(id) {
+    if (!puedeEliminar()) return;
     const p = pedidos.find(x => x.id === id);
     if (!confirm(`¿Eliminar el pedido de "${clienteDePedido(p).nombre}"?`)) return;
     if (esUuid(id)) {
@@ -5108,7 +5115,7 @@
         await marcarPedidoEliminadoEnSupabase(id);
       } catch (err) {
         console.error(err);
-        showToast(`No se pudo eliminar en Supabase (sigue sin aplicarse localmente): ${err.message || err}`);
+        showToast(`No se pudo eliminar en Supabase (sigue sin aplicarse localmente): ${kmTextoError(err)}`);
         return;
       }
     }
@@ -5660,7 +5667,7 @@
         else showToast(data.esMostrador ? 'Venta registrada' : 'Pedido creado');
         if (pagoInicial > 0) {
           try { await registrarPagoPedido(nuevoId, pagoInicial, formaPagoInicial, hoyLocalISO(), 'Pago inicial'); }
-          catch (errPago) { console.error(errPago); showToast(`El pedido se guardó, pero no se pudo registrar el pago inicial: ${errPago.message || errPago}`); }
+          catch (errPago) { console.error(errPago); showToast(`El pedido se guardó, pero no se pudo registrar el pago inicial: ${kmTextoError(errPago)}`); }
         }
       }
       savePedidos();
@@ -5671,7 +5678,7 @@
       closeModal('modalPedido');
     } catch (err) {
       console.error(err);
-      showToast(`No se pudo guardar en Supabase (sigue sin aplicarse localmente): ${err.message || err}`);
+      showToast(`No se pudo guardar en Supabase (sigue sin aplicarse localmente): ${kmTextoError(err)}`);
     } finally {
       btnGuardar.disabled = false;
     }
@@ -6733,13 +6740,14 @@
       closeModal('modalJornada');
     } catch (err) {
       console.error(err);
-      showToast(`No se pudo guardar en Supabase (sigue sin aplicarse localmente): ${err.message || err}`);
+      showToast(`No se pudo guardar en Supabase (sigue sin aplicarse localmente): ${kmTextoError(err)}`);
     } finally {
       btnGuardar.disabled = false;
     }
   });
 
   async function deleteJornada(id) {
+    if (!puedeEliminar()) return;
     const j = jornadas.find(x => x.id === id);
     const nPedidos = pedidos.filter(p => p.jornadaId === id).length;
     const nGastos = gastos.filter(g => g.jornadaId === id).length;
@@ -6757,7 +6765,7 @@
         await marcarJornadaEliminadaEnSupabase(id);
       } catch (err) {
         console.error(err);
-        showToast(`No se pudo eliminar en Supabase (sigue sin aplicarse localmente): ${err.message || err}`);
+        showToast(`No se pudo eliminar en Supabase (sigue sin aplicarse localmente): ${kmTextoError(err)}`);
         return;
       }
       // así renderGastos() (justo abajo) ya puede mostrar el nombre real + "Eliminado" sin
@@ -7002,13 +7010,14 @@
       abrirDetalleJornada(detalleJornadaActualId); // refresca Donaciones/Ingreso total/Utilidad
     } catch (err) {
       console.error(err);
-      showToast(`No se pudo guardar en Supabase (sigue sin aplicarse localmente): ${err.message || err}`);
+      showToast(`No se pudo guardar en Supabase (sigue sin aplicarse localmente): ${kmTextoError(err)}`);
     } finally {
       btnGuardar.disabled = false;
     }
   });
 
   async function deleteDonacion(id) {
+    if (!puedeEliminar()) return;
     const d = donaciones.find(x => x.id === id);
     if (!confirm(`¿Eliminar la donación "${d.concepto}"?`)) return;
     if (esUuid(id)) {
@@ -7016,7 +7025,7 @@
         await marcarDonacionEliminadaEnSupabase(id);
       } catch (err) {
         console.error(err);
-        showToast(`No se pudo eliminar en Supabase (sigue sin aplicarse localmente): ${err.message || err}`);
+        showToast(`No se pudo eliminar en Supabase (sigue sin aplicarse localmente): ${kmTextoError(err)}`);
         return;
       }
     }
@@ -7378,13 +7387,14 @@
       }
     } catch (err) {
       console.error(err);
-      showToast(`No se pudo guardar en Supabase (sigue sin aplicarse localmente): ${err.message || err}`);
+      showToast(`No se pudo guardar en Supabase (sigue sin aplicarse localmente): ${kmTextoError(err)}`);
     } finally {
       btnGuardar.disabled = false;
     }
   });
 
   async function deleteGasto(id) {
+    if (!puedeEliminar()) return;
     const g = gastos.find(x => x.id === id);
     if (!confirm(`¿Eliminar el gasto "${g.concepto}"?`)) return;
     if (esUuid(id)) {
@@ -7392,7 +7402,7 @@
         await marcarGastoEliminadoEnSupabase(id);
       } catch (err) {
         console.error(err);
-        showToast(`No se pudo eliminar en Supabase (sigue sin aplicarse localmente): ${err.message || err}`);
+        showToast(`No se pudo eliminar en Supabase (sigue sin aplicarse localmente): ${kmTextoError(err)}`);
         return;
       }
     }
@@ -7490,13 +7500,14 @@
       closeModal('modalCapital');
     } catch (err) {
       console.error(err);
-      showToast(`No se pudo guardar en Supabase (sigue sin aplicarse localmente): ${err.message || err}`);
+      showToast(`No se pudo guardar en Supabase (sigue sin aplicarse localmente): ${kmTextoError(err)}`);
     } finally {
       btnGuardar.disabled = false;
     }
   });
 
   async function deleteCapital(id) {
+    if (!puedeEliminar()) return;
     const m = capitalMovimientos.find(x => x.id === id);
     if (!confirm('¿Eliminar este movimiento de capital?')) return;
     if (esUuid(id)) {
@@ -7504,7 +7515,7 @@
         await marcarCapitalEliminadoEnSupabase(id);
       } catch (err) {
         console.error(err);
-        showToast(`No se pudo eliminar en Supabase (sigue sin aplicarse localmente): ${err.message || err}`);
+        showToast(`No se pudo eliminar en Supabase (sigue sin aplicarse localmente): ${kmTextoError(err)}`);
         return;
       }
     }
@@ -8410,7 +8421,7 @@
     if (error) {
       tbody.innerHTML = '';
       empty.hidden = false;
-      empty.textContent = `No se pudo cargar la actividad: ${error.message || error}`;
+      empty.textContent = `No se pudo cargar la actividad: ${kmTextoError(error)}`;
       return;
     }
     if (!data.length) {
@@ -8437,7 +8448,7 @@
     btn.disabled = true;
     try {
       const { data, error, tabla, persona, accion, desde, hasta } = await consultarAuditoriaFiltrada();
-      if (error) { showToast(`No se pudo exportar: ${error.message || error}`); return; }
+      if (error) { showToast(`No se pudo exportar: ${kmTextoError(error)}`); return; }
       if (!data.length) { showToast('No hay actividad que coincida con el filtro para exportar.'); return; }
       const textoOpcion = id => { const s = selAud(id); return s.options[s.selectedIndex] ? s.options[s.selectedIndex].text : ''; };
       const filtrosTxt = [
@@ -8666,7 +8677,7 @@
       showToast('Foto de perfil actualizada');
     } catch (err) {
       console.error(err);
-      showToast(`No se pudo actualizar la foto de perfil: ${err.message || err}`);
+      showToast(`No se pudo actualizar la foto de perfil: ${kmTextoError(err)}`);
     }
   });
 
@@ -8716,7 +8727,7 @@
       closeModal('modalMiCuenta');
     } catch (err) {
       console.error(err);
-      showToast(`No se pudo guardar: ${err.message || err}`);
+      showToast(`No se pudo guardar: ${kmTextoError(err)}`);
     } finally {
       btn.disabled = false;
     }
@@ -8912,7 +8923,7 @@
       (data || []).forEach(f => cotizaciones.set(f.insumo_id, { precioTotal: Number(f.precio_total) || 0, cantidad: Number(f.cantidad) || 0, proveedor: f.proveedor || '' }));
     } catch (err) {
       console.warn('No se pudieron leer las cotizaciones guardadas', err);
-      showToast(`No se pudieron cargar las cotizaciones guardadas: ${err.message || err}`);
+      showToast(`No se pudieron cargar las cotizaciones guardadas: ${kmTextoError(err)}`);
     }
   }
   function filaConsolidadoHTML(it) {
@@ -9025,7 +9036,7 @@
     } catch (err) {
       console.warn('No se pudo guardar la cotización', err);
       if (estado) { estado.textContent = 'No se guardó: vuelve a intentar'; estado.className = 'cot-estado cot-error'; }
-      showToast(`No se pudo guardar el precio de ${(insumos.find(i => i.id === insumoId) || {}).nombre || 'un insumo'}: ${err.message || err}. Lo que escribiste sigue ahí.`);
+      showToast(`No se pudo guardar el precio de ${(insumos.find(i => i.id === insumoId) || {}).nombre || 'un insumo'}: ${kmTextoError(err)}. Lo que escribiste sigue ahí.`);
     }
   }
   const tbodyConsolidado = document.getElementById('tbodyCarritoConsolidado');
@@ -9062,7 +9073,7 @@
       renderResumenCotizacion();
     } catch (err) {
       console.warn('No se pudo limpiar la cotización', err);
-      showToast(`No se pudo limpiar: ${err.message || err}`);
+      showToast(`No se pudo limpiar: ${kmTextoError(err)}`);
     } finally { b.disabled = false; }
   });
   // cotizaciones guardadas de insumos que NO están en el carrito actual: quedan como borrador,
@@ -9090,6 +9101,7 @@
         <button type="button" class="btn btn-ghost btn-sm" data-cot-fuera-limpiar="${id}">Limpiar</button></li>`).join('')}</ul>`;
   }
   async function quitarCotizacionGuardada(id) {
+    if (!puedeEliminar()) return;
     const { error } = await conLimiteCompras(window.supabaseClient.rpc('quitar_cotizacion', { p_insumo_id: id }));
     if (error) throw error;
     cotizaciones.delete(id);
@@ -9106,7 +9118,7 @@
       showToast(ids.length === 1 ? 'Cotización eliminada' : `${ids.length} cotizaciones eliminadas`);
     } catch (err) {
       console.warn('No se pudo limpiar la cotización guardada', err);
-      showToast(`No se pudo limpiar: ${err.message || err}`);
+      showToast(`No se pudo limpiar: ${kmTextoError(err)}`);
     } finally {
       renderCotizacionesFuera();
     }
@@ -9182,11 +9194,12 @@
     } catch (err) {
       console.error(err);
       tbody.innerHTML = '';
-      showToast(`No se pudo cargar el carrito de compras: ${err.message || err}`);
+      showToast(`No se pudo cargar el carrito de compras: ${kmTextoError(err)}`);
     }
   }
 
   async function quitarDelCarrito(id) {
+    if (!puedeEliminar()) return;
     if (!confirm('¿Quitar este plato del carrito?')) return;
     try {
       const { error } = await window.supabaseClient
@@ -9195,7 +9208,7 @@
       renderCompras();
     } catch (err) {
       console.error(err);
-      showToast(`No se pudo quitar del carrito: ${err.message || err}`);
+      showToast(`No se pudo quitar del carrito: ${kmTextoError(err)}`);
     }
   }
 
@@ -9253,7 +9266,7 @@
       showToast(`Compra finalizada: ${n} precio${n === 1 ? '' : 's'} actualizado${n === 1 ? '' : 's'}`);
     } catch (ex) {
       console.warn('No se pudo finalizar la compra', ex);
-      err.textContent = `No se pudo finalizar la compra: ${ex.message || ex}. No se perdió nada: puedes intentar de nuevo.`;
+      err.textContent = `No se pudo finalizar la compra: ${kmTextoError(ex)}. No se perdió nada: puedes intentar de nuevo.`;
       err.hidden = false;
     } finally {
       btn.disabled = false;
@@ -9513,7 +9526,7 @@
     } catch (err) {
       console.error(err);
       tbody.innerHTML = '';
-      showToast(`No se pudo cargar la papelera del carrito: ${err.message || err}`);
+      showToast(`No se pudo cargar la papelera del carrito: ${kmTextoError(err)}`);
     }
   }
 
@@ -9526,11 +9539,12 @@
       renderCompras();
     } catch (err) {
       console.error(err);
-      showToast(`No se pudo restaurar: ${err.message || err}`);
+      showToast(`No se pudo restaurar: ${kmTextoError(err)}`);
     }
   }
 
   async function eliminarCarritoDefinitivoDePapelera(id) {
+    if (!puedeEliminar()) return;
     if (!confirm('¿Eliminar definitivamente este elemento? Esta acción no se puede deshacer.')) return;
     try {
       const { error } = await window.supabaseClient.from('carrito_compras').delete().eq('id', id);
@@ -9539,7 +9553,7 @@
       renderPapeleraCarrito();
     } catch (err) {
       console.error(err);
-      showToast(`No se pudo eliminar definitivamente: ${err.message || err}`);
+      showToast(`No se pudo eliminar definitivamente: ${kmTextoError(err)}`);
     }
   }
 
@@ -9993,7 +10007,7 @@
         await renombrarCategoriaInsumosEnSupabase(anterior, nombreFinal);
       } catch (err) {
         console.error(err);
-        showToast(`No se pudo renombrar en Supabase (sigue sin aplicarse localmente): ${err.message || err}`);
+        showToast(`No se pudo renombrar en Supabase (sigue sin aplicarse localmente): ${kmTextoError(err)}`);
         renderCategoriasModal();
         return;
       }
@@ -10178,7 +10192,7 @@
     try { await cargarPapeleraDesdeBase(tipo); }
     catch (err) {
       console.warn('No se pudo cargar la papelera desde la base:', err.message || err);
-      showToast(`No se pudo cargar la papelera desde la base (se muestra lo que hay en este equipo): ${err.message || err}`);
+      showToast(`No se pudo cargar la papelera desde la base (se muestra lo que hay en este equipo): ${kmTextoError(err)}`);
     }
     if (papeleraTipoActual === tipo) renderPapelera();
   }
@@ -10220,7 +10234,7 @@
         await cfg.alRestaurar(entry.item);
       } catch (err) {
         console.error(err);
-        showToast(`No se pudo restaurar en Supabase (sigue en la Papelera): ${err.message || err}`);
+        showToast(`No se pudo restaurar en Supabase (sigue en la Papelera): ${kmTextoError(err)}`);
         return;
       }
     }
@@ -10242,7 +10256,7 @@
 
   const AVISO_BORRADO_DEFINITIVO = 'Esto se borra para siempre. Quedará registrado en el historial quién lo hizo.';
   function soloAdministradorBorra() {
-    if (rolActual() === 'administrador') return true;
+    if (rolActual() === 'administrador' && tienePermiso('eliminarDefinitivo')) return true;
     showToast('Solo el administrador puede eliminar definitivamente.');
     return false;
   }
@@ -10258,7 +10272,7 @@
         await cfg.alEliminarDefinitivo(entry.item);
       } catch (err) {
         console.error(err);
-        showToast(`No se pudo eliminar definitivamente en Supabase (sigue en la Papelera): ${err.message || err}`);
+        showToast(`No se pudo eliminar definitivamente en Supabase (sigue en la Papelera): ${kmTextoError(err)}`);
         return;
       }
     }
@@ -10283,7 +10297,7 @@
             await cfg.alEliminarDefinitivo(entry.item);
           } catch (err) {
             console.error(err);
-            showToast(`Se detuvo al vaciar: falló "${cfg.describir(entry.item)}" en Supabase (${err.message || err}). El resto sigue en la Papelera.`);
+            showToast(`Se detuvo al vaciar: falló "${cfg.describir(entry.item)}" en Supabase (${kmTextoError(err)}). El resto sigue en la Papelera.`);
             renderPapelera();
             return;
           }
@@ -10386,6 +10400,13 @@
     cajero_cocina: ['Insumos', 'Recetas', 'Clientes', 'Jornadas', 'Catalogo', 'Pedidos'],
   };
   function rolActual() { return (window.KM_ROL && window.KM_ROL.rol) || ''; }
+  // eliminar (a la papelera o definitivo): solo con el permiso "eliminar" (js/roles.js). Los
+  // botones también se ocultan con CSS, pero esto impide ejecutarlos aunque se alcancen.
+  function puedeEliminar() {
+    if (tienePermiso('eliminar')) return true;
+    showToast('No tienes permiso para hacer esto.');
+    return false;
+  }
   // permisos de operación (js/roles.js); si roles.js no cargó, solo el administrador opera todo
   function tienePermiso(p) { return window.kmRoles && window.kmRoles.tiene ? window.kmRoles.tiene(p) : rolActual() === 'administrador'; }
   function iniciarSincronizacionConSupabase() {

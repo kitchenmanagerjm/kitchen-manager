@@ -57,6 +57,7 @@
   let toastTimer = null;
   function aviso(msg) {
     if (!toastEl) return;
+    if (window.kmTextoTecnicoDePermiso && window.kmTextoTecnicoDePermiso(msg)) msg = 'No tienes permiso para hacer esto.';
     toastEl.textContent = msg;
     toastEl.hidden = false;
     clearTimeout(toastTimer);
@@ -274,7 +275,7 @@
       productos = nuevos;
     } catch (err) {
       console.error('Caja: no se pudieron cargar los productos', err);
-      errorCarga = err.message || String(err);
+      errorCarga = kmTextoError(err);
     } finally {
       cargando = false;
       renderProductos();
@@ -581,7 +582,7 @@
     } catch (err) {
       console.error('Caja: no se pudo crear el cliente', err);
       modoFormularioCliente();
-      errNuevo.textContent = `No se pudo crear el cliente: ${err.message || err}`;
+      errNuevo.textContent = `No se pudo crear el cliente: ${kmTextoError(err)}`;
       errNuevo.hidden = false;
       cobrarAlElegirCliente = false;
     } finally {
@@ -683,7 +684,7 @@
         const cancelar = modalPedido.querySelector('[data-close-modal="modalPedido"]');
         if (cancelar) cancelar.click(); else modalPedido.hidden = true;
       }
-      aviso(`No se cobró: ${err.message || err}`);
+      aviso(`No se cobró: ${kmTextoError(err)}`);
     } finally {
       document.body.classList.remove('caja-cobrando');
       cobrando = false;
@@ -697,14 +698,14 @@
       // actualización que el botón "Preparación" de Pedidos (los demás pedidos no cambian)
       if (nuevo) {
         try { await api().marcarPedidoEntregado(nuevo.id); }
-        catch (err) { console.error('Caja: no se pudo marcar Entregado', err); aviso(`La venta se registró, pero no se pudo marcar como Entregado: ${err.message || err}`); }
+        catch (err) { console.error('Caja: no se pudo marcar Entregado', err); aviso(`La venta se registró, pero no se pudo marcar como Entregado: ${kmTextoError(err)}`); }
       }
       // cobro: un pago por el total con registrar_pago_pedido (la base marca "pagado" sola)
       let cobrado = false;
       if (nuevo) {
         const notaPago = `Caja · ${fp.texto}` + (ev.vuelto !== null ? ` · Recibido ${money(recibido())} · Vuelto ${money(ev.vuelto)}` : '');
         try { await api().registrarPago(nuevo.id, total, fp.tipoPago, null, notaPago); cobrado = true; }
-        catch (err) { console.error('Caja: no se pudo registrar el pago', err); aviso(`La venta se registró, pero no se pudo registrar el pago: ${err.message || err}`); }
+        catch (err) { console.error('Caja: no se pudo registrar el pago', err); aviso(`La venta se registró, pero no se pudo registrar el pago: ${kmTextoError(err)}`); }
       }
       let datos = null;
       try { datos = nuevo ? api().pedido(nuevo.id) : null; } catch (e) { datos = null; }
@@ -1323,7 +1324,7 @@
           : 'La base no respondió a tiempo: revisa tu conexión y vuelve a intentarlo.');
       } else {
         p.disponible = p.confirmado;
-        aviso(`No se pudo guardar el cambio: ${(err && err.message) || err}`);
+        aviso(`No se pudo guardar el cambio: ${kmTextoError(err)}`);
       }
     } finally {
       if (esElUltimo()) pintarInterruptor(p);

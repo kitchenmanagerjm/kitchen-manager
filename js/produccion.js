@@ -64,12 +64,19 @@
   let toastTimer = null;
   function aviso(msg) {
     if (!toastEl) return;
+    if (window.kmTextoTecnicoDePermiso && window.kmTextoTecnicoDePermiso(msg)) msg = 'No tienes permiso para hacer esto.';
     toastEl.textContent = msg;
     toastEl.hidden = false;
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => { toastEl.hidden = true; }, 3200);
   }
   function esAdmin() { return !!(window.KM_ROL && window.KM_ROL.rol === 'administrador'); }
+  // enviar a la papelera: se valida el permiso en el código, no solo ocultando el botón
+  function puedeEliminar() {
+    if (window.kmRoles && window.kmRoles.tiene('eliminar')) return true;
+    aviso('No tienes permiso para hacer esto.');
+    return false;
+  }
   function sb() { return window.supabaseClient; }
   function conTiempoLimite(promesa, ms) {
     let t;
@@ -136,7 +143,7 @@
       if (window.kmApp && window.kmApp.recargarCatalogo) window.kmApp.recargarCatalogo().catch(() => {});
     } catch (err) {
       console.warn('Producción: no se pudo cargar', err);
-      errorCarga = err.message || String(err);
+      errorCarga = kmTextoError(err);
     }
     renderTodo();
   }
@@ -493,7 +500,7 @@
       cargar();
     } catch (err) {
       console.warn('Producción: no se pudo confirmar el costo', err);
-      aviso(`No se pudo confirmar el costo: ${err.message || err}`);
+      aviso(`No se pudo confirmar el costo: ${kmTextoError(err)}`);
     } finally { b.disabled = false; }
   });
   function calculoReventa() {
@@ -580,7 +587,7 @@
       await cargar();
     } catch (e) {
       console.warn('Producción: no se pudo guardar el producto', e);
-      mostrar(`No se pudo guardar: ${e.message || e}`);
+      mostrar(`No se pudo guardar: ${kmTextoError(e)}`);
     } finally {
       guardandoReventa = false; btn.disabled = false;
     }
@@ -595,7 +602,7 @@
       await cargar();
     } catch (e) {
       console.warn('Producción: no se pudo actualizar', e);
-      aviso(`No se pudo guardar el cambio: ${e.message || e}`);
+      aviso(`No se pudo guardar el cambio: ${kmTextoError(e)}`);
     }
   }
   $('prodTbodyReventa').addEventListener('click', e => {
@@ -620,7 +627,7 @@
       if (r) cambiarFila('productos_reventa', r.id, { activo: !r.activo }, r.activo ? `“${r.nombre}” quedó inactivo` : `“${r.nombre}” quedó activo`);
     } else if (b.dataset.rvPapelera) {
       const r = reventa.find(x => x.id === b.dataset.rvPapelera);
-      if (r && confirm(`¿Enviar “${r.nombre}” a la papelera? Podrás restaurarlo después.`)) cambiarFila('productos_reventa', r.id, { deleted_at: new Date().toISOString() }, 'Enviado a la papelera');
+      if (r && puedeEliminar() && confirm(`¿Enviar “${r.nombre}” a la papelera? Podrás restaurarlo después.`)) cambiarFila('productos_reventa', r.id, { deleted_at: new Date().toISOString() }, 'Enviado a la papelera');
     }
   });
 
@@ -648,7 +655,7 @@
       console.warn('Producción: no se pudo cambiar "Mostrar en la Caja"', err);
       if (!esElUltimo()) return;
       r.disponibleCaja = r.cajaConfirmado;
-      aviso(`No se pudo guardar el cambio: ${(err && err.message) || err}`);
+      aviso(`No se pudo guardar el cambio: ${kmTextoError(err)}`);
     } finally {
       if (esElUltimo()) {
         const actual = $('prodTbodyReventa').querySelector(`[data-rv-caja="${r.id}"]`);
@@ -674,7 +681,7 @@
     } catch (e) {
       $('prodPapeleraLista').innerHTML = '';
       const err = $('prodPapeleraError');
-      err.textContent = `No se pudo abrir la papelera: ${e.message || e}`;
+      err.textContent = `No se pudo abrir la papelera: ${kmTextoError(e)}`;
       err.hidden = false;
     }
   }
@@ -691,7 +698,7 @@
       await abrirPapelera(papeleraTabla);
     } catch (err) {
       const p = $('prodPapeleraError');
-      p.textContent = `No se pudo restaurar: ${err.message || err}`;
+      p.textContent = `No se pudo restaurar: ${kmTextoError(err)}`;
       p.hidden = false;
       b.disabled = false;
     }
@@ -891,7 +898,7 @@
       await cargar();
     } catch (e) {
       console.warn('Producción: no se pudo guardar el paquete', e);
-      mostrar(`No se pudo guardar el paquete: ${e.message || e}. Lo que escribiste sigue aquí: puedes intentar de nuevo.`);
+      mostrar(`No se pudo guardar el paquete: ${kmTextoError(e)}. Lo que escribiste sigue aquí: puedes intentar de nuevo.`);
     } finally {
       guardandoPaquete = false; btn.disabled = false;
     }
@@ -909,13 +916,13 @@
     if (b.dataset.pqEditar) abrirPaquete(p);
     else if (b.dataset.pqDuplicar) abrirPaquete(p, { nuevoId: crypto.randomUUID(), nombre: `${p.nombre} (copia)`, sinFecha: true, titulo: 'Nuevo paquete (copia)' });
     else if (b.dataset.pqActivo) cambiarFila('paquetes', p.id, { activo: !p.activo }, p.activo ? `“${p.nombre}” quedó inactivo` : `“${p.nombre}” quedó activo`);
-    else if (b.dataset.pqPapelera && confirm(`¿Enviar el paquete “${p.nombre}” a la papelera? Podrás restaurarlo después.`)) cambiarFila('paquetes', p.id, { deleted_at: new Date().toISOString() }, 'Paquete enviado a la papelera');
+    else if (b.dataset.pqPapelera && puedeEliminar() && confirm(`¿Enviar el paquete “${p.nombre}” a la papelera? Podrás restaurarlo después.`)) cambiarFila('paquetes', p.id, { deleted_at: new Date().toISOString() }, 'Paquete enviado a la papelera');
   });
 
   // ---------------- lo que usa js/planes.js ----------------
   const alCargar = [];
   window.kmProduccion = {
-    esc, money, pct, num, norm, fechaCorta, aviso, esAdmin, ejecutar, badgeMargen, crearModal, abrirModal, cerrarModal,
+    esc, money, pct, num, norm, fechaCorta, aviso, esAdmin, puedeEliminar, ejecutar, badgeMargen, crearModal, abrirModal, cerrarModal,
     recetasCosto, infoItem, costoPaquete, textoCupo, vigCosto, infoCosto,
     reventa: () => reventa,
     paquetes: () => paquetes,

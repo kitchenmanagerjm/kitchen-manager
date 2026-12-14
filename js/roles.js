@@ -21,9 +21,10 @@
   //  cobrar · anular (pagos y pedidos) · reactivar · preparar · entregar · verMontos (precios de
   //  venta, totales y saldos) · verCostos (costos y márgenes) · leerPreciosDeCompra (la app trae
   //  insumos con su precio y los costos de las recetas para calcular: solo el administrador) ·
-  //  verReceta (vista de solo lectura de cómo se prepara, sin montos) · eliminarDefinitivo
+  //  verReceta (vista de solo lectura de cómo se prepara, sin montos) · eliminar (enviar a la
+  //  papelera) · eliminarDefinitivo
   const PERMISOS = {
-    administrador: ['cobrar', 'anular', 'reactivar', 'preparar', 'entregar', 'verMontos', 'verCostos', 'leerPreciosDeCompra', 'verReceta', 'eliminarDefinitivo'],
+    administrador: ['cobrar', 'anular', 'reactivar', 'preparar', 'entregar', 'verMontos', 'verCostos', 'leerPreciosDeCompra', 'verReceta', 'eliminar', 'eliminarDefinitivo'],
     cajero: ['cobrar', 'anular', 'preparar', 'entregar', 'verMontos'],
     cocina: ['preparar', 'verReceta'],
   };
@@ -31,7 +32,7 @@
   // nada de administrador ni de costos
   const union = (...listas) => [...new Set([].concat(...listas))];
   const PESTANAS_SOLO_ADMIN = ['insumos', 'compras', 'finanzas', 'produccion', 'usuarios', 'actividad'];
-  const PERMISOS_SOLO_ADMIN = ['reactivar', 'eliminarDefinitivo'];
+  const PERMISOS_SOLO_ADMIN = ['reactivar', 'eliminar', 'eliminarDefinitivo'];
   const PERMISOS_DE_COSTO = ['verCostos', 'leerPreciosDeCompra'];
   PESTANAS.cajero_cocina = union(PESTANAS.cajero, PESTANAS.cocina).filter(v => !PESTANAS_SOLO_ADMIN.includes(v));
   PERMISOS.cajero_cocina = union(PERMISOS.cajero, PERMISOS.cocina).filter(p => !PERMISOS_SOLO_ADMIN.includes(p) && !PERMISOS_DE_COSTO.includes(p));

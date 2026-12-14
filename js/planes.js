@@ -56,7 +56,7 @@
       cargadoPlanes = true;
     } catch (err) {
       console.warn('Planes: no se pudieron cargar', err);
-      errorPlanes = err.message || String(err);
+      errorPlanes = kmTextoError(err);
     }
     renderLista();
   }
@@ -329,13 +329,14 @@
     else if (b.dataset.planPapelera && confirm(`¿Enviar el plan “${p.nombre}” a la papelera? Podrás restaurarlo después.`)) enviarPapelera(p);
   });
   async function enviarPapelera(p) {
+    if (P.puedeEliminar && !P.puedeEliminar()) return;
     try {
       await ejecutar(sb().from('planes_produccion').update({ deleted_at: new Date().toISOString() }).eq('id', p.id));
       aviso('Plan enviado a la papelera');
       await cargarPlanes();
     } catch (err) {
       console.warn('Planes: no se pudo enviar a la papelera', err);
-      aviso(`No se pudo enviar a la papelera: ${err.message || err}`);
+      aviso(`No se pudo enviar a la papelera: ${kmTextoError(err)}`);
     }
   }
   async function abrirPapelera() {
@@ -351,7 +352,7 @@
     } catch (err) {
       $('planPapeleraLista').innerHTML = '';
       const p = $('planPapeleraError');
-      p.textContent = `No se pudo abrir la papelera: ${err.message || err}`;
+      p.textContent = `No se pudo abrir la papelera: ${kmTextoError(err)}`;
       p.hidden = false;
     }
   }
@@ -367,7 +368,7 @@
       await abrirPapelera();
     } catch (err) {
       const p = $('planPapeleraError');
-      p.textContent = `No se pudo restaurar: ${err.message || err}`;
+      p.textContent = `No se pudo restaurar: ${kmTextoError(err)}`;
       p.hidden = false;
       b.disabled = false;
     }
@@ -626,7 +627,7 @@
         await cargarPlanes();
       } catch (err) {
         console.warn('Planes: no se pudo guardar', err);
-        errorEditor(`No se pudo guardar el plan: ${err.message || err}. Lo que escribiste sigue aquí: puedes intentar de nuevo.`);
+        errorEditor(`No se pudo guardar el plan: ${kmTextoError(err)}. Lo que escribiste sigue aquí: puedes intentar de nuevo.`);
       }
     });
   });
@@ -682,7 +683,7 @@
         await cargarPlanes();
       } catch (e) {
         console.warn('Planes: no se pudo aprobar', e);
-        err.textContent = `No se pudo aprobar el plan: ${e.message || e}. Lo que escribiste sigue en el editor.`;
+        err.textContent = `No se pudo aprobar el plan: ${kmTextoError(e)}. Lo que escribiste sigue en el editor.`;
         err.hidden = false;
       }
     });
@@ -700,7 +701,7 @@
         if (p) abrirPlan(p); else cerrarModal('prodModalPlan');
       } catch (e) {
         console.warn('Planes: no se pudo cambiar el estado', e);
-        errorEditor(`${errMsg}: ${e.message || e}`);
+        errorEditor(`${errMsg}: ${kmTextoError(e)}`);
       }
     });
   }
