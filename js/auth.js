@@ -256,7 +256,7 @@
   // cierra la sesión. Con rol válido queda en window.KM_ROL y se avisa con el evento "km:rol"
   // (js/roles.js ajusta lo que se ve). Solo cuenta para la pantalla: la base es la que protege
   // los datos de verdad.
-  const ROLES_VALIDOS = ['administrador', 'cajero', 'cocina'];
+  const ROLES_VALIDOS = ['administrador', 'cajero', 'cocina', 'cajero_cocina'];
   let mensajeLoginPendiente = '';
   let rolCargandoPara = null;
   function fijarRol(rol) {

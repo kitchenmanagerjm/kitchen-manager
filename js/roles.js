@@ -15,10 +15,30 @@
     cajero: ['caja', 'pedidos', 'calendario', 'clientes'],
     cocina: ['pedidos', 'calendario', 'recetas'],
   };
-  const ETIQUETAS = { administrador: 'Administrador', cajero: 'Cajero', cocina: 'Cocina' };
+  const ETIQUETAS = { administrador: 'Administrador', cajero: 'Cajero', cocina: 'Cocina', cajero_cocina: 'Cajero y cocina' };
+
+  // permisos para OPERAR (lo que se ve con CSS por body[data-rol] queda aparte, en styles.css)
+  //  cobrar · anular (pagos y pedidos) · reactivar · preparar · entregar · verMontos (precios de
+  //  venta, totales y saldos) · verCostos (costos y márgenes) · leerPreciosDeCompra (la app trae
+  //  insumos con su precio y los costos de las recetas para calcular; cajero y cocina lo hacían
+  //  desde antes) · eliminarDefinitivo
+  const PERMISOS = {
+    administrador: ['cobrar', 'anular', 'reactivar', 'preparar', 'entregar', 'verMontos', 'verCostos', 'leerPreciosDeCompra', 'eliminarDefinitivo'],
+    cajero: ['cobrar', 'anular', 'preparar', 'entregar', 'verMontos', 'leerPreciosDeCompra'],
+    cocina: ['preparar', 'leerPreciosDeCompra'],
+  };
+  // "Cajero y cocina": la UNIÓN de cajero y cocina (gana lo más amplio para operar), pero nunca
+  // nada de administrador ni de costos
+  const union = (...listas) => [...new Set([].concat(...listas))];
+  const PESTANAS_SOLO_ADMIN = ['insumos', 'recetas', 'compras', 'finanzas', 'produccion', 'usuarios', 'actividad'];
+  const PERMISOS_SOLO_ADMIN = ['reactivar', 'eliminarDefinitivo'];
+  const PERMISOS_DE_COSTO = ['verCostos', 'leerPreciosDeCompra'];
+  PESTANAS.cajero_cocina = union(PESTANAS.cajero, PESTANAS.cocina).filter(v => !PESTANAS_SOLO_ADMIN.includes(v));
+  PERMISOS.cajero_cocina = union(PERMISOS.cajero, PERMISOS.cocina).filter(p => !PERMISOS_SOLO_ADMIN.includes(p) && !PERMISOS_DE_COSTO.includes(p));
 
   function rol() { return (window.KM_ROL && window.KM_ROL.rol) || ''; }
   function puede(vista) { return (PESTANAS[rol()] || []).includes(vista); }
+  function tiene(permiso) { return (PERMISOS[rol()] || []).includes(permiso); }
   // primera pestaña permitida según el orden en pantalla (ORDEN_PESTANAS de js/pestanas.js)
   function primera() {
     const b = [...document.querySelectorAll('nav.tabs .tab-btn')].find(x => puede(x.dataset.view));
@@ -56,5 +76,5 @@
   document.addEventListener('km:rol', aplicar);
   aplicar();
 
-  window.kmRoles = { rol, puede, primera, etiqueta: r => ETIQUETAS[r] || r };
+  window.kmRoles = { rol, puede, tiene, primera, etiqueta: r => ETIQUETAS[r] || r, roles: () => Object.keys(ETIQUETAS) };
 })();

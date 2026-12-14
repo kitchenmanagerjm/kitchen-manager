@@ -52,7 +52,7 @@
       texto: 'En la tabla, Preparación y Entrega se cambian con un clic, sin abrir el pedido; el Pago se calcula solo con los pagos registrados. Así sabes qué falta preparar, entregar y cobrar.',
     },
     {
-      vista: 'pedidos', objetivo: '#tablaPedidos th[data-sort="cancelado"]', roles: ['administrador', 'cajero'],
+      vista: 'pedidos', objetivo: '#tablaPedidos th[data-sort="cancelado"]', roles: ['administrador', 'cajero', 'cajero_cocina'],
       titulo: 'Anula en vez de borrar',
       texto: () => 'Si un pedido o un pago se anotó mal, no se borra: toca «Anular pedido» o, dentro del pedido, «Anular pago», y escribe el motivo (es obligatorio). Queda marcado como ANULADO y deja de contar en totales y saldos. '
         + (window.kmRoles && window.kmRoles.rol() === 'administrador'

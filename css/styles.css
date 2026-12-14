@@ -1391,3 +1391,17 @@ body[data-rol="cocina"] #tablaPedidos th[data-sort="pago"], body[data-rol="cocin
   .cot-platos td{border:none;padding:2px 0;text-align:left}
   .cot-platos td[data-label]::before{content:attr(data-label) ': ';font-size:11px;font-weight:700;color:var(--text-muted)}
 }
+
+/* =========================================================
+   ROL "CAJERO Y COCINA" (cajero_cocina): opera como cajero (cobrar, anular, entregar) y como
+   cocina (preparación y comandas); sin nada de administrador. Lo exclusivo del administrador ya
+   lo ocultan las reglas body:not([data-rol="administrador"]).
+   ========================================================= */
+body[data-rol="cajero_cocina"] #btnAbrirDatos, body[data-rol="cajero_cocina"] #btnAuditoria,
+body[data-rol="cajero_cocina"] [id^="btnPapelera"],
+body[data-rol="cajero_cocina"] #view-insumos, body[data-rol="cajero_cocina"] #view-recetas,
+body[data-rol="cajero_cocina"] #view-compras, body[data-rol="cajero_cocina"] #view-finanzas,
+body[data-rol="cajero_cocina"] #tbodyPedidos [data-del-pedido],
+body[data-rol="cajero_cocina"] #tbodyClientes [data-del-cliente]{display:none!important}
+body[data-rol="cajero_cocina"] .calendario-badge-evento{pointer-events:none;cursor:default}
+.rol-chip[data-rol="cajero_cocina"]{background:var(--warn-soft);color:var(--warn);border-color:transparent}

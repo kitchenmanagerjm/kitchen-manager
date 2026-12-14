@@ -1695,9 +1695,11 @@
     // recetasEliminadasPorId más abajo) — solo el array "recetas" en memoria se queda con
     // las vivas, que es lo único que usa el resto de la app (costeo, tarjetas, edición...).
     // Datos compartidos (ver nota en sincronizarInsumosDesdeSupabase): sin filtro por user_id.
+    // "Cajero y cocina" no recibe datos de costo: sin margen, ingredientes ni otros costos
+    const conCostos = tienePermiso('leerPreciosDeCompra');
     const { data: filasTodas, error: errRecetas } = await window.supabaseClient
       .from('recetas')
-      .select('*')
+      .select(conCostos ? '*' : 'id,nombre,categoria,subcategoria,porciones,precio_venta,foto,descripcion,preparacion,favorito,deleted_at')
       .order('nombre');
     if (errRecetas) {
       console.warn('No se pudo sincronizar Recetas con Supabase, se sigue usando la copia local:', errRecetas.message);
@@ -1709,7 +1711,7 @@
 
     const idsRecetas = filasRecetas.map(r => r.id);
     let filasIngredientes = [], filasOtrosCostos = [];
-    if (idsRecetas.length) {
+    if (idsRecetas.length && conCostos) {
       const [resIng, resCost] = await Promise.all([
         window.supabaseClient.from('receta_ingredientes').select('*').in('receta_id', idsRecetas),
         window.supabaseClient.from('receta_otros_costos').select('*').in('receta_id', idsRecetas),
@@ -4098,7 +4100,7 @@
 
   // anular un pago: administrador y cajero (cocina no ve los pagos)
   function confirmarAnularPago(pagoId, pedidoId) {
-    if (!['administrador', 'cajero'].includes(rolActual())) return;
+    if (!tienePermiso('anular')) return;
     const p = pedidos.find(x => x.id === pedidoId);
     const pago = pagosDePedido(pedidoId).find(x => x.id === pagoId);
     if (!p || !pago) return;
@@ -4248,11 +4250,10 @@
   let reventaPorId = new Map();  // id -> { id, nombre, categoria, costo, precioVenta, activo, deletedAt, disponibleCaja }
   let paquetesPorId = new Map(); // id -> { id, nombre, descripcion, precioVenta, cupo, fechaEvento, activo, deletedAt, items }
   async function sincronizarCatalogoVentaDesdeSupabase() {
-    const admin = rolActual() === 'administrador';
     try {
       const [rv, pq, pi] = await Promise.all([
-        window.supabaseClient.from('productos_reventa').select('id,nombre,categoria,activo,deleted_at,disponible_caja' + (rolActual() === 'cocina' ? '' : ',precio_venta') + (admin ? ',costo' : '')).order('nombre'),
-        window.supabaseClient.from('paquetes').select('id,nombre,descripcion,cupo,fecha_evento,activo,deleted_at' + (rolActual() === 'cocina' ? '' : ',precio_venta')).order('nombre'),
+        window.supabaseClient.from('productos_reventa').select('id,nombre,categoria,activo,deleted_at,disponible_caja' + (tienePermiso('verMontos') ? ',precio_venta' : '') + (tienePermiso('verCostos') ? ',costo' : '')).order('nombre'),
+        window.supabaseClient.from('paquetes').select('id,nombre,descripcion,cupo,fecha_evento,activo,deleted_at' + (tienePermiso('verMontos') ? ',precio_venta' : '')).order('nombre'),
         window.supabaseClient.from('paquete_items').select('paquete_id,receta_id,producto_reventa_id,cantidad'),
       ]);
       const err = rv.error || pq.error || pi.error;
@@ -4890,7 +4891,7 @@
   }
   function anularPedido(id) {
     const p = pedidos.find(x => x.id === id);
-    if (!p || p.cancelado || !['administrador', 'cajero'].includes(rolActual())) return;
+    if (!p || p.cancelado || !tienePermiso('anular')) return;
     pedirMotivoAnulacion({
       titulo: `Anular pedido #${p.numeroPedido || '—'}`,
       resumen: `Pedido de <b>${esc(clienteDePedido(p).nombre)}</b> por <b>${money(calcPedido(p).total)}</b>.<br>El pedido no se borra: queda marcado como ANULADO, deja de contar en los totales y saldos, y se guarda quién lo anuló.`,
@@ -4913,7 +4914,7 @@
   async function reactivarPedido(id) {
     const p = pedidos.find(x => x.id === id);
     if (!p || !p.cancelado) return;
-    if (rolActual() !== 'administrador') { showToast('Solo el administrador puede reactivar un pedido anulado.'); return; }
+    if (!tienePermiso('reactivar')) { showToast('Solo el administrador puede reactivar un pedido anulado.'); return; }
     if (!confirm(`¿Reactivar el pedido de "${clienteDePedido(p).nombre}"? Volverá a contar en los totales y saldos.`)) return;
     if (esUuid(id)) {
       try {
@@ -5684,7 +5685,7 @@
     const c = calcPedido(p);
     const cliente = clienteDePedido(p);
     const numeroOrden = p.numeroPedido || p.id.replace(/^id_/, '').slice(0, 8).toUpperCase();
-    const sinMontos = rolActual() === 'cocina'; // cocina: productos, cantidades, notas y hora, sin montos
+    const sinMontos = !tienePermiso('verMontos'); // cocina: productos, cantidades, notas y hora, sin montos
     const filasHTML = c.items.map(i => `
       <tr>
         <td>${esc(i.nombre)}${i.papelera ? etiquetaEnPapeleraHTML(true) : ''}${sinMontos && i.tipo === 'reventa' ? ' (Reventa)' : ''}${sinMontos && i.tipo === 'paquete' && textoContenidoPaquete(i.contenido, i.cantidad) ? ` — ${esc(textoContenidoPaquete(i.contenido, i.cantidad))}` : ''}</td>
@@ -7935,7 +7936,7 @@
     },
     compras_lotes: { nombre: 'Nombre' },
     usuarios_roles: {
-      nombre: 'Nombre', rol: 'Rol', nickname: 'Usuario',
+      nombre: 'Nombre', rol: { label: 'Rol', formato: v => (window.kmRoles ? window.kmRoles.etiqueta(v) : v) }, nickname: 'Usuario',
       activo: { label: 'Activo', formato: siNo },
     },
   };
@@ -8065,7 +8066,8 @@
   function fraseUsuarioEditado(a, n) {
     const quien = nombreUsuarioRol({ ...a, ...n });
     const partes = [];
-    if ('rol' in a && 'rol' in n && a.rol !== n.rol) partes.push(`Cambió el rol de ${quien}: ${a.rol || '—'} → ${n.rol || '—'}`);
+    const et = v => (v ? (window.kmRoles ? window.kmRoles.etiqueta(v) : v) : '—');
+    if ('rol' in a && 'rol' in n && a.rol !== n.rol) partes.push(`Cambió el rol de ${quien}: ${et(a.rol)} → ${et(n.rol)}`);
     if ('activo' in a && 'activo' in n && !!a.activo !== !!n.activo) partes.push(`${n.activo ? 'Activó' : 'Desactivó'} a ${quien}`);
     if ('nombre' in a && 'nombre' in n && (a.nombre || '') !== (n.nombre || '')) partes.push(`Cambió el nombre de ${a.nombre || '—'} a ${n.nombre || '—'}`);
     return partes.length ? partes.join(' · ') : `Editó el usuario ${quien}`;
@@ -10101,8 +10103,12 @@
     administrador: ['Insumos', 'Recetas', 'Clientes', 'Jornadas', 'Gastos', 'Capital', 'Catalogo', 'Pedidos', 'Donaciones'],
     cajero: ['Insumos', 'Recetas', 'Clientes', 'Jornadas', 'Catalogo', 'Pedidos'],
     cocina: ['Insumos', 'Recetas', 'Clientes', 'Jornadas', 'Catalogo', 'Pedidos'],
+    // sin Insumos: no recibe precios de compra (ver PERMISOS en js/roles.js)
+    cajero_cocina: ['Recetas', 'Clientes', 'Jornadas', 'Catalogo', 'Pedidos'],
   };
   function rolActual() { return (window.KM_ROL && window.KM_ROL.rol) || ''; }
+  // permisos de operación (js/roles.js); si roles.js no cargó, solo el administrador opera todo
+  function tienePermiso(p) { return window.kmRoles && window.kmRoles.tiene ? window.kmRoles.tiene(p) : rolActual() === 'administrador'; }
   function iniciarSincronizacionConSupabase() {
     sincronizacionInicialEnCurso = true;
     modulosFallidosSincronizacion = [];

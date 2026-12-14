@@ -17,6 +17,7 @@
   const ROLES = [
     { valor: 'administrador', etiqueta: 'Administrador', explica: 'Ve y maneja todo: Caja, Pedidos, Calendario, Clientes, Insumos, Recetas, Compras, Finanzas, Producción, Data, Actividad y esta pantalla de usuarios. Es el único que reactiva pedidos anulados y elimina para siempre.' },
     { valor: 'cajero', etiqueta: 'Cajero', explica: 'Vende en la Caja (con Elegir productos, Consultar precios y Cierre del día), crea, cobra y entrega Pedidos, anula pagos y pedidos con motivo, y usa Clientes y Calendario. No ve costos, márgenes ni precios de compra.' },
+    { valor: 'cajero_cocina', etiqueta: 'Cajero y cocina', explica: 'Atiende la caja y también prepara pedidos: cobra, anula pagos y pedidos con motivo, cambia la preparación y ve las comandas. No ve costos ni finanzas.' },
     { valor: 'cocina', etiqueta: 'Cocina', explica: 'Ve los Pedidos y solo cambia su Preparación; consulta el Calendario y las Recetas (nombre, foto, ingredientes y preparación), sin costos ni márgenes.' },
   ];
   const ETIQUETA = Object.fromEntries(ROLES.map(r => [r.valor, r.etiqueta]));

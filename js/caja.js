@@ -239,7 +239,8 @@
         .is('deleted_at', null)
         .order('nombre');
       if (error) throw error;
-      productos = (data || []).map(f => ({
+      // la lista se arma completa (recetas + reventa) y recién ahí se muestra
+      let nuevos = (data || []).map(f => ({
         id: f.id,
         nombre: f.nombre || '',
         categoria: (f.categoria || '').trim() || 'Otros',
@@ -255,7 +256,7 @@
         const rv = await window.supabaseClient.from('productos_reventa')
           .select('id,nombre,categoria,precio_venta,activo,deleted_at,disponible_caja').is('deleted_at', null).order('nombre');
         if (rv.error) throw rv.error;
-        productos = productos.concat((rv.data || []).filter(f => f.activo !== false).map(f => ({
+        nuevos = nuevos.concat((rv.data || []).filter(f => f.activo !== false).map(f => ({
           id: 'v:' + f.id, dbId: f.id, tipo: 'reventa', tabla: 'productos_reventa',
           nombre: f.nombre || '', categoria: (f.categoria || '').trim() || 'Otros', subcategoria: '',
           precio: f.precio_venta === null || f.precio_venta === undefined ? null : Number(f.precio_venta),
@@ -264,6 +265,7 @@
       } catch (errRv) {
         console.warn('Caja: no se pudieron cargar los productos de reventa', errRv);
       }
+      productos = nuevos;
     } catch (err) {
       console.error('Caja: no se pudieron cargar los productos', err);
       errorCarga = err.message || String(err);
