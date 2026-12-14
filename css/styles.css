@@ -99,6 +99,11 @@ body.auth-bloqueado{overflow:hidden}
 .auth-logo{display:flex;flex-direction:column;align-items:center;gap:6px;margin-bottom:14px}
 .auth-logo-icono{font-size:84px;line-height:1;display:inline-flex}
 .auth-logo-icono img{width:112px;height:112px;object-fit:cover;border-radius:16px}
+/* la chef (logo por defecto): trae su propio fondo crema; borde suave para el tema oscuro */
+img.logo-chef{display:block;object-fit:cover;box-shadow:0 0 0 1px var(--border)}
+.auth-logo-icono img.logo-chef{width:72px;height:72px;border-radius:18px}
+.topbar-icon img.logo-chef{width:28px;height:28px;border-radius:7px}
+.foto-preview img.logo-chef{border-radius:inherit}
 .auth-logo h1{margin:0;font-size:18px;font-weight:700;text-align:center;color:var(--text)}
 .auth-label{font-size:12.5px;font-weight:600;color:var(--text-muted)}
 .auth-box input{padding:9px 12px;border-radius:8px;border:1px solid var(--border);background:var(--surface);color:var(--text);font-size:13.5px}
@@ -136,7 +141,7 @@ body.auth-bloqueado{overflow:hidden}
 /* ---------- tabs ---------- */
 .tabs{
   display:flex;gap:5px;padding:0 24px;background:var(--surface);
-  border-bottom:1px solid var(--border);position:sticky;top:65px;z-index:19;
+  border-bottom:1px solid var(--border);position:sticky;top:calc(65px + env(safe-area-inset-top, 0px));z-index:19;
 }
 .tab-btn{
   position:relative;border:none;background:none;padding:14px 18px;font-size:18px;font-weight:600;
@@ -619,7 +624,7 @@ body.resizing-cols *{cursor:col-resize !important}
 
 /* ---------- toast ---------- */
 .toast{
-  position:fixed;bottom:24px;left:50%;transform:translateX(-50%);
+  position:fixed;bottom:calc(24px + env(safe-area-inset-bottom, 0px));left:50%;transform:translateX(-50%);
   background:var(--text);color:var(--bg);padding:10px 18px;border-radius:8px;
   font-size:13.5px;box-shadow:0 6px 20px rgba(0,0,0,.25);z-index:200;
 }
@@ -760,7 +765,7 @@ body.resizing-cols *{cursor:col-resize !important}
   background:var(--accent);color:#fff;font-size:13px;font-weight:800;display:flex;align-items:center;justify-content:center;
 }
 .caja-pedido{
-  position:sticky;top:130px;background:var(--surface);border:1px solid var(--border);border-radius:14px;
+  position:sticky;top:calc(130px + env(safe-area-inset-top, 0px));background:var(--surface);border:1px solid var(--border);border-radius:14px;
   box-shadow:var(--shadow);padding:16px;display:flex;flex-direction:column;gap:10px;
   max-height:max(360px, calc(100vh - 290px));overflow:auto;
 }
@@ -869,7 +874,7 @@ body.caja-cobrando #modalPedido{visibility:hidden}
   .caja-toolbar .caja-btn-tactil{flex:1 1 calc(50% - 10px);justify-content:center}
   .caja-toolbar .empuja-derecha{margin-left:0}
   .caja-titulo{flex-basis:100%}
-  body:has(#view-caja.active) .toast{bottom:100px;pointer-events:none}
+  body:has(#view-caja.active) .toast{bottom:calc(100px + env(safe-area-inset-bottom, 0px));pointer-events:none}
   .caja-barra{
     display:flex;align-items:center;gap:10px;position:fixed;left:0;right:0;bottom:0;z-index:15;
     padding:10px 16px calc(10px + env(safe-area-inset-bottom));background:var(--surface);
@@ -1431,3 +1436,13 @@ body[data-rol="cajero_cocina"] .calendario-badge-evento{pointer-events:none;curs
 
 /* "Ver receta" (cocina y Cajero y cocina): tarjetas de solo lectura */
 .receta-lectura .ver-receta-btn{align-self:flex-start;margin-top:6px}
+
+/* =========================================================
+   ÁREA SEGURA DEL IPHONE (app instalada, viewport-fit=cover)
+   Notch, esquinas y barra de inicio. Fuera de eso env() vale 0 y nada cambia.
+   ========================================================= */
+.topbar{border-top:env(safe-area-inset-top, 0px) solid var(--surface)}
+body{padding-left:env(safe-area-inset-left, 0px);padding-right:env(safe-area-inset-right, 0px)}
+main{margin-bottom:env(safe-area-inset-bottom, 0px)}
+/* bordes transparentes: se suman al espaciado que ya tiene cada ventana (no lo reemplazan) */
+.auth-overlay,.modal-backdrop{border-style:solid;border-color:transparent;border-width:env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px)}

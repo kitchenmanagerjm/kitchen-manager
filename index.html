@@ -2,8 +2,19 @@
 <html lang="es">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>Kitchen Manager</title>
+<!-- ícono y acceso directo (iPhone y Android). Rutas relativas: la app vive en una subruta de GitHub Pages -->
+<link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32.png">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#1b1a18">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Kitchen Manager">
+<!-- "default" y no "black-translucent": con este último la hora y la batería se pintan en blanco
+     ENCIMA de la app (en tema claro la barra de arriba es blanca y no se leerían) -->
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
 <link rel="stylesheet" href="css/styles.css">
 <script>
   // aplica el tema guardado antes de pintar la página, para evitar el parpadeo del tema equivocado
@@ -26,7 +37,7 @@
 <div class="auth-overlay" id="authOverlay">
   <div class="auth-box">
     <div class="auth-logo">
-      <span class="auth-logo-icono" id="authLogoIcono">🍽️</span>
+      <span class="auth-logo-icono" id="authLogoIcono"><img src="assets/icon-192.png" alt="Kitchen Manager" class="logo-chef"></span>
       <h1 id="authLogoNombre">Kitchen Manager</h1>
     </div>
 
@@ -79,7 +90,7 @@
 
 <header class="topbar">
   <div class="topbar-brand">
-    <span class="topbar-icon" id="topbarIcono">🍽️</span>
+    <span class="topbar-icon" id="topbarIcono"><img src="assets/icon-192.png" alt="Kitchen Manager" class="logo-chef"></span>
     <div>
       <h1 id="topbarNombre">Kitchen Manager</h1>
       <p id="topbarSubtitulo">Insumos, recetas y precio de venta</p>
@@ -1502,14 +1513,14 @@
       <div class="form-row">
         <label>Logo de la plataforma (opcional)</label>
         <div class="foto-picker">
-          <div class="foto-preview" id="logoPreview"><span class="foto-placeholder">🍽️</span></div>
+          <div class="foto-preview" id="logoPreview"><img src="assets/icon-192.png" alt="Kitchen Manager" class="logo-chef"></div>
           <div class="foto-picker-actions">
             <label class="btn btn-ghost btn-sm" for="logoInput">🖼 Subir logo</label>
-            <button type="button" class="btn btn-ghost btn-sm" id="btnQuitarLogo" hidden>Restablecer</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="btnQuitarLogo" hidden>Quitar logo</button>
           </div>
           <input type="file" id="logoInput" accept="image/*" hidden>
         </div>
-        <p class="field-note">Reemplaza el ícono 🍽️ junto al nombre. Se guarda solo en este navegador.</p>
+        <p class="field-note">Si subes un logo propio, reemplaza a la chef junto al nombre. El logo propio se guarda solo en este dispositivo; «Quitar logo» vuelve a la chef.</p>
       </div>
       <div class="form-row">
         <label>Fondo de la plataforma (opcional, hasta 5 imágenes guardadas)</label>

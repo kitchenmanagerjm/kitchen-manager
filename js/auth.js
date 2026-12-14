@@ -42,7 +42,8 @@
   function aplicarBrandingLogin() {
     try {
       const logo = localStorage.getItem('costeo_logo_v1');
-      document.getElementById('authLogoIcono').innerHTML = logo ? `<img src="${logo}" alt="Logo">` : '🍽️';
+      // logo propio de este dispositivo (Configuración > Logo) o, si no hay, la chef de la app
+      document.getElementById('authLogoIcono').innerHTML = logo ? `<img src="${logo}" alt="Logo">` : '<img src="assets/icon-192.png" alt="Kitchen Manager" class="logo-chef">';
       const nombre = localStorage.getItem('costeo_nombre_app_v1');
       if (nombre) document.getElementById('authLogoNombre').textContent = nombre;
     } catch (e) { /* localStorage no disponible: se queda con el branding por defecto del HTML */ }

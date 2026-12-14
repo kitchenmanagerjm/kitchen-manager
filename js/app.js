@@ -427,6 +427,7 @@
     document.querySelectorAll('.tema-btn').forEach(b => b.classList.toggle('active', b.dataset.tema === tema));
   }
 
+  const LOGO_CHEF_HTML = '<img src="assets/icon-192.png" alt="Kitchen Manager" class="logo-chef">';
   function aplicarLogo(dataUrl) {
     const icono = document.getElementById('topbarIcono');
     const preview = document.getElementById('logoPreview');
@@ -436,8 +437,9 @@
       preview.innerHTML = `<img src="${dataUrl}" alt="Logo">`;
       btnQuitar.hidden = false;
     } else {
-      icono.textContent = '🍽️';
-      preview.innerHTML = '<span class="foto-placeholder">🍽️</span>';
+      // sin logo propio: la chef de la app (assets/icon-192.png)
+      icono.innerHTML = LOGO_CHEF_HTML;
+      preview.innerHTML = LOGO_CHEF_HTML;
       btnQuitar.hidden = true;
     }
   }
@@ -5693,7 +5695,11 @@
     return {
       nombre: document.getElementById('topbarNombre').textContent,
       subtitulo: document.getElementById('topbarSubtitulo').textContent,
-      iconoHTML: document.getElementById('topbarIcono').innerHTML,
+      iconoHTML: (() => {
+        const copia = document.getElementById('topbarIcono').cloneNode(true);
+        copia.querySelectorAll('img').forEach(im => { im.setAttribute('src', im.src); im.removeAttribute('class'); });
+        return copia.innerHTML;
+      })(),
     };
   }
 
