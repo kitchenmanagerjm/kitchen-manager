@@ -76,6 +76,7 @@
     id: f.id, nombre: f.nombre || '', categoria: f.categoria || '', costo: Number(f.costo) || 0,
     precioVenta: f.precio_venta === null || f.precio_venta === undefined ? null : Number(f.precio_venta),
     proveedor: f.proveedor || '', notas: f.notas || '', activo: f.activo !== false, deletedAt: f.deleted_at || null,
+    disponibleCaja: !!f.disponible_caja, cajaConfirmado: !!f.disponible_caja,
   });
   const filaAPaquete = (f, items) => ({
     id: f.id, nombre: f.nombre || '', descripcion: f.descripcion || '',
@@ -103,6 +104,8 @@
       reventaExtra = new Map();
       if (faltan.length) ((await ejecutar(sb().from('productos_reventa').select('*').in('id', faltan))) || []).forEach(f => reventaExtra.set(f.id, filaAReventa(f)));
       cargado = true;
+      // Caja y Pedidos venden reventa y paquetes: que vean los cambios
+      if (window.kmApp && window.kmApp.recargarCatalogo) window.kmApp.recargarCatalogo().catch(() => {});
     } catch (err) {
       console.warn('Producción: no se pudo cargar', err);
       errorCarga = err.message || String(err);
@@ -155,7 +158,7 @@
       </div>
       <div class="table-wrap">
         <table class="data-table prod-tabla" id="prodTablaReventa">
-          <thead><tr><th>Producto</th><th>Categoría</th><th>Proveedor</th><th class="num">Costo</th><th class="num">Precio</th><th>Margen</th><th>Estado</th><th class="col-actions">Acciones</th></tr></thead>
+          <thead><tr><th>Producto</th><th>Categoría</th><th>Proveedor</th><th class="num">Costo</th><th class="num">Precio</th><th>Margen</th><th>Estado</th><th>Caja</th><th class="col-actions">Acciones</th></tr></thead>
           <tbody id="prodTbodyReventa"></tbody>
         </table>
         <p class="empty-state" id="prodVacioReventa" hidden></p>
@@ -312,6 +315,9 @@
         <td data-label="Precio" class="num">${r.precioVenta === null ? `<span class="cell-muted">Sin precio de venta</span>${sug ? `<div class="prod-sugerido">Sugerido ${money(sug)}</div>` : ''}` : money(r.precioVenta)}</td>
         <td data-label="Margen">${badgeMargen(m)}${nivelMargen(m) === 'bajo' ? ' <span class="prod-alerta">Margen bajo</span>' : ''}</td>
         <td data-label="Estado"><span class="usuario-estado ${r.activo ? 'activo' : 'inactivo'}">${r.activo ? 'Activo' : 'Inactivo'}</span></td>
+        <td data-label="Caja"><label class="caja-switch prod-switch" title="${r.precioVenta === null ? 'Define el precio de venta para mostrarlo en la Caja' : 'Mostrar en la Caja'}">
+          <input type="checkbox" role="switch" data-rv-caja="${esc(r.id)}" ${r.disponibleCaja ? 'checked' : ''} ${r.precioVenta === null && !r.disponibleCaja ? 'disabled' : ''} aria-label="Mostrar ${esc(r.nombre)} en la Caja">
+          <span class="caja-switch-pista" aria-hidden="true"></span><span class="prod-switch-texto">Mostrar en la Caja</span></label></td>
         <td class="col-actions prod-acciones">
           <button type="button" class="btn btn-ghost btn-sm" data-rv-editar="${esc(r.id)}">Editar</button>
           <button type="button" class="btn btn-ghost btn-sm" data-rv-activo="${esc(r.id)}">${r.activo ? 'Desactivar' : 'Activar'}</button>
@@ -415,6 +421,39 @@
     } else if (b.dataset.rvPapelera) {
       const r = reventa.find(x => x.id === b.dataset.rvPapelera);
       if (r && confirm(`¿Enviar “${r.nombre}” a la papelera? Podrás restaurarlo después.`)) cambiarFila('productos_reventa', r.id, { deleted_at: new Date().toISOString() }, 'Enviado a la papelera');
+    }
+  });
+
+  // "Mostrar en la Caja" (disponible_caja): cambia al instante, se guarda por detrás con tiempo
+  // límite de 8 s y, si falla, vuelve atrás y avisa (mismo patrón que "Elegir productos").
+  const LIMITE_CAJA_MS = 8000;
+  const ultimoToqueCaja = new Map();
+  $('prodTbodyReventa').addEventListener('change', async e => {
+    const chk = e.target.closest('[data-rv-caja]');
+    if (!chk) return;
+    const r = reventa.find(x => x.id === chk.dataset.rvCaja);
+    if (!r) return;
+    const nuevo = chk.checked;
+    if (nuevo && r.precioVenta === null) { chk.checked = false; aviso('Define el precio de venta antes de mostrarlo en la Caja.'); return; }
+    const toque = (ultimoToqueCaja.get(r.id) || 0) + 1;
+    ultimoToqueCaja.set(r.id, toque);
+    const esElUltimo = () => ultimoToqueCaja.get(r.id) === toque;
+    r.disponibleCaja = nuevo;
+    try {
+      const { error } = await conTiempoLimite(sb().from('productos_reventa').update({ disponible_caja: nuevo }).eq('id', r.id), LIMITE_CAJA_MS);
+      if (error) throw error;
+      r.cajaConfirmado = nuevo;
+      if (esElUltimo()) aviso(nuevo ? `“${r.nombre}” ahora se muestra en la Caja` : `“${r.nombre}” ya no se muestra en la Caja`);
+    } catch (err) {
+      console.warn('Producción: no se pudo cambiar "Mostrar en la Caja"', err);
+      if (!esElUltimo()) return;
+      r.disponibleCaja = r.cajaConfirmado;
+      aviso(`No se pudo guardar el cambio: ${(err && err.message) || err}`);
+    } finally {
+      if (esElUltimo()) {
+        const actual = $('prodTbodyReventa').querySelector(`[data-rv-caja="${r.id}"]`);
+        if (actual) { actual.checked = r.disponibleCaja; actual.disabled = r.precioVenta === null && !r.disponibleCaja; }
+      }
     }
   });
 
