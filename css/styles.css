@@ -1447,3 +1447,50 @@ body{padding-left:env(safe-area-inset-left, 0px);padding-right:env(safe-area-ins
 main{margin-bottom:env(safe-area-inset-bottom, 0px)}
 /* bordes transparentes: se suman al espaciado que ya tiene cada ventana (no lo reemplazan) */
 .auth-overlay,.modal-backdrop{border-style:solid;border-color:transparent;border-width:env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px)}
+
+/* =========================================================
+   COLA DE LA CAJA ("En cola (N)", js/cola.js)
+   ========================================================= */
+.caja-col-productos{min-width:0}
+.cola{background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:10px 12px;margin:0 0 14px;box-shadow:var(--shadow)}
+#colaPedidos{display:none}
+body[data-rol="cocina"] #colaPedidos{display:block}
+.cola-cabecera{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px}
+.cola-titulo{font-size:15px}
+.cola-link{background:none;border:0;padding:4px 2px;color:var(--accent);font-weight:700;font-size:13px;cursor:pointer;text-decoration:underline}
+.cola-fallo{font-size:12px;color:var(--warn);font-weight:700}
+.cola-vacia{margin:2px 0;color:var(--text-muted);font-size:13px}
+.cola-fichas{display:flex;gap:10px;overflow-x:auto;padding:2px 2px 6px;overscroll-behavior-x:contain}
+.cola-ficha{flex:0 0 auto;min-width:118px;display:flex;flex-direction:column;align-items:center;gap:2px;padding:8px 10px;border-radius:12px;border:2px solid var(--border);background:var(--surface-alt);position:relative}
+.cola-ficha.cola-ambar{background:var(--warn-soft);border-color:var(--warn)}
+.cola-ficha.cola-rojo{background:var(--bad-soft, rgba(198,40,40,.12));border-color:var(--bad)}
+.cola-ficha.cola-preparando{border-style:dashed;border-color:var(--accent)}
+.cola-ficha.cola-abierta{box-shadow:0 0 0 3px var(--accent-soft)}
+.cola-num{background:none;border:0;padding:0 4px;font-size:26px;font-weight:800;line-height:1.1;color:var(--text);cursor:pointer;min-height:36px}
+.cola-tiempo{font-size:12px;color:var(--text-muted);white-space:nowrap}
+.cola-ficha.cola-rojo .cola-tiempo{color:var(--bad);font-weight:700}
+.cola-ficha.cola-ambar .cola-tiempo{color:var(--warn);font-weight:700}
+.cola-estado{position:absolute;top:4px;right:6px;font-size:15px}
+.cola-etiqueta{display:inline-block;padding:1px 6px;border-radius:6px;font-size:10.5px;font-weight:800;text-transform:uppercase;letter-spacing:.03em;background:var(--info-soft);color:var(--info)}
+.cola-ok{margin-top:4px;min-width:44px;min-height:34px;border-radius:9px;border:1px solid var(--good);background:var(--good-soft);color:var(--good);font-size:17px;font-weight:800;cursor:pointer}
+.cola-ok:disabled{opacity:.5;cursor:default}
+.cola-deshacer{display:flex;align-items:center;gap:10px;margin:0 0 8px;padding:6px 10px;border-radius:10px;background:var(--good-soft);color:var(--good);font-weight:700;font-size:13px}
+.cola-entregadas{margin-top:8px;max-height:260px;overflow:auto}
+.cola-tabla{width:100%;border-collapse:collapse;font-size:13px}
+.cola-tabla th,.cola-tabla td{padding:5px 6px;border-bottom:1px solid var(--border);text-align:left}
+.cola-tabla .num{text-align:right}
+.cola-detalle{margin-top:10px;padding:12px;border-radius:12px;border:1px solid var(--accent);background:var(--surface-alt)}
+.cola-detalle-cabecera{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+.cola-detalle-cabecera h3{margin:0;font-size:18px}
+.cola-detalle-hora{font-size:13px;color:var(--text-muted)}
+.cola-cliente,.cola-notas,.cola-pago{margin:6px 0;font-size:14px;white-space:pre-wrap}
+.cola-items{margin:8px 0;padding-left:18px;font-size:15px}
+.cola-items li{margin:3px 0}
+.cola-contenido{font-size:12.5px;color:var(--text-muted)}
+.cola-detalle-acciones{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+@media (max-width:640px){
+  .cola{padding:8px 10px}
+  .cola-ficha{min-width:104px}
+  .cola-num{font-size:23px}
+  .cola-detalle-acciones .btn{flex:1 1 calc(50% - 8px)}
+}

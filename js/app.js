@@ -3895,6 +3895,7 @@
     return {
       id: fila.id,
       numeroPedido: fila.numero_pedido,
+      numeroNota: fila.numero_nota || null, // el N.° que se imprime en la nota de entrega (asignar_numero_nota)
       clienteId: fila.cliente_id,
       fechaEntrega: fila.fecha_entrega || '',
       horaEntrega: fila.hora_entrega ? fila.hora_entrega.slice(0, 5) : '',
@@ -10455,6 +10456,7 @@
       estadoPago: ep.estado,
       id: p.id,
       numeroPedido: p.numeroPedido || null,
+      numeroNota: p.numeroNota || null,
       esMostrador: !!p.esMostrador,
       cliente: p.clienteId ? (cliente.nombre || '') : '',
       telefono: p.clienteId ? (cliente.telefono || '') : '',
@@ -10471,7 +10473,72 @@
       total: c.total,
     };
   }
+  // ---- cola de la Caja (js/cola.js) ----
+  // Relee solo los pedidos con entrega HOY (con sus ítems y, si se ven montos, sus pagos) y los
+  // reemplaza en memoria. Cada consulta con tiempo límite de 8 s; si algo falla, no se toca nada.
+  // Devuelve true si cambió algo (para no redibujar de más).
+  async function refrescarPedidosDeHoy() {
+    const hoy = hoyLocalISO();
+    const LIMITE = 8000;
+    const r = await conLimite(window.supabaseClient.from('pedidos').select('*').eq('fecha_entrega', hoy).is('deleted_at', null), LIMITE);
+    if (r.error) throw r.error;
+    const filas = r.data || [];
+    const ids = filas.map(x => x.id);
+    let items = [];
+    if (ids.length) {
+      const ri = await conLimite(window.supabaseClient.from('pedido_items').select('*').in('pedido_id', ids), LIMITE);
+      if (ri.error) throw ri.error;
+      items = ri.data || [];
+    }
+    let pagos = null;
+    if (ids.length && tienePermiso('verMontos')) {
+      const rp = await conLimite(window.supabaseClient.from('pedido_pagos').select('*').in('pedido_id', ids), LIMITE);
+      if (!rp.error) pagos = rp.data || [];
+    }
+    const antes = JSON.stringify(pedidos.filter(p => p.fechaEntrega === hoy));
+    const nuevos = filas.map(fila => filaSupabaseAPedido(fila, items));
+    const idsNuevos = new Set(ids);
+    pedidos = pedidos.filter(p => p.fechaEntrega !== hoy || !esUuid(p.id) || idsNuevos.has(p.id));
+    nuevos.forEach(n => {
+      const i = pedidos.findIndex(p => p.id === n.id);
+      if (i >= 0) pedidos[i] = { ...pedidos[i], ...n }; else pedidos.push(n);
+    });
+    if (pagos) {
+      ids.forEach(id => pagosPorPedido.delete(id));
+      pagos.forEach(fila => {
+        const pg = filaSupabaseAPago(fila);
+        if (!pagosPorPedido.has(pg.pedidoId)) pagosPorPedido.set(pg.pedidoId, []);
+        pagosPorPedido.get(pg.pedidoId).push(pg);
+      });
+      ids.forEach(id => { if (pagosPorPedido.has(id)) ordenarPagos(pagosPorPedido.get(id)); });
+    }
+    const cambio = antes !== JSON.stringify(pedidos.filter(p => p.fechaEntrega === hoy));
+    if (cambio) { savePedidos(); renderPedidos(); }
+    return cambio;
+  }
+
   window.kmApp = {
+    // cola de la Caja: pedidos de hoy, refresco, cambio de preparación y número de nota
+    refrescarPedidosDeHoy,
+    hoy: () => hoyLocalISO(),
+    // un solo campo (estado_preparacion), igual que el botón "Preparación" de Pedidos
+    async cambiarPreparacion(id, estado) {
+      if (!PREPARACION_ORDEN.includes(estado)) throw new Error('Estado de preparación no válido.');
+      const p = pedidos.find(x => x.id === id);
+      if (!p) throw new Error('No se encontró el pedido.');
+      const clave = `prep:${id}`;
+      const miToken = siguienteTokenToggle(clave);
+      if (esUuid(id)) await actualizarCamposPedidoEnSupabase(id, { estado_preparacion: estado });
+      if (!esTokenVigente(clave, miToken)) return;
+      p.estadoPreparacion = estado;
+      savePedidos();
+      renderPedidos();
+    },
+    // la Caja avisa el número de nota recién asignado (así la ficha muestra el mismo N.° que la nota)
+    fijarNumeroNota(id, numero) {
+      const p = pedidos.find(x => x.id === id);
+      if (p && numero) { p.numeroNota = numero; savePedidos(); }
+    },
     leerRecetasVenta, // Caja del cajero: la misma lectura de recetas que la carga inicial
     // Producción > Reventa: insumos vivos (sin papelera) para "De un insumo", unidades y ayuda
     insumosParaReventa: () => insumos.map(i => ({ id: i.id, nombre: i.nombre, unidad: i.unidad, categoria: i.categoria || '' })).sort((a, b) => a.nombre.localeCompare(b.nombre)),

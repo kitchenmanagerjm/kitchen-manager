@@ -99,7 +99,11 @@
       <button type="button" class="btn btn-ghost caja-btn-tactil" id="cajaBtnCierre">📊 Cierre del día</button>
     </div>
     <div class="caja-layout">
-      <div class="caja-productos" id="cajaProductos" aria-live="polite"></div>
+      <div class="caja-col-productos">
+        <!-- cola siempre a la vista (js/cola.js): arriba de los productos, sin mover el panel del pedido -->
+        <section class="cola" id="cajaCola" aria-label="Pedidos en cola"></section>
+        <div class="caja-productos" id="cajaProductos" aria-live="polite"></div>
+      </div>
       <aside class="caja-pedido" id="cajaPedido" aria-label="Pedido en curso">
         <div class="caja-pedido-cabecera">
           <h3>Pedido en curso</h3>
@@ -694,9 +698,12 @@
     if (ok) {
       const nuevo = leerLS('costeo_pedidos_v1').find(p => !idsAntes.has(p.id));
       const recibidoTxt = ev.vuelto !== null ? recibido() : null;
-      // la venta de la Caja se entrega en el momento: queda "Entregado" con la misma
-      // actualización que el botón "Preparación" de Pedidos (los demás pedidos no cambian)
-      if (nuevo) {
+      // si la venta requiere preparación (tiene algo que no es reventa: recetas) queda en la
+      // cola ("En cola" arriba de la Caja) hasta que se entregue. Si es solo reventa (agua,
+      // sodas...) se entrega en el momento: queda "Entregado" con la misma actualización que el
+      // botón "Preparación" de Pedidos.
+      const vaACola = items.some(it => !String(it.id).startsWith('v:'));
+      if (nuevo && !vaACola) {
         try { await api().marcarPedidoEntregado(nuevo.id); }
         catch (err) { console.error('Caja: no se pudo marcar Entregado', err); aviso(`La venta se registró, pero no se pudo marcar como Entregado: ${kmTextoError(err)}`); }
       }
@@ -725,7 +732,10 @@
         saldo: datos ? datos.saldo : (cobrado ? 0 : total),
         recibido: recibidoTxt,
         vuelto: ev.vuelto,
+        enCola: !!(nuevo && vaACola),
+        pagoFallido: !!nuevo && !cobrado, // el aviso de la cola no debe tapar que el pago no se registró
       };
+      if (window.kmCola) window.kmCola.pintar(); // la ficha aparece ya, sin esperar el refresco
       pedido = [];
       inputCliente.value = '';
       inputRecibido.value = '';
@@ -792,6 +802,13 @@
     try {
       nota.numeroNota = await pedirNumeroNota(nota.pedidoId);
       nota.estadoNumero = 'ok';
+      // la ficha de la cola usa el mismo N.° que la nota
+      try { api().fijarNumeroNota(nota.pedidoId, nota.numeroNota); } catch (e) { /* sin app: no pasa nada */ }
+      if (window.kmCola) window.kmCola.pintar();
+      if (nota.enCola && nota.origen === 'caja') {
+        nota.enCola = false;
+        aviso(`Ticket N.° ${nota.numeroNota} en cola` + (nota.pagoFallido ? '. Ojo: no se pudo registrar el pago, queda pendiente de cobro.' : ''));
+      }
     } catch (err) {
       console.error('Caja: no se pudo numerar la nota', err);
       nota.estadoNumero = 'error';
@@ -842,6 +859,9 @@
     };
     emitirNota();
   }
+
+  // la cola (js/cola.js) reimprime la nota de una venta con el mismo diseño y número
+  window.kmCaja = { reimprimirNota: abrirNotaPedido };
 
   // estilos de la nota impresa: A4 (hoja completa) o ticketera de 80 mm (rollo continuo)
   const CSS_NOTA_BASE = `
