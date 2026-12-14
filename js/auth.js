@@ -192,25 +192,15 @@
     return MENSAJES_ERROR[err.message] || err.message || 'No se pudo iniciar sesión.';
   }
 
-  // login con email O nombre de usuario: perfiles_login (user_id, nickname único, email) es de
-  // lectura pública a propósito -- hace falta poder "traducir" nickname -> email ANTES de
-  // autenticar, cuando todavía no hay sesión. Si el texto no tiene "@", se busca el nickname
-  // (normalizado a minúsculas, igual que al guardarlo -- ver el formulario de "Mi cuenta") y se
-  // usa el email asociado para el signInWithPassword real. Si no hay ningún nickname que
-  // coincida, se sigue intentando con el texto tal cual como si fuera un email -- falla con el
-  // mismo error genérico de credenciales incorrectas, sin revelar si el nickname existe o no.
+  // login con email O nombre de usuario: si el texto no tiene "@", la función de la base
+  // email_por_nickname (invocable sin sesión) devuelve el correo de ese nombre de usuario
+  // (normalizado a minúsculas, igual que al guardarlo), o null si no existe. Ya no se lee la
+  // tabla perfiles_login antes de iniciar sesión.
   async function resolverEmailDeLogin(entrada) {
     if (entrada.includes('@')) return entrada;
-    try {
-      const { data } = await window.supabaseClient
-        .from('perfiles_login')
-        .select('email')
-        .eq('nickname', entrada.trim().toLowerCase())
-        .maybeSingle();
-      return (data && data.email) || entrada;
-    } catch (e) {
-      return entrada;
-    }
+    const { data, error } = await window.supabaseClient.rpc('email_por_nickname', { p_nick: entrada.trim().toLowerCase() });
+    if (error) throw error;
+    return typeof data === 'string' && data ? data : null;
   }
 
   form.addEventListener('submit', async e => {
@@ -221,6 +211,11 @@
     try {
       const entrada = inputEmail.value.trim();
       const email = await resolverEmailDeLogin(entrada);
+      if (!email) {
+        errorEl.textContent = 'Usuario no encontrado.';
+        errorEl.hidden = false;
+        return;
+      }
       const { error } = await window.supabaseClient.auth.signInWithPassword({
         email,
         password: inputPassword.value,

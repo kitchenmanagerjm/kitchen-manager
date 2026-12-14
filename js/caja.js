@@ -229,8 +229,10 @@
 
   // ---------------- datos ----------------
   function esRol(r) { return !!(window.kmRoles && window.kmRoles.rol() === r); }
+  // "Elegir productos" y los productos de la Caja: solo para quien tiene la Caja (cocina no)
+  function tieneCaja() { return !window.kmRoles || window.kmRoles.puede('caja'); }
   async function cargarProductos() {
-    if (!window.supabaseClient || !window.SUPABASE_USER_ID) return;
+    if (!window.supabaseClient || !window.SUPABASE_USER_ID || !tieneCaja()) return;
     cargando = true; errorCarga = '';
     renderProductos();
     try {
@@ -1291,7 +1293,7 @@
   }
   contElegir.addEventListener('change', async e => {
     const chk = e.target.closest('[data-elegir]');
-    if (!chk) return;
+    if (!chk || !tieneCaja()) return;
     const p = productos.find(x => x.id === chk.dataset.elegir);
     if (!p) return;
     const nuevo = chk.checked;
@@ -1301,8 +1303,12 @@
     p.disponible = nuevo; // al instante; se revierte solo si falla
     repintarCaja();
     try {
-      const { error } = await conTiempoLimite(
-        window.supabaseClient.from(p.tabla || 'recetas').update({ disponible_caja: nuevo }).eq('id', p.dbId || p.id), TIEMPO_LIMITE_MS);
+      // cajero y cajero_cocina: función set_disponible_caja (nunca un update directo a recetas o
+      // productos_reventa); el administrador sigue con la tabla
+      const consulta = esRol('administrador')
+        ? window.supabaseClient.from(p.tabla || 'recetas').update({ disponible_caja: nuevo }).eq('id', p.dbId || p.id)
+        : window.supabaseClient.rpc('set_disponible_caja', { p_tabla: p.tabla || 'recetas', p_id: p.dbId || p.id, p_valor: nuevo });
+      const { error } = await conTiempoLimite(consulta, TIEMPO_LIMITE_MS);
       if (error) throw error;
       p.confirmado = nuevo;
       if (esElUltimo()) aviso(nuevo ? `“${p.nombre}” ahora está en la caja` : `“${p.nombre}” ya no está en la caja`);
@@ -1325,6 +1331,7 @@
     }
   });
   document.getElementById('cajaBtnElegir').addEventListener('click', () => {
+    if (!tieneCaja()) return;
     inputBuscarElegir.value = '';
     renderElegir();
     abrirModal('cajaModalElegir');

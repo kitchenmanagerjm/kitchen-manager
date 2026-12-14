@@ -1050,6 +1050,7 @@ body[data-rol="cajero"] #tbodyClientes [data-del-cliente]{display:none!important
 /* --- cocina: Pedidos (solo Preparación), Calendario y Recetas en solo lectura, sin costos --- */
 body[data-rol="cocina"] #view-caja, body[data-rol="cocina"] #view-clientes, body[data-rol="cocina"] #view-insumos,
 body[data-rol="cocina"] #view-compras, body[data-rol="cocina"] #view-finanzas{display:none!important}
+body[data-rol="cocina"] #cajaBtnElegir, body[data-rol="cocina"] #cajaModalElegir,
 body[data-rol="cocina"] #btnNuevoPedido, body[data-rol="cocina"] #btnExportarPedidosPDF,
 body[data-rol="cocina"] #tbodyPedidos [data-toggle-pago], body[data-rol="cocina"] #tbodyPedidos [data-toggle-tipopago],
 body[data-rol="cocina"] #tbodyPedidos [data-anular-pedido], body[data-rol="cocina"] #tbodyPedidos [data-edit-pedido],
