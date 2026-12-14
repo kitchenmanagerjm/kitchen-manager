@@ -165,6 +165,7 @@
     <div class="view-toolbar">
       <input type="search" id="buscarInsumo" placeholder="Buscar insumo por nombre o categoría...">
       <select id="filtroCategoriaInsumo" class="filtro-categoria" aria-label="Filtrar insumos por categoría"><option value="">Todas las categorías</option></select>
+      <select id="filtroSubcategoriaInsumo" class="filtro-categoria" aria-label="Filtrar insumos por subcategoría"><option value="">Todas las subcategorías</option></select>
       <button class="btn btn-ghost" id="btnCategoriasInsumo">⚙ Categorías</button>
       <button class="btn btn-primary" id="btnNuevoInsumo">+ Nuevo insumo</button>
       <button class="btn btn-ghost" id="btnVigenciaInsumos" aria-pressed="false">⚠ Precios por revisar (0)</button>
@@ -543,6 +544,11 @@
           <label>Unidad de compra *</label>
           <select id="insumoUnidad" required></select>
         </div>
+      </div>
+      <div class="form-row">
+        <label for="insumoSubcategoria">Subcategoría (opcional)</label>
+        <select id="insumoSubcategoria"></select>
+        <input type="text" id="insumoSubcategoriaNueva" maxlength="60" placeholder="Nombre de la subcategoría nueva" hidden>
       </div>
       <div class="form-row form-row-split">
         <div>

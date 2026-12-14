@@ -720,6 +720,7 @@
       id: fila.id,
       nombre: fila.nombre,
       categoria: fila.categoria || '',
+      subcategoria: fila.subcategoria || '',
       unidad: fila.unidad,
       precio: Number(fila.precio) || 0,
       proveedor: fila.proveedor || '',
@@ -833,6 +834,7 @@
       user_id: window.SUPABASE_USER_ID,
       nombre: data.nombre,
       categoria: data.categoria,
+      subcategoria: data.subcategoria || '',
       unidad: data.unidad,
       precio: data.precio,
       proveedor: data.proveedor,
@@ -847,6 +849,7 @@
       ...(extra || {}),
       nombre: data.nombre,
       categoria: data.categoria,
+      subcategoria: data.subcategoria || '',
       unidad: data.unidad,
       precio: data.precio,
       proveedor: data.proveedor,
@@ -1111,12 +1114,27 @@
 
   let soloPreciosPorRevisar = false;
   const seleccionInsumos = new Set();
+  // filtro de subcategoría de insumos (depende de la categoría elegida, igual que en Recetas)
+  function poblarFiltroSubcategoriaInsumo() {
+    const filtroSub = document.getElementById('filtroSubcategoriaInsumo');
+    const actual = filtroSub.value;
+    const deCat = insumos.filter(i => cumpleFiltroCategoria(i, document.getElementById('filtroCategoriaInsumo').value));
+    const subs = subcategoriasDe(null, deCat);
+    if (actual && actual !== FILTRO_SIN_CATEGORIA && !subs.includes(actual)) subs.push(actual);
+    const haySinSub = deCat.some(i => !(i.subcategoria || '').trim()) || actual === FILTRO_SIN_CATEGORIA;
+    filtroSub.innerHTML = '<option value="">Todas las subcategorías</option>' + subs.map(s => `<option value="${esc(s)}">${esc(s)}</option>`).join('') +
+      (haySinSub && subs.length ? `<option value="${FILTRO_SIN_CATEGORIA}">Sin subcategoría</option>` : '');
+    filtroSub.value = actual;
+    filtroSub.disabled = !subs.length && !actual;
+  }
   function insumosFiltrados() {
     const term = document.getElementById('buscarInsumo').value.trim().toLowerCase();
     const cat = document.getElementById('filtroCategoriaInsumo').value;
+    const sub = document.getElementById('filtroSubcategoriaInsumo').value;
+    const cumpleSub = i => !sub || (sub === FILTRO_SIN_CATEGORIA ? !(i.subcategoria || '').trim() : (i.subcategoria || '').trim() === sub);
     return insumos.filter(i =>
-      (!term || i.nombre.toLowerCase().includes(term) || (i.categoria || '').toLowerCase().includes(term)) &&
-      cumpleFiltroCategoria(i, cat) &&
+      (!term || i.nombre.toLowerCase().includes(term) || (i.categoria || '').toLowerCase().includes(term) || (i.subcategoria || '').toLowerCase().includes(term)) &&
+      cumpleFiltroCategoria(i, cat) && cumpleSub(i) &&
       (!soloPreciosPorRevisar || porRevisarVigencia(vigenciaInsumo(i)))
     ).sort(compararInsumos);
   }
@@ -1160,13 +1178,14 @@
 
   function renderInsumos() {
     poblarFiltroCategoria(document.getElementById('filtroCategoriaInsumo'), insumos);
+    poblarFiltroSubcategoriaInsumo();
     const filtrados = insumosFiltrados();
     actualizarIndicadoresOrdenInsumos();
 
     tbodyInsumos.innerHTML = filtrados.map(i => `
       <tr class="${porRevisarVigencia(vigenciaInsumo(i)) ? 'insumo-por-revisar' : ''}">
         <td class="cell-nombre"><input type="checkbox" class="insumo-sel" data-sel-insumo="${i.id}" ${seleccionInsumos.has(i.id) ? 'checked' : ''} aria-label="Seleccionar ${esc(i.nombre)}">${esc(i.nombre)}</td>
-        <td>${esc(i.categoria) || '<span class="cell-muted">Sin categoría</span>'}</td>
+        <td>${esc(i.categoria) || '<span class="cell-muted">Sin categoría</span>'}${i.subcategoria ? `<div class="insumo-subcat">${esc(i.subcategoria)}</div>` : ''}</td>
         <td>${UNITS[i.unidad] ? UNITS[i.unidad].label : esc(i.unidad)}</td>
         <td>${money(i.precio)} ${insigniaVigenciaHTML(vigenciaInsumo(i))}</td>
         <td class="cell-muted cell-nowrap">${i.precioFecha ? fechaCorta(i.precioFecha) : 'Sin fecha'}${i.precioHasta ? `<div class="vig-hasta">hasta ${fechaCorta(i.precioHasta)}</div>` : ''}</td>
@@ -1293,6 +1312,7 @@
       document.getElementById('insumoVigenteHasta').value = '';
     }
     delete document.getElementById('insumoVigenteHasta').dataset.tocado;
+    pintarSubcategoriaInsumoForm(id ? (insumos.find(x => x.id === id).subcategoria || '') : '');
     pintarVigenciaFormInsumo();
     cargarUltimosPreciosPagados(id || null);
     updateInsumoHint();
@@ -1353,6 +1373,31 @@
     }
   }
 
+  // subcategoría del insumo: las que ya existen en esa categoría (incluidas las del Excel de
+  // listas que ya están cargadas en la base) + "Nueva…"
+  function pintarSubcategoriaInsumoForm(actual) {
+    const cat = document.getElementById('insumoCategoria').value;
+    const subs = subcategoriasDe(cat || '', insumos);
+    if (actual && !subs.includes(actual)) subs.push(actual);
+    const sel = document.getElementById('insumoSubcategoria');
+    sel.innerHTML = '<option value="">Sin subcategoría</option>' + subs.sort((a, b) => a.localeCompare(b)).map(s => `<option value="${esc(s)}">${esc(s)}</option>`).join('') + '<option value="__nueva__">Nueva subcategoría…</option>';
+    sel.value = actual || '';
+    const nueva = document.getElementById('insumoSubcategoriaNueva');
+    nueva.hidden = true;
+    nueva.value = '';
+  }
+  function valorSubcategoriaInsumoForm() {
+    const sel = document.getElementById('insumoSubcategoria');
+    return sel.value === '__nueva__' ? document.getElementById('insumoSubcategoriaNueva').value.trim() : sel.value;
+  }
+  document.getElementById('insumoCategoria').addEventListener('change', () => pintarSubcategoriaInsumoForm(''));
+  document.getElementById('filtroSubcategoriaInsumo').addEventListener('change', renderInsumos);
+  document.getElementById('insumoSubcategoria').addEventListener('change', e => {
+    const nueva = document.getElementById('insumoSubcategoriaNueva');
+    nueva.hidden = e.target.value !== '__nueva__';
+    if (!nueva.hidden) nueva.focus();
+  });
+
   function updateInsumoHint() {
     const unidad = document.getElementById('insumoUnidad').value;
     const precio = parseFloat(document.getElementById('insumoPrecio').value) || 0;
@@ -1374,6 +1419,7 @@
     const data = {
       nombre: document.getElementById('insumoNombre').value.trim(),
       categoria: document.getElementById('insumoCategoria').value.trim(),
+      subcategoria: valorSubcategoriaInsumoForm(),
       unidad: document.getElementById('insumoUnidad').value,
       precio: parseFloat(document.getElementById('insumoPrecio').value) || 0,
       proveedor: document.getElementById('insumoProveedor').value.trim(),
@@ -2187,10 +2233,11 @@
     const uno = lista.length === 1 ? lista[0] : null;
     abrirModalCategoria({
       titulo: uno ? `Categoría de «${uno.nombre}»` : `Cambiar categoría de ${lista.length} insumos`,
-      categorias: categoriasInsumos, categoria: uno ? (uno.categoria || '') : '', conSubcategoria: false,
-      guardar: async categoria => {
-        await actualizarCategoriaEn('insumos', lista.map(i => i.id), { categoria });
-        lista.forEach(i => { i.categoria = categoria; });
+      categorias: categoriasInsumos, categoria: uno ? (uno.categoria || '') : '',
+      conSubcategoria: true, subcategoriasDe: cat => subcategoriasDe(cat || '', insumos), subcategoria: uno ? (uno.subcategoria || '') : '',
+      guardar: async (categoria, subcategoria) => {
+        await actualizarCategoriaEn('insumos', lista.map(i => i.id), { categoria, subcategoria: subcategoria || '' });
+        lista.forEach(i => { i.categoria = categoria; i.subcategoria = subcategoria || ''; });
         if (categoria && !categoriasInsumos.includes(categoria)) { categoriasInsumos.push(categoria); categoriasInsumos.sort((a, b) => a.localeCompare(b)); saveCategoriasInsumos(); }
         seleccionInsumos.clear();
         saveInsumos();
@@ -9402,7 +9449,7 @@
       }
       if (!confirm('Esto reemplazará todos los insumos y recetas actuales. ¿Continuar?')) return;
       // respaldos anteriores no traen la vigencia del precio: queda sin fecha (aparece como "viejo")
-      insumos = data.insumos.map(i => ({ ...i, precioFecha: soloFecha(i.precioFecha), precioHasta: soloFecha(i.precioHasta) }));
+      insumos = data.insumos.map(i => ({ ...i, subcategoria: typeof i.subcategoria === 'string' ? i.subcategoria : '', precioFecha: soloFecha(i.precioFecha), precioHasta: soloFecha(i.precioHasta) }));
       // respaldos anteriores no traen subcategoria: queda vacía
       recetas = data.recetas.map(r => ({ ...r, subcategoria: typeof r.subcategoria === 'string' ? r.subcategoria : '' }));
       if (Array.isArray(data.pedidos)) pedidos = data.pedidos;
@@ -9470,11 +9517,11 @@
     // "Merma %" y "Costo efectivo" se agregan AL FINAL (no en medio) para no correr las
     // columnas existentes -- otras fórmulas de este archivo referencian columnas de esta hoja
     // por letra fija (ver insumoRowMap más abajo).
-    const insumosAOA = [['Nombre', 'Categoría', 'Unidad', 'Precio', 'Proveedor', 'Actualizado', 'Merma %', 'Costo efectivo', 'ID', 'Precio desde', 'Vigente hasta']];
+    const insumosAOA = [['Nombre', 'Categoría', 'Unidad', 'Precio', 'Proveedor', 'Actualizado', 'Merma %', 'Costo efectivo', 'ID', 'Precio desde', 'Vigente hasta', 'Subcategoría']];
     insumosOrdenados.forEach((i, idx) => {
       insumosAOA.push([
         i.nombre, i.categoria || '', UNITS[i.unidad] ? UNITS[i.unidad].label : (i.unidad || ''), i.precio || 0, i.proveedor || '', i.actualizado || '',
-        i.mermaPct || 0, costoEfectivoInsumo(i), i.id, i.precioFecha || '', i.precioHasta || '',
+        i.mermaPct || 0, costoEfectivoInsumo(i), i.id, i.precioFecha || '', i.precioHasta || '', i.subcategoria || '',
       ]);
       insumoRowMap.set(i.id, idx + 2);
     });
