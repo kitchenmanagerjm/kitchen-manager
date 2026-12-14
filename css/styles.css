@@ -1290,3 +1290,16 @@ body[data-rol="cocina"] .entrega-solo-lectura{display:inline-block}
   .plan-compras-tabla td[data-label]::before{content:attr(data-label) ': ';font-size:11px;font-weight:700;color:var(--text-muted)}
   .plan-resumen .prod-calculo-grid{grid-template-columns:1fr 1fr}
 }
+
+/* =========================================================
+   VENTA DE REVENTA Y PAQUETES (Caja y Pedidos)
+   ========================================================= */
+.etiqueta-origen{display:inline-block;margin-left:4px;padding:1px 6px;border-radius:6px;font-size:10.5px;font-weight:800;letter-spacing:.03em;text-transform:uppercase;background:var(--info-soft);color:var(--info);vertical-align:middle}
+.paquete-contenido{font-size:12px;color:var(--text-muted);margin:2px 0 4px;white-space:normal;line-height:1.35}
+.item-cupo{font-size:12px;color:var(--info);margin-top:3px;font-weight:600}
+.item-cupo.supera{color:var(--bad)}
+.item-precio-input{width:100px;text-align:right;padding:6px 8px;border-radius:8px;border:1px solid var(--border);background:var(--surface);color:var(--text);font-family:inherit}
+.caja-elegir-seccion{margin:18px 0 4px;font-size:15px;padding-top:12px;border-top:1px solid var(--border)}
+.prod-switch{min-height:0;padding:2px 0;gap:8px}
+.prod-switch-texto{font-size:12px;color:var(--text-muted)}
+@media (min-width:641px){ .prod-switch-texto{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)} }

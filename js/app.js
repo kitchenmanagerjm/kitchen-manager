@@ -3063,7 +3063,7 @@
       tablaWrap.hidden = false;
       document.getElementById('tbodyHistorialPedidosCliente').innerHTML = pedidosCliente.map(p => {
         const c = calcPedido(p);
-        const platosTxt = c.items.map(i => `${i.cantidad}x ${esc(i.nombre)}${i.papelera ? etiquetaEnPapeleraHTML(false) : ''}`).join('<br>');
+        const platosTxt = c.items.map(i => `${lineaItemPedido(i, false)}`).join('<br>');
         return `
           <tr class="${p.cancelado ? 'fila-cancelada' : ''}">
             <td class="cell-muted">#${p.numeroPedido || '—'}</td>
@@ -3087,7 +3087,7 @@
 
     const filasHTML = pedidosCliente.map(p => {
       const c = calcPedido(p);
-      const platosTxt = c.items.map(i => `${i.cantidad}x ${esc(i.nombre)}${i.papelera ? etiquetaEnPapeleraHTML(true) : ''}`).join(', ');
+      const platosTxt = c.items.map(i => `${lineaItemPedido(i, true)}`).join(', ');
       return `
         <tr${p.cancelado ? ' style="opacity:.55;text-decoration:line-through"' : ''}>
           <td>#${p.numeroPedido || '—'}</td>
@@ -3384,8 +3384,23 @@
       items: filasItems
         .filter(it => it.pedido_id === fila.id)
         .sort((a, b) => a.posicion - b.posicion)
-        .map(it => ({ recetaId: it.receta_id, cantidad: Number(it.cantidad) || 0, precioUnitario: Number(it.precio_unitario) })),
+        .map(it => itemDesdeFila(it)),
     };
+  }
+
+  // cada fila de pedido_items tiene como máximo UNO de: receta_id, producto_reventa_id, paquete_id.
+  // Un ítem de receta queda exactamente como antes: { recetaId, cantidad, precioUnitario }.
+  function itemDesdeFila(it) {
+    const base = { cantidad: Number(it.cantidad) || 0, precioUnitario: Number(it.precio_unitario) };
+    if (it.producto_reventa_id) return { reventaId: it.producto_reventa_id, ...base };
+    if (it.paquete_id) return { paqueteId: it.paquete_id, ...base };
+    return { recetaId: it.receta_id, ...base };
+  }
+  function itemAFila(it) {
+    const base = { cantidad: it.cantidad, precio_unitario: it.precioUnitario };
+    if (it.reventaId) return { producto_reventa_id: it.reventaId, ...base };
+    if (it.paqueteId) return { paquete_id: it.paqueteId, ...base };
+    return { receta_id: it.recetaId, ...base };
   }
 
   async function sincronizarPedidosDesdeSupabase() {
@@ -3443,7 +3458,7 @@
       p_notas: data.notas,
       p_cancelado: data.cancelado,
       p_jornada_id: data.jornadaId || null,
-      p_items: data.items.map(it => ({ receta_id: it.recetaId, cantidad: it.cantidad, precio_unitario: it.precioUnitario })),
+      p_items: data.items.map(itemAFila),
       p_es_mostrador: !!data.esMostrador,
     });
     if (error) throw error;
@@ -3794,7 +3809,7 @@
       // congela al precio actual una sola vez, para que futuros cambios de precio en
       // insumos/recetas ya no alteren retroactivamente pedidos que quedan "congelados" aquí.
       (p.items || []).forEach(it => {
-        if (it.precioUnitario === undefined || it.precioUnitario === null) {
+        if (it.recetaId && (it.precioUnitario === undefined || it.precioUnitario === null)) {
           const r = recetas.find(x => x.id === it.recetaId);
           it.precioUnitario = r ? calcReceta(r).precioReferencia : 0;
           cambiadoPedidos = true;
@@ -3862,9 +3877,111 @@
     return null;
   }
 
+  // =========================================================
+  //  CATÁLOGO DE VENTA: reventa y extras + paquetes (se venden en Caja y Pedidos)
+  //  Se leen todos (también los de la papelera) para que un pedido viejo siga mostrando el
+  //  nombre. Cajero y cocina no reciben el costo (solo el administrador lo usa, en Finanzas).
+  // =========================================================
+  let reventaPorId = new Map();  // id -> { id, nombre, categoria, costo, precioVenta, activo, deletedAt, disponibleCaja }
+  let paquetesPorId = new Map(); // id -> { id, nombre, descripcion, precioVenta, cupo, fechaEvento, activo, deletedAt, items }
+  async function sincronizarCatalogoVentaDesdeSupabase() {
+    const admin = rolActual() === 'administrador';
+    try {
+      const [rv, pq, pi] = await Promise.all([
+        window.supabaseClient.from('productos_reventa').select('id,nombre,categoria,precio_venta,activo,deleted_at,disponible_caja' + (admin ? ',costo' : '')).order('nombre'),
+        window.supabaseClient.from('paquetes').select('id,nombre,descripcion,precio_venta,cupo,fecha_evento,activo,deleted_at').order('nombre'),
+        window.supabaseClient.from('paquete_items').select('paquete_id,receta_id,producto_reventa_id,cantidad'),
+      ]);
+      const err = rv.error || pq.error || pi.error;
+      if (err) throw err;
+      const n = v => (v === null || v === undefined ? null : Number(v));
+      reventaPorId = new Map((rv.data || []).map(f => [f.id, {
+        id: f.id, nombre: f.nombre || '', categoria: f.categoria || '', costo: Number(f.costo) || 0, precioVenta: n(f.precio_venta),
+        activo: f.activo !== false, deletedAt: f.deleted_at || null, disponibleCaja: !!f.disponible_caja,
+      }]));
+      paquetesPorId = new Map((pq.data || []).map(f => [f.id, {
+        id: f.id, nombre: f.nombre || '', descripcion: f.descripcion || '', precioVenta: n(f.precio_venta), cupo: n(f.cupo),
+        fechaEvento: f.fecha_evento || '', activo: f.activo !== false, deletedAt: f.deleted_at || null,
+        items: (pi.data || []).filter(i => i.paquete_id === f.id).map(i => ({ recetaId: i.receta_id || null, reventaId: i.producto_reventa_id || null, cantidad: Number(i.cantidad) || 0 })),
+      }]));
+      return true;
+    } catch (err) {
+      console.warn('No se pudo leer el catálogo de reventa y paquetes:', err.message || err);
+      return false;
+    }
+  }
+  function nombreRecetaDeItem(recetaId) {
+    const r = recetas.find(x => x.id === recetaId);
+    if (r) return r.nombre;
+    return recetasEliminadasPorId.has(recetaId) ? recetasEliminadasPorId.get(recetaId) : '(plato eliminado)';
+  }
+  // contenido de un paquete para UNA unidad: [{ tipo, nombre, cantidad }]
+  function contenidoPaquete(paqueteId) {
+    const pq = paquetesPorId.get(paqueteId);
+    if (!pq) return [];
+    return pq.items.map(i => i.recetaId
+      ? { tipo: 'receta', nombre: nombreRecetaDeItem(i.recetaId), cantidad: i.cantidad }
+      : { tipo: 'reventa', nombre: (reventaPorId.get(i.reventaId) || {}).nombre || '(producto eliminado)', cantidad: i.cantidad });
+  }
+  const cantidadTexto = n => Number(n || 0).toLocaleString('es-CO', { maximumFractionDigits: 3 });
+  // "en total: 2 Cookie pie, 4 Agua (reventa)" para cantidad paquetes
+  function textoContenidoPaquete(contenido, cantidad) {
+    if (!contenido || !contenido.length) return '';
+    return 'en total: ' + contenido.map(c => `${cantidadTexto(c.cantidad * (cantidad || 0))} ${c.nombre}${c.tipo === 'reventa' ? ' (reventa)' : ''}`).join(', ');
+  }
+  // línea "2x Nombre" de un ítem, con su origen (Reventa / Paquete y su contenido) y la etiqueta
+  // de papelera. modoPdf = estilos en línea (para los documentos que se imprimen).
+  function lineaItemPedido(i, modoPdf) {
+    let s = `${i.cantidad}x ${esc(i.nombre)}${i.papelera ? etiquetaEnPapeleraHTML(modoPdf) : ''}`;
+    const etiqueta = t => (modoPdf ? ` <span style="font-size:.8em;color:#555">(${t})</span>` : ` <span class="etiqueta-origen">${t}</span>`);
+    if (i.tipo === 'reventa') s += etiqueta('Reventa');
+    if (i.tipo === 'paquete') {
+      s += etiqueta('Paquete');
+      const txt = textoContenidoPaquete(i.contenido, i.cantidad);
+      if (txt) s += modoPdf ? ` <span style="font-size:.85em;color:#444">— ${esc(txt)}</span>` : `<div class="paquete-contenido">${esc(txt)}</div>`;
+    }
+    return s;
+  }
+  // lo que hay que preparar/entregar: un paquete se despliega en su contenido
+  function unidadesParaProducir(it) {
+    if (it.tipo !== 'paquete') return [{ nombre: it.tipo === 'reventa' ? `${it.nombre} (reventa)` : it.nombre, cantidad: it.cantidad || 0 }];
+    const cont = it.contenido || [];
+    if (!cont.length) return [{ nombre: it.nombre, cantidad: it.cantidad || 0 }];
+    return cont.map(c => ({ nombre: c.tipo === 'reventa' ? `${c.nombre} (reventa)` : c.nombre, cantidad: c.cantidad * (it.cantidad || 0) }));
+  }
+  // costo de HOY de un ítem: receta = calcReceta; reventa = su costo; paquete = suma de su
+  // contenido con esas mismas cuentas (igual que Producción)
+  function costoUnitarioItem(it) {
+    if (it.reventaId) return (reventaPorId.get(it.reventaId) || {}).costo || 0;
+    if (it.paqueteId) {
+      const pq = paquetesPorId.get(it.paqueteId);
+      if (!pq) return 0;
+      return pq.items.reduce((s, i) => s + (i.recetaId ? costoActualReceta(i.recetaId) : ((reventaPorId.get(i.reventaId) || {}).costo || 0)) * (i.cantidad || 0), 0);
+    }
+    return it.recetaId ? costoActualReceta(it.recetaId) : 0;
+  }
+  // paquetes vendidos: suma de cantidades en pedidos no cancelados (sin contar uno, al editarlo)
+  function vendidosPaquete(paqueteId, excluirPedidoId) {
+    return pedidos.filter(p => !p.cancelado && p.id !== excluirPedidoId)
+      .reduce((s, p) => s + (p.items || []).filter(it => it.paqueteId === paqueteId).reduce((a, it) => a + (Number(it.cantidad) || 0), 0), 0);
+  }
+  function claveItem(it) { return it.reventaId ? 'v:' + it.reventaId : it.paqueteId ? 'p:' + it.paqueteId : (it.recetaId ? 'r:' + it.recetaId : null); }
+
   function calcPedido(p) {
     const faltantes = [];
     const items = (p.items || []).map(it => {
+      if (it.reventaId || it.paqueteId) {
+        const esReventa = !!it.reventaId;
+        const prod = esReventa ? reventaPorId.get(it.reventaId) : paquetesPorId.get(it.paqueteId);
+        const tienePrecio = it.precioUnitario !== undefined && it.precioUnitario !== null && isFinite(it.precioUnitario);
+        const precioUnitario = tienePrecio ? it.precioUnitario : ((prod && prod.precioVenta) || 0);
+        return {
+          ...it, tipo: esReventa ? 'reventa' : 'paquete',
+          nombre: prod ? prod.nombre : (esReventa ? '(producto eliminado)' : '(paquete eliminado)'),
+          precioUnitario, subtotal: precioUnitario * (it.cantidad || 0), ok: !!prod, papelera: !!(prod && prod.deletedAt),
+          contenido: esReventa ? [] : contenidoPaquete(it.paqueteId),
+        };
+      }
       const r = recetas.find(x => x.id === it.recetaId);
       // 3 estados posibles para el plato de este item:
       //  - r existe: receta viva, todo normal.
@@ -3889,7 +4006,7 @@
       const tienePrecioFijo = it.precioUnitario !== undefined && it.precioUnitario !== null;
       const precioUnitario = tienePrecioFijo ? it.precioUnitario : (r ? calcReceta(r).precioReferencia : 0);
       const subtotal = precioUnitario * (it.cantidad || 0);
-      return { ...it, nombre, precioUnitario, subtotal, ok: !!r, papelera };
+      return { ...it, tipo: 'receta', nombre, precioUnitario, subtotal, ok: !!r, papelera };
     });
     const total = items.reduce((s, i) => s + i.subtotal, 0);
     const totalPlatos = items.reduce((s, i) => s + (i.cantidad || 0), 0);
@@ -4141,7 +4258,7 @@
       const cliente = clienteDePedido(p);
       // el nombre de cada plato se escapa individualmente (no el texto completo ya unido),
       // porque un plato en la Papelera lleva una etiqueta en HTML pegada a su nombre.
-      const platosTxt = c.items.map(i => `${i.cantidad}x ${esc(i.nombre)}${i.papelera ? etiquetaEnPapeleraHTML(false) : ''}`).join('<br>');
+      const platosTxt = c.items.map(i => `${lineaItemPedido(i, false)}`).join('<br>');
       return `
         <tr class="${p.cancelado ? 'fila-cancelada' : ''}">
           <td class="cell-muted">#${p.numeroPedido || '—'}</td>
@@ -4213,7 +4330,7 @@
     const activos = delEvento.filter(p => !p.cancelado);
     const estados = activos.map(p => ({ p, e: estadoPagoPedido(p) }));
     const produccion = new Map();
-    activos.forEach(p => calcPedido(p).items.forEach(it => produccion.set(it.nombre, (produccion.get(it.nombre) || 0) + (it.cantidad || 0))));
+    activos.forEach(p => calcPedido(p).items.forEach(it => unidadesParaProducir(it).forEach(u => produccion.set(u.nombre, (produccion.get(u.nombre) || 0) + u.cantidad))));
     return {
       jornada: j,
       encargado: estados.reduce((s, x) => s + x.e.total, 0),
@@ -4505,17 +4622,85 @@
       `<option value="${r.id}" ${r.id === selectedId ? 'selected' : ''}>${esc(r.nombre)}</option>`
     ).join('');
   }
+  // selector de la fila: "Mis productos" (recetas), "Paquetes" (activos con precio) y "Reventa y
+  // extras" (activos). El valor lleva el origen: r:<id>, p:<id> o v:<id>. Si el ítem que se está
+  // editando ya no está en la lista (inactivo, en la papelera o eliminado), se agrega igual para
+  // no perder su origen.
+  function cupoTexto(pq, enEstePedido, excluirPedidoId) {
+    if (!pq || !pq.cupo) return '';
+    const quedan = pq.cupo - vendidosPaquete(pq.id, excluirPedidoId) - (enEstePedido || 0);
+    return quedan <= 0 && !enEstePedido ? 'Agotado' : `Quedan ${Math.max(0, quedan)} de ${pq.cupo}`;
+  }
+  function itemOptionsHTML(clave, pedidoId) {
+    const opt = (valor, texto) => `<option value="${esc(valor)}" ${valor === clave ? 'selected' : ''}>${esc(texto)}</option>`;
+    const recs = recetas.slice().sort((a, b) => a.nombre.localeCompare(b.nombre)).map(r => opt('r:' + r.id, r.nombre));
+    const pqs = [...paquetesPorId.values()].filter(p => p.activo && !p.deletedAt && p.precioVenta > 0).sort((a, b) => a.nombre.localeCompare(b.nombre))
+      .map(p => { const c = p.cupo ? (vendidosPaquete(p.id, pedidoId) >= p.cupo ? ' — Agotado' : ` — quedan ${p.cupo - vendidosPaquete(p.id, pedidoId)} de ${p.cupo}`) : ''; return opt('p:' + p.id, `${p.nombre} (${money(p.precioVenta)})${c}`); });
+    const rvs = [...reventaPorId.values()].filter(v => v.activo && !v.deletedAt).sort((a, b) => a.nombre.localeCompare(b.nombre))
+      .map(v => opt('v:' + v.id, `${v.nombre}${v.precioVenta === null ? ' (sin precio de venta)' : ''}`));
+    const enLista = [...recs, ...pqs, ...rvs].some(o => o.includes('value="' + esc(clave) + '"'));
+    let extra = '';
+    if (clave && !enLista) {
+      const [t, id] = [clave.slice(0, 1), clave.slice(2)];
+      const nombre = t === 'r' ? nombreRecetaDeItem(id) : t === 'p' ? ((paquetesPorId.get(id) || {}).nombre || '(paquete eliminado)') : ((reventaPorId.get(id) || {}).nombre || '(producto eliminado)');
+      extra = opt(clave, `${nombre} (ya no está disponible)`);
+    }
+    return extra
+      + (recs.length ? `<optgroup label="Mis productos">${recs.join('')}</optgroup>` : '')
+      + (pqs.length ? `<optgroup label="Paquetes">${pqs.join('')}</optgroup>` : '')
+      + (rvs.length ? `<optgroup label="Reventa y extras">${rvs.join('')}</optgroup>` : '');
+  }
+  function claveFila(tr) { return tr.querySelector('.item-receta').value; }
+  // muestra el cupo del paquete elegido y si este pedido lo supera
+  function pintarCupoFila(tr) {
+    const info = tr.querySelector('.item-cupo');
+    const clave = claveFila(tr);
+    if (!clave.startsWith('p:')) { info.hidden = true; info.textContent = ''; return; }
+    const pq = paquetesPorId.get(clave.slice(2));
+    if (!pq || !pq.cupo) { info.hidden = true; info.textContent = ''; return; }
+    const pedidoId = document.getElementById('pedidoId').value || null;
+    const enEste = Array.from(tbodyPedidoItems.querySelectorAll('.pedido-item-row')).filter(x => claveFila(x) === clave)
+      .reduce((s, x) => s + (parseInt(x.querySelector('.item-cantidad').value, 10) || 0), 0);
+    const quedanAntes = pq.cupo - vendidosPaquete(pq.id, pedidoId);
+    info.hidden = false;
+    info.className = 'item-cupo' + (enEste > quedanAntes ? ' supera' : '');
+    info.textContent = quedanAntes <= 0 ? `Agotado (cupo ${pq.cupo})` : `Quedan ${quedanAntes} de ${pq.cupo}` + (enEste > quedanAntes ? ' · este pedido supera el cupo' : '');
+  }
+  function precioPorDefecto(clave) {
+    const id = clave.slice(2);
+    if (clave.startsWith('p:')) return (paquetesPorId.get(id) || {}).precioVenta || 0;
+    if (clave.startsWith('v:')) return (reventaPorId.get(id) || {}).precioVenta || 0;
+    return null; // recetas: como siempre (precio de referencia al guardar)
+  }
+  // la fila de un paquete tiene el precio editable (solo para este pedido)
+  function pintarPrecioFila(tr) {
+    const celda = tr.querySelector('.item-precio');
+    const esPaquete = claveFila(tr).startsWith('p:');
+    if (esPaquete && !celda.querySelector('input')) {
+      celda.innerHTML = `<input type="number" class="item-precio-input" min="0" step="any" inputmode="decimal" aria-label="Precio del paquete en este pedido" value="${tr.dataset.precioFijo !== undefined ? tr.dataset.precioFijo : precioPorDefecto(claveFila(tr))}">`;
+      if (tr.dataset.precioFijo === undefined) tr.dataset.precioFijo = String(precioPorDefecto(claveFila(tr)));
+      celda.querySelector('input').addEventListener('input', e => {
+        const v = parseFloat(String(e.target.value).replace(',', '.'));
+        tr.dataset.precioFijo = String(isFinite(v) && v >= 0 ? v : 0);
+        recalcResumenPedido();
+      });
+    } else if (!esPaquete && celda.querySelector('input')) {
+      celda.textContent = money(0);
+    }
+  }
 
   function addPedidoItemRow(item) {
-    if (!recetas.length) {
+    const hayAlgo = recetas.length || [...paquetesPorId.values()].some(p => p.activo && !p.deletedAt) || [...reventaPorId.values()].some(v => v.activo && !v.deletedAt);
+    if (!hayAlgo && !item) {
       showToast('Primero crea al menos una receta en la pestaña Recetas.');
       return;
     }
     const tr = document.createElement('tr');
     tr.className = 'pedido-item-row';
-    const firstRecetaId = item ? item.recetaId : recetas[0].id;
+    const pedidoId = document.getElementById('pedidoId').value || null;
+    const clave = item ? claveItem(item) : (recetas[0] ? 'r:' + recetas[0].id : '');
     tr.innerHTML = `
-      <td><select class="item-receta">${recetaOptionsHTML(firstRecetaId)}</select></td>
+      <td><select class="item-receta">${itemOptionsHTML(clave, pedidoId)}</select><div class="item-cupo" hidden></div></td>
       <td><input type="number" class="item-cantidad" min="1" step="1" value="${item ? item.cantidad : 1}"></td>
       <td class="text-right item-precio">${money(0)}</td>
       <td class="text-right item-subtotal">${money(0)}</td>
@@ -4526,23 +4711,28 @@
     }
     tbodyPedidoItems.appendChild(tr);
     tr.querySelector('.item-receta').addEventListener('change', () => {
-      // cambiar el plato de esta fila invalida el precio congelado que tenía (era de otro plato);
-      // se recalcula desde el precio actual y se vuelve a congelar recién al guardar el pedido.
+      // cambiar el producto de esta fila invalida el precio congelado que tenía (era de otro);
+      // recetas: se recalcula y se congela al guardar; paquetes y reventa: su precio de venta.
       delete tr.dataset.precioFijo;
+      const celda = tr.querySelector('.item-precio');
+      if (celda.querySelector('input')) celda.textContent = money(0);
+      pintarPrecioFila(tr);
       recalcResumenPedido();
     });
     tr.querySelector('.item-cantidad').addEventListener('input', recalcResumenPedido);
     tr.querySelector('.btn-icon').addEventListener('click', () => { tr.remove(); recalcResumenPedido(); });
+    pintarPrecioFila(tr);
     recalcResumenPedido();
   }
   document.getElementById('btnAgregarPedidoItem').addEventListener('click', () => addPedidoItemRow(null));
 
   function readPedidoItemRows() {
     return Array.from(tbodyPedidoItems.querySelectorAll('.pedido-item-row')).map(tr => {
-      const it = {
-        recetaId: tr.querySelector('.item-receta').value,
-        cantidad: parseInt(tr.querySelector('.item-cantidad').value, 10) || 0,
-      };
+      const clave = claveFila(tr);
+      const id = clave.slice(2);
+      const cantidad = parseInt(tr.querySelector('.item-cantidad').value, 10) || 0;
+      // una receta queda exactamente como antes: { recetaId, cantidad, precioUnitario? }
+      const it = clave.startsWith('v:') ? { reventaId: id, cantidad } : clave.startsWith('p:') ? { paqueteId: id, cantidad } : { recetaId: id, cantidad };
       if (tr.dataset.precioFijo !== undefined) it.precioUnitario = parseFloat(tr.dataset.precioFijo);
       return it;
     });
@@ -4553,6 +4743,7 @@
   function congelarPreciosPedido(items) {
     return items.map(it => {
       if (it.precioUnitario !== undefined && it.precioUnitario !== null) return it;
+      if (it.reventaId || it.paqueteId) return { ...it, precioUnitario: precioPorDefecto(claveItem(it)) || 0 };
       const r = recetas.find(x => x.id === it.recetaId);
       return { ...it, precioUnitario: r ? calcReceta(r).precioReferencia : 0 };
     });
@@ -4580,7 +4771,8 @@
 
     Array.from(tbodyPedidoItems.querySelectorAll('.pedido-item-row')).forEach((tr, idx) => {
       const it = c.items[idx];
-      tr.querySelector('.item-precio').textContent = it ? money(it.precioUnitario) : money(0);
+      if (!tr.querySelector('.item-precio input')) tr.querySelector('.item-precio').textContent = it ? money(it.precioUnitario) : money(0);
+      pintarCupoFila(tr);
       tr.querySelector('.item-subtotal').textContent = it ? money(it.subtotal) : money(0);
     });
 
@@ -4793,6 +4985,16 @@
     // Venta del local (Caja): el cliente es opcional -- un pedido normal sigue exigiéndolo.
     if (!nombreCliente && !pedidoEsMostradorActual) { showToast('Escribe el nombre del cliente.'); return; }
     if (!data.items.length) { showToast('Agrega al menos un plato.'); return; }
+    if (data.items.some(it => !claveItem(it))) { showToast('Elige el producto de cada fila.'); return; }
+    // cupo de paquetes: si se supera, se avisa y se decide (no se bloquea)
+    const porPaquete = new Map();
+    data.items.filter(it => it.paqueteId).forEach(it => porPaquete.set(it.paqueteId, (porPaquete.get(it.paqueteId) || 0) + (it.cantidad || 0)));
+    for (const [pid, cant] of porPaquete) {
+      const pq = paquetesPorId.get(pid);
+      if (!pq || !pq.cupo || data.cancelado) continue;
+      const quedan = pq.cupo - vendidosPaquete(pid, id || null);
+      if (cant > quedan && !confirm(`Superas el cupo de «${pq.nombre}»: ${quedan <= 0 ? 'ya está agotado' : `quedan ${quedan} de ${pq.cupo}`} y este pedido lleva ${cant}. ¿Agregar de todas formas?`)) return;
+    }
     if (id && !confirm('¿Guardar los cambios en este pedido? Se sobrescribirán los datos actuales.')) return;
     data.items = congelarPreciosPedido(data.items);
 
@@ -4975,7 +5177,7 @@
       const cliente = clienteDePedido(p);
       // en lista, un plato por línea -- mismo formato que la columna "Platos" en pantalla
       // (renderPedidos), en vez de todo seguido separado por comas.
-      const platosTxt = c.items.map(i => `${i.cantidad}x ${esc(i.nombre)}${i.papelera ? etiquetaEnPapeleraHTML(true) : ''}`).join('<br>');
+      const platosTxt = c.items.map(i => `${lineaItemPedido(i, true)}`).join('<br>');
       return `
         <tr${p.cancelado ? ' style="opacity:.55;text-decoration:line-through"' : ''}>
           <td>#${p.numeroPedido || '—'}</td>
@@ -5988,7 +6190,7 @@
     const mapa = new Map(); // recetaId (o clave sintética) -> {nombre, papelera, cantidad, monto}
     pedidosVinculados.forEach(p => {
       calcPedido(p).items.forEach(it => {
-        const clave = it.recetaId || `sin-receta:${it.nombre}`;
+        const clave = claveItem(it) || `sin-receta:${it.nombre}`;
         const actual = mapa.get(clave) || { nombre: it.nombre, papelera: it.papelera, cantidad: 0, monto: 0 };
         actual.cantidad += it.cantidad || 0;
         actual.monto += it.subtotal;
@@ -6015,7 +6217,7 @@
               const cliente = clienteDePedido(p);
               const cp = calcPedido(p);
               // mismo formato que la columna "Platos" de la tabla de Pedidos: un plato por línea
-              const platosTxt = cp.items.map(i => `${i.cantidad}x ${esc(i.nombre)}${i.papelera ? etiquetaEnPapeleraHTML(false) : ''}`).join('<br>');
+              const platosTxt = cp.items.map(i => `${lineaItemPedido(i, false)}`).join('<br>');
               return `
               <tr>
                 <td>${esc(cliente.nombre)}${cliente.papelera ? etiquetaEnPapeleraHTML(false) : ''}</td>
@@ -6251,7 +6453,7 @@
           ${c.pedidosVinculados.map(p => {
             const cliente = clienteDePedido(p);
             const cp = calcPedido(p);
-            const platosTxt = cp.items.map(i => `${i.cantidad}x ${esc(i.nombre)}${i.papelera ? etiquetaEnPapeleraHTML(true) : ''}`).join('<br>');
+            const platosTxt = cp.items.map(i => `${lineaItemPedido(i, true)}`).join('<br>');
             return `
             <tr>
               <td>${esc(cliente.nombre)}${cliente.papelera ? etiquetaEnPapeleraHTML(true) : ''}</td>
@@ -6774,12 +6976,12 @@
       const c = calcPedido(p);
       const dia = porDiaMap.get(p.fechaEntrega) || { ingresos: 0, costo: 0 };
       c.items.forEach(it => {
-        const costoUnitario = it.recetaId ? costoActualReceta(it.recetaId) : 0;
+        const costoUnitario = costoUnitarioItem(it);
         const costoItem = costoUnitario * (it.cantidad || 0);
         dia.ingresos += it.subtotal;
         dia.costo += costoItem;
 
-        const clave = it.recetaId || `sin-receta:${it.nombre}`;
+        const clave = claveItem(it) || `sin-receta:${it.nombre}`;
         const actual = porPlatoMap.get(clave) || { nombre: it.nombre, papelera: it.papelera, cantidad: 0, ingreso: 0, costo: 0 };
         actual.cantidad += it.cantidad || 0;
         actual.ingreso += it.subtotal;
@@ -7113,6 +7315,7 @@
         <li>Fecha y hora de entrega.</li>
         <li><strong>Jornada / Evento</strong> (opcional): si no eliges nada, el pedido se asigna solo al "Día normal" de esa fecha. Si eliges un Evento, la fecha se autocompleta y se bloquea con la fecha de ese Evento.</li>
         <li><strong>Platos</strong>: el precio queda "congelado" al momento de guardar — si luego cambias el precio de venta de esa receta, este pedido conserva el precio original con el que se vendió.</li>
+        <li>Al agregar una línea eliges entre <strong>Mis productos</strong>, <strong>Paquetes</strong> y <strong>Reventa y extras</strong> (agua, sodas, extras, empaque). El precio de un paquete se puede cambiar solo para ese pedido. Si un paquete tiene cupo, ves cuántos quedan; si lo superas, la app te pregunta antes de guardar.</li>
         <li><strong>Pago inicial</strong> (opcional): si te dejan un adelanto al encargar, anótalo y se registra como el primer pago.</li>
       </ul>
       <h4>Pagos en partes</h4>
@@ -7492,7 +7695,7 @@
         <p><b>Cliente:</b> ${c.nombre ? esc(c.nombre) + (c.telefono ? ' · ' + esc(c.telefono) : '') : (d.es_mostrador ? 'Venta del local' : esc(clienteDeDatosPedido(d) || '—'))}</p>
         <p><b>Entrega:</b> ${d.fecha_entrega ? fechaCorta(String(d.fecha_entrega).slice(0, 10)) : '—'}${d.numero_pedido ? ` · Pedido #${esc(d.numero_pedido)}` : ''}${d.cancelado ? ' · estaba ANULADO' : ''}</p>
         <p><b>Productos</b></p>
-        ${listaHTML(items.map(it => `${cant(it.cantidad)} × ${esc(it.receta_nombre || nombreRecetaPorId(it.receta_id))} — ${money(cant(it.cantidad) * cant(it.precio_unitario))}`))}
+        ${listaHTML(items.map(it => `${cant(it.cantidad)} × ${esc(it.receta_nombre || (it.producto_reventa_id ? ((reventaPorId.get(it.producto_reventa_id) || {}).nombre || '(producto de reventa)') + ' (reventa)' : it.paquete_id ? ((paquetesPorId.get(it.paquete_id) || {}).nombre || '(paquete)') + ' (paquete)' : nombreRecetaPorId(it.receta_id)))} — ${money(cant(it.cantidad) * cant(it.precio_unitario))}`))}
         ${items.length ? `<p><b>Total:</b> ${money(total)}</p>` : ''}
         <p><b>Pagos</b></p>
         ${listaHTML(pagos.map(pg => `${pg.fecha ? fechaCorta(String(pg.fecha).slice(0, 10)) : '—'} · ${money(pg.monto)} · ${pg.forma === 'deposito' ? 'QR' : 'Efectivo'}${pg.anulado ? ` · ANULADO${pg.motivo_anulacion ? ' (' + esc(pg.motivo_anulacion) + ')' : ''}` : ''}`))}`;
@@ -8618,7 +8821,7 @@
 
     // ---------- PedidoItems / Pedidos ----------
     const pedidosOrdenados = pedidos.slice().sort((a, b) => `${a.fechaEntrega}${a.horaEntrega}`.localeCompare(`${b.fechaEntrega}${b.horaEntrega}`));
-    const itemsAOA = [['Pedido', 'Cliente', 'Plato', 'Cantidad', 'Precio unitario (congelado)', 'Subtotal', 'ID Pedido', 'ID Receta']];
+    const itemsAOA = [['Pedido', 'Cliente', 'Plato', 'Cantidad', 'Precio unitario (congelado)', 'Subtotal', 'ID Pedido', 'ID Receta', 'Origen', 'ID Reventa', 'ID Paquete']];
     const pedidosAOA = [['N°', 'Cliente', 'Teléfono', 'Entrega', 'Jornada', 'Total', 'Pagado', 'Anulado', 'Preparación', 'Notas', 'Total platos', 'ID', 'Monto pagado', 'Saldo', 'Estado de pago', 'Venta del local (Caja)', 'Motivo de anulación']];
     const itemsFormulas = [];
     const pedidosFormulas = [];
@@ -8630,7 +8833,8 @@
       const start = itemRow + 1;
       c.items.forEach(it => {
         itemRow++;
-        itemsAOA.push([p.numeroPedido ? '#' + p.numeroPedido : '', cliente.nombre, it.nombre, it.cantidad || 0, it.precioUnitario, it.subtotal, p.id, it.recetaId || '']);
+        itemsAOA.push([p.numeroPedido ? '#' + p.numeroPedido : '', cliente.nombre, it.nombre, it.cantidad || 0, it.precioUnitario, it.subtotal, p.id, it.recetaId || '',
+          it.tipo === 'reventa' ? 'Reventa' : it.tipo === 'paquete' ? 'Paquete' : 'Receta', it.reventaId || '', it.paqueteId || '']);
         itemsFormulas.push({ r: itemRow - 1, c: 5, f: `D${itemRow}*E${itemRow}` });
       });
       const end = itemRow;
@@ -9220,9 +9424,9 @@
   // venta) y cocina (nombres de los ingredientes); Clientes/Jornadas para mostrar Pedidos y el
   // Calendario. Mismo orden de siempre; un error de lectura no corta la cadena ni la pantalla.
   const MODULOS_POR_ROL = {
-    administrador: ['Insumos', 'Recetas', 'Clientes', 'Jornadas', 'Gastos', 'Capital', 'Pedidos', 'Donaciones'],
-    cajero: ['Insumos', 'Recetas', 'Clientes', 'Jornadas', 'Pedidos'],
-    cocina: ['Insumos', 'Recetas', 'Clientes', 'Jornadas', 'Pedidos'],
+    administrador: ['Insumos', 'Recetas', 'Clientes', 'Jornadas', 'Gastos', 'Capital', 'Catalogo', 'Pedidos', 'Donaciones'],
+    cajero: ['Insumos', 'Recetas', 'Clientes', 'Jornadas', 'Catalogo', 'Pedidos'],
+    cocina: ['Insumos', 'Recetas', 'Clientes', 'Jornadas', 'Catalogo', 'Pedidos'],
   };
   function rolActual() { return (window.KM_ROL && window.KM_ROL.rol) || ''; }
   function iniciarSincronizacionConSupabase() {
@@ -9235,6 +9439,7 @@
       Clientes: sincronizarClientesDesdeSupabase, Jornadas: sincronizarJornadasDesdeSupabase,
       Gastos: sincronizarGastosDesdeSupabase, Capital: sincronizarCapitalDesdeSupabase,
       Pedidos: sincronizarPedidosDesdeSupabase, Donaciones: sincronizarDonacionesDesdeSupabase,
+      Catalogo: sincronizarCatalogoVentaDesdeSupabase,
     };
     const modulos = MODULOS_POR_ROL[rolActual()] || [];
     (async () => {
@@ -9281,7 +9486,7 @@
       cancelado: !!p.cancelado,
       motivoAnulacion: p.motivoAnulacion || '',
       notas: p.notas || '',
-      items: c.items.map(it => ({ recetaId: it.recetaId, nombre: it.nombre, cantidad: it.cantidad || 0, precio: it.precioUnitario, subtotal: it.subtotal })),
+      items: c.items.map(it => ({ recetaId: it.recetaId, reventaId: it.reventaId || null, paqueteId: it.paqueteId || null, tipo: it.tipo, contenido: it.contenido || [], nombre: it.nombre, cantidad: it.cantidad || 0, precio: it.precioUnitario, subtotal: it.subtotal })),
       total: c.total,
     };
   }
@@ -9343,6 +9548,8 @@
       return salida;
     },
     pagosLeidos() { return pagosCargados; },
+    // vuelve a leer reventa y paquetes (después de cambiarlos en Producción)
+    async recargarCatalogo() { const ok = await sincronizarCatalogoVentaDesdeSupabase(); if (ok) { renderPedidos(); } return ok; },
     // Producción (js/produccion.js y js/planes.js): costo por porción de cada receta con la MISMA
     // cuenta de siempre (calcReceta).
     //  incompleto (costo incompleto) = algún ingrediente sin insumo, con unidad que no corresponde
