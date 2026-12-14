@@ -20,3 +20,10 @@ npm-debug.log*
 *.tmp
 *.bak
 ~$*
+
+# Datos y respaldos de la app (nunca se suben) y archivos sueltos
+*.xlsx
+kitchencost-*.json
+respaldos/
+Sin título*
+*.env
