@@ -182,8 +182,11 @@
 
   // Supabase devuelve sus mensajes de error en inglés -- se traducen los casos más comunes;
   // cualquier otro caso no mapeado se muestra tal cual (mejor un mensaje en inglés que ninguno).
+  // mismo mensaje para nombre de usuario inexistente y contraseña incorrecta: no se revela si el
+  // usuario existe
+  const MENSAJE_CREDENCIALES = 'Usuario o contraseña incorrectos.';
   const MENSAJES_ERROR = {
-    'Invalid login credentials': 'Email o contraseña incorrectos.',
+    'Invalid login credentials': MENSAJE_CREDENCIALES,
     'Email not confirmed': 'Este email todavía no fue confirmado.',
     'Too many requests': 'Demasiados intentos. Espera un momento y vuelve a intentar.',
   };
@@ -212,7 +215,7 @@
       const entrada = inputEmail.value.trim();
       const email = await resolverEmailDeLogin(entrada);
       if (!email) {
-        errorEl.textContent = 'Usuario no encontrado.';
+        errorEl.textContent = MENSAJE_CREDENCIALES; // sin revelar que el nombre de usuario no existe
         errorEl.hidden = false;
         return;
       }
