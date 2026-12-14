@@ -21,6 +21,8 @@
   if (!P || !M || !cont) return;
   const { esc, money, pct, num, norm, fechaCorta, aviso, esAdmin, ejecutar, badgeMargen, crearModal, abrirModal, cerrarModal } = P;
   const sb = () => window.supabaseClient;
+  const V = window.kmVigencia; // vigencia de precios (misma regla que Insumos)
+  const vigDe = x => (x && x.estado_precio ? { estado: x.estado_precio, texto: x.texto_precio || '' } : null);
   const $ = id => document.getElementById(id);
 
   const TIPOS = ['Panetón', 'Desayunos', 'Día de la Madre', 'Otro'];
@@ -104,7 +106,8 @@
       if (!n) return;
       n.ingredientes.forEach(ing => {
         const clave = ing.insumoId && !ing.incompatible ? ing.insumoId : `x|${ing.nombre}|${ing.unidad}`;
-        const a = insumos.get(clave) || { insumo_id: ing.insumoId, nombre: ing.nombre, categoria: ing.categoria || '', proveedor: ing.proveedor || '', unidad: ing.unidadCorta, cantidad: 0, costo: 0, sin_precio: false, unidad_no_corresponde: false };
+        const a = insumos.get(clave) || { insumo_id: ing.insumoId, nombre: ing.nombre, categoria: ing.categoria || '', proveedor: ing.proveedor || '', unidad: ing.unidadCorta, cantidad: 0, costo: 0, sin_precio: false, unidad_no_corresponde: false,
+          estado_precio: ing.vigencia ? ing.vigencia.estado : null, texto_precio: ing.vigencia ? ing.vigencia.texto : '', dias_precio: ing.vigencia ? ing.vigencia.dias : null };
         a.cantidad += ing.cantidad;
         a.costo += ing.costo;
         a.sin_precio = a.sin_precio || ing.sinPrecio;
@@ -121,7 +124,9 @@
     };
     const agregarReventa = (id, cantidad) => {
       const rv = P.reventa().find(x => x.id === id);
-      const a = reventa.get(id) || { id, nombre: rv ? rv.nombre : '(producto no encontrado)', categoria: rv ? rv.categoria : '', proveedor: rv ? rv.proveedor : '', cantidad: 0, costo: 0 };
+      const vg = rv && P.vigCosto ? P.vigCosto(rv) : null;
+      const a = reventa.get(id) || { id, nombre: rv ? rv.nombre : '(producto no encontrado)', categoria: rv ? rv.categoria : '', proveedor: rv ? rv.proveedor : '', cantidad: 0, costo: 0,
+        estado_precio: vg ? vg.estado : null, texto_precio: vg ? vg.texto : '', dias_precio: vg ? vg.dias : null };
       a.cantidad += cantidad;
       a.costo += (rv ? rv.costo : 0) * cantidad;
       reventa.set(id, a);
@@ -145,6 +150,20 @@
     lista.total_reventa = lista.reventa.reduce((s, x) => s + x.costo, 0);
     lista.total = lista.total_insumos + lista.total_otros + lista.total_reventa;
     return lista;
+  }
+
+  // precios por revisar en la lista de compras (insumos y reventa). soloVencidosViejos: sin "sin precio"
+  function preciosPorRevisar(lista, soloVencidosViejos) {
+    const ok = e => e && (soloVencidosViejos ? (e === 'vencido' || e === 'viejo') : e !== 'vigente');
+    return [
+      ...lista.insumos.filter(x => ok(x.estado_precio)).map(x => ({ tipo: 'insumo', id: x.insumo_id, nombre: x.nombre, estado: x.estado_precio, dias: x.dias_precio, texto: x.texto_precio })),
+      ...lista.reventa.filter(x => ok(x.estado_precio)).map(x => ({ tipo: 'reventa', id: x.id, nombre: x.nombre, estado: x.estado_precio, dias: x.dias_precio, texto: x.texto_precio })),
+    ];
+  }
+  function avisoPreciosHTML(lista, titulo) {
+    if (!lista.length) return '';
+    return `<div class="vig-aviso" role="status"><b>⚠ ${esc(titulo)}</b><ul>${lista.map(x => `<li>${esc(x.nombre)}${x.tipo === 'reventa' ? ' (reventa)' : ''} — ${V.etiqueta[x.estado] || x.estado}: ${esc(x.texto)}</li>`).join('')}</ul>
+      <span class="cell-muted">El costo se calcula igual, pero estos precios pueden no estar al día. Solo es un aviso.</span></div>`;
   }
 
   function armarSnapshot(nombre, items) {
@@ -172,6 +191,8 @@
       })),
       totales: { costo: r2(t.costo), ingreso: r2(t.ingreso), ganancia: r2(t.ganancia), margen_pct: t.margen === null ? null : r2(t.margen) },
       lista_compras: redondearLista(lista),
+      // insumos y reventa con precio vencido o viejo al momento de aprobar
+      precios_por_revisar: preciosPorRevisar(lista, true),
     };
   }
   // costo e ingreso para la lista: aprobado/cerrado = snapshot; borrador = costos de hoy
@@ -204,6 +225,7 @@
   crearModal('prodModalPlan', 'Plan', `
       <div class="plan-estado-banner" id="planBanner" hidden></div>
       <div class="plan-resumen" id="planResumen" aria-live="polite"></div>
+      <div id="planAvisoVigencia"></div>
       <form id="planForm" novalidate>
         <div class="form-row form-row-split">
           <div><label for="planNombre">Nombre</label><input type="text" id="planNombre" maxlength="120" placeholder="Ej: Panetón navideño 2026"></div>
@@ -458,7 +480,7 @@
         const c = x.categoria || 'Sin categoría';
         if (c !== cat) { cat = c; html += `<tr class="plan-compras-cat"><td colspan="5">${esc(c)}</td></tr>`; }
         const marca = x.sin_precio ? `<span class="${paraImprimir ? 'imp-ambar' : 'prod-aviso'}">sin precio: costo incompleto</span>` : (x.unidad_no_corresponde ? `<span class="${paraImprimir ? 'imp-ambar' : 'prod-aviso'}">la unidad no corresponde: costo incompleto</span>` : '');
-        html += `<tr class="${x.sin_precio || x.unidad_no_corresponde ? 'plan-sin-precio' : ''}"><td data-label="Insumo">${esc(x.nombre)} ${marca}</td><td data-label="Cantidad" class="num">${cantidadTxt(x.cantidad)}</td><td data-label="Unidad">${esc(x.unidad)}</td><td data-label="Costo estimado" class="num">${money(x.costo)}</td><td data-label="Proveedor">${esc(x.proveedor) || '—'}</td></tr>`;
+        html += `<tr class="${x.sin_precio || x.unidad_no_corresponde ? 'plan-sin-precio' : ''}"><td data-label="Insumo">${esc(x.nombre)} ${marca}${paraImprimir ? (vigDe(x) && V.porRevisar(vigDe(x)) && !x.sin_precio ? ` <span class="imp-ambar">(${esc(vigDe(x).texto)})</span>` : '') : (x.sin_precio ? '' : V.insignia(vigDe(x)))}</td><td data-label="Cantidad" class="num">${cantidadTxt(x.cantidad)}</td><td data-label="Unidad">${esc(x.unidad)}</td><td data-label="Costo estimado" class="num">${money(x.costo)}</td><td data-label="Proveedor">${esc(x.proveedor) || '—'}</td></tr>`;
       });
       html += `</tbody><tfoot><tr><td colspan="3">Total insumos</td><td class="num">${money(l.total_insumos)}</td><td></td></tr></tfoot></table>`;
     }
@@ -469,7 +491,7 @@
     }
     if (l.reventa.length) {
       html += '<h5>Reventa y empaque</h5><table class="data-table plan-compras-tabla"><thead><tr><th>Producto</th><th class="num">Cantidad</th><th class="num">Costo</th><th>Proveedor</th></tr></thead><tbody>';
-      html += l.reventa.map(x => `<tr><td data-label="Producto">${esc(x.nombre)}</td><td data-label="Cantidad" class="num">${cantidadTxt(x.cantidad)}</td><td data-label="Costo" class="num">${money(x.costo)}</td><td data-label="Proveedor">${esc(x.proveedor) || '—'}</td></tr>`).join('');
+      html += l.reventa.map(x => `<tr><td data-label="Producto">${esc(x.nombre)}${paraImprimir ? (vigDe(x) && V.porRevisar(vigDe(x)) ? ` <span class="imp-ambar">(${esc(vigDe(x).texto)})</span>` : '') : V.insignia(vigDe(x))}</td><td data-label="Cantidad" class="num">${cantidadTxt(x.cantidad)}</td><td data-label="Costo" class="num">${money(x.costo)}</td><td data-label="Proveedor">${esc(x.proveedor) || '—'}</td></tr>`).join('');
       html += `</tbody><tfoot><tr><td>Total reventa y empaque</td><td></td><td class="num">${money(l.total_reventa)}</td><td></td></tr></tfoot></table>`;
     }
     html += `<p class="plan-compras-total">Total estimado de compras: <b>${money(l.total)}</b></p>`;
@@ -481,7 +503,13 @@
     return listaCompras(editor ? editor.items : []);
   }
   function renderCompras() {
-    $('planComprasContenido').innerHTML = `<p class="field-note">Es lo que necesitas en total para este plan (todavía no se descuenta stock).</p>${comprasHTML(listaActual(), false)}`;
+    const l = listaActual();
+    $('planComprasContenido').innerHTML = `<p class="field-note">Es lo que necesitas en total para este plan (todavía no se descuenta stock).</p>${comprasHTML(l, false)}`;
+    const p = editor && editor.plan;
+    const snap = soloLectura() && p && p.snapshot;
+    $('planAvisoVigencia').innerHTML = snap
+      ? avisoPreciosHTML(Array.isArray(snap.precios_por_revisar) ? snap.precios_por_revisar : [], 'Al aprobar, estos precios estaban por revisar')
+      : avisoPreciosHTML(preciosPorRevisar(l, false), 'Precios por revisar en este plan');
   }
 
   // buscador: Mis productos (recetas), Paquetes (activos), Reventa y empaque (activos)
@@ -604,20 +632,27 @@
     const v = validar();
     if (v) return errorEditor(v);
     const avisos = avisosAprobacion();
+    const precios = preciosPorRevisar(listaCompras(editor.items), true);
+    const hay = avisos.length || precios.length;
     const nombre = $('planNombre').value.trim();
     $('planAprobarError').hidden = true;
-    $('prodModalAprobarTitulo').textContent = avisos.length ? 'Antes de aprobar, revisa esto' : 'Aprobar plan';
-    $('planAprobarContenido').innerHTML = avisos.length
-      ? `<p>Estos productos tienen margen menor a ${M.MARGEN_MINIMO} %, costo incompleto o no tienen precio:</p>
+    $('prodModalAprobarTitulo').textContent = hay ? 'Antes de aprobar, revisa esto' : 'Aprobar plan';
+    const seccionPrecios = precios.length ? `<h4 class="plan-avisos-titulo">Precios por revisar</h4>
+        <ul class="plan-avisos">${precios.map(x => `<li><b>${esc(x.nombre)}</b>${x.tipo === 'reventa' ? ' (reventa)' : ''} — ${V.etiqueta[x.estado]}: ${esc(x.texto)}</li>`).join('')}</ul>` : '';
+    $('planAprobarContenido').innerHTML = !avisos.length && precios.length
+      ? `${seccionPrecios}<p class="field-note">Esto solo te informa: no cambia ningún precio. Si apruebas, queda anotado en el plan qué precios estaban por revisar.</p>`
+      : avisos.length
+      ? `${seccionPrecios ? '' : ''}<p>Estos productos tienen margen menor a ${M.MARGEN_MINIMO} %, costo incompleto o no tienen precio:</p>
         <ul class="plan-avisos">${avisos.map(f => {
           const sug = M.precioSugerido(f.costoUnit);
           return `<li><b>${esc(f.nombre)}</b> — ${f.precio === null ? 'sin precio de venta' : `margen ${pct(f.margen)} (precio ${money(f.precio)})`}${f.incompleto ? ' · <span class="prod-alerta">costo incompleto</span>' : ''}
             ${sug ? `<div class="cell-muted">Precio sugerido para ${M.MARGEN_OBJETIVO} %: <b>${money(sug)}</b></div>` : ''}</li>`;
         }).join('')}</ul>
+        ${seccionPrecios}
         <p class="field-note">Esto solo te informa: no cambia ningún precio. Si apruebas, el plan queda guardado tal cual.</p>`
       : `<p>¿Aprobar el plan «${esc(nombre)}»? Quedarán guardados los costos, precios y la lista de compras de este momento, y para cambiarlo tendrás que reabrirlo.</p>`;
-    $('planAprobarSi').textContent = avisos.length ? 'Aprobar de todas formas' : 'Aprobar plan';
-    $('planAprobarVolver').textContent = avisos.length ? 'Volver a revisar' : 'Volver';
+    $('planAprobarSi').textContent = hay ? 'Aprobar de todas formas' : 'Aprobar plan';
+    $('planAprobarVolver').textContent = hay ? 'Volver a revisar' : 'Volver';
     abrirModal('prodModalAprobar');
   });
   $('planAprobarVolver').addEventListener('click', () => cerrarModal('prodModalAprobar'));

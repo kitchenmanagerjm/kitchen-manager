@@ -17,6 +17,26 @@
 
   // ---------------- márgenes (definidos una sola vez en app.js) ----------------
   const { MARGEN_MINIMO, MARGEN_OBJETIVO, margenSobrePrecio, precioSugerido, nivelMargen } = window.kmMargenes;
+  const V = window.kmVigencia; // vigencia de precios (misma regla que Insumos)
+  const vigCosto = r => V.estado(r.costo, r.costoFecha, r.costoHasta);
+  // insumos (de las recetas) y productos de reventa con precio/costo por revisar en una lista de ítems
+  function porRevisarDeItems(items, recetasMap) {
+    const vistos = new Set(), lista = [];
+    items.forEach(it => {
+      if (it.recetaId) {
+        const r = recetasMap.get(it.recetaId);
+        (r && r.porRevisar || []).forEach(x => { if (!vistos.has('i' + x.insumoId)) { vistos.add('i' + x.insumoId); lista.push({ nombre: x.nombre, estado: x.estado, texto: x.texto }); } });
+      } else if (it.reventaId && !vistos.has('v' + it.reventaId)) {
+        const p = reventa.find(x => x.id === it.reventaId) || reventaExtra.get(it.reventaId);
+        if (p) { const e = vigCosto(p); if (V.porRevisar(e)) { vistos.add('v' + it.reventaId); lista.push({ nombre: `${p.nombre} (reventa)`, estado: e.estado, texto: e.texto }); } }
+      }
+    });
+    return lista;
+  }
+  function avisoPorRevisarHTML(lista) {
+    if (!lista.length) return '';
+    return `<div class="vig-aviso" role="status"><b>⚠ Precios por revisar en este paquete</b><ul>${lista.map(x => `<li>${esc(x.nombre)} — ${V.etiqueta[x.estado]}: ${esc(x.texto)}</li>`).join('')}</ul><span class="cell-muted">El costo se calcula igual, pero estos precios pueden no estar al día.</span></div>`;
+  }
   const TIEMPO_LIMITE_MS = 15000;
   const CATEGORIAS_SUGERIDAS = ['Bebidas', 'Extras', 'Empaque', 'Otros'];
 
@@ -77,6 +97,8 @@
     precioVenta: f.precio_venta === null || f.precio_venta === undefined ? null : Number(f.precio_venta),
     proveedor: f.proveedor || '', notas: f.notas || '', activo: f.activo !== false, deletedAt: f.deleted_at || null,
     disponibleCaja: !!f.disponible_caja, cajaConfirmado: !!f.disponible_caja,
+    costoFecha: f.costo_fecha ? String(f.costo_fecha).slice(0, 10) : null,
+    costoHasta: f.costo_vigente_hasta ? String(f.costo_vigente_hasta).slice(0, 10) : null,
   });
   const filaAPaquete = (f, items) => ({
     id: f.id, nombre: f.nombre || '', descripcion: f.descripcion || '',
@@ -223,6 +245,12 @@
           <div><label for="prodRvPrecio">Precio de venta (opcional, Bs)</label><input type="text" inputmode="decimal" id="prodRvPrecio" placeholder="Vacío = sin precio"></div>
         </div>
         <div class="prod-calculo" id="prodRvCalculo" aria-live="polite"></div>
+        <div class="form-row form-row-split vig-form">
+          <div><label>Costo desde</label><p class="vig-desde" id="prodRvCostoDesde">—</p>
+            <button type="button" class="btn btn-ghost btn-sm" id="prodRvConfirmarCosto" hidden>Confirmar costo vigente</button></div>
+          <div><label for="prodRvVigenteHasta">Vigente hasta (opcional)</label><input type="date" id="prodRvVigenteHasta">
+            <p class="field-note">Después de esa fecha el costo aparece como vencido. Al cambiar el costo, se reinicia sola.</p></div>
+        </div>
         <div class="form-row"><label for="prodRvNotas">Notas (opcional)</label><textarea id="prodRvNotas" rows="2"></textarea></div>
         <p class="auth-error" id="prodRvError" role="alert" hidden></p>
       </form>`,
@@ -256,6 +284,7 @@
           <div class="prod-usar-sugerido"><button type="button" class="btn btn-ghost" id="prodPqUsarSugerido">Usar precio sugerido</button></div>
         </div>
         <div class="prod-calculo" id="prodPqCalculo" aria-live="polite"></div>
+        <div id="prodPqVigencia"></div>
         <div class="form-row"><label for="prodPqNotas">Notas (opcional)</label><textarea id="prodPqNotas" rows="2"></textarea></div>
         <p class="auth-error" id="prodPqError" role="alert" hidden></p>
       </form>`,
@@ -311,7 +340,7 @@
         <td data-label="Producto" class="cell-nombre">${esc(r.nombre)}${r.notas ? `<div class="cell-muted prod-notas">${esc(r.notas)}</div>` : ''}</td>
         <td data-label="Categoría">${esc(r.categoria) || '<span class="cell-muted">—</span>'}</td>
         <td data-label="Proveedor">${esc(r.proveedor) || '<span class="cell-muted">—</span>'}</td>
-        <td data-label="Costo" class="num">${money(r.costo)}</td>
+        <td data-label="Costo" class="num">${money(r.costo)} ${V.insignia(vigCosto(r))}</td>
         <td data-label="Precio" class="num">${r.precioVenta === null ? `<span class="cell-muted">Sin precio de venta</span>${sug ? `<div class="prod-sugerido">Sugerido ${money(sug)}</div>` : ''}` : money(r.precioVenta)}</td>
         <td data-label="Margen">${badgeMargen(m)}${nivelMargen(m) === 'bajo' ? ' <span class="prod-alerta">Margen bajo</span>' : ''}</td>
         <td data-label="Estado"><span class="usuario-estado ${r.activo ? 'activo' : 'inactivo'}">${r.activo ? 'Activo' : 'Inactivo'}</span></td>
@@ -342,11 +371,39 @@
     $('prodRvCosto').value = r ? String(r.costo).replace('.', ',') : '';
     $('prodRvPrecio').value = r && r.precioVenta !== null ? String(r.precioVenta).replace('.', ',') : '';
     $('prodRvNotas').value = r ? r.notas : '';
+    $('prodRvVigenteHasta').value = r && r.costoHasta ? r.costoHasta : '';
+    delete $('prodRvVigenteHasta').dataset.tocado;
+    pintarCostoDesde();
     $('prodListaCategorias').innerHTML = categoriasReventa().map(c => `<option value="${esc(c)}">`).join('');
     calculoReventa();
     abrirModal('prodModalReventa');
     $('prodRvNombre').focus();
   }
+  function pintarCostoDesde() {
+    const r = reventaEditando ? reventa.find(x => x.id === reventaEditando) : null;
+    $('prodRvConfirmarCosto').hidden = !r;
+    if (!r) { $('prodRvCostoDesde').textContent = 'Se fija sola al guardar.'; return; }
+    const e = vigCosto(r);
+    $('prodRvCostoDesde').innerHTML = `${r.costoFecha ? fechaCorta(r.costoFecha) : 'Sin fecha'} ${V.insignia(e)} <span class="cell-muted">${esc(e.texto)}</span>`;
+  }
+  // confirma que el costo sigue vigente: costo_fecha = hoy (explícita), sin cambiar el costo
+  $('prodRvVigenteHasta').addEventListener('input', e => { e.target.dataset.tocado = '1'; });
+  $('prodRvConfirmarCosto').addEventListener('click', async () => {
+    const r = reventaEditando ? reventa.find(x => x.id === reventaEditando) : null;
+    if (!r) return;
+    const b = $('prodRvConfirmarCosto');
+    b.disabled = true;
+    try {
+      await ejecutar(sb().from('productos_reventa').update({ costo_fecha: V.hoy() }).eq('id', r.id));
+      r.costoFecha = V.hoy();
+      pintarCostoDesde();
+      aviso('Costo confirmado como vigente hoy');
+      cargar();
+    } catch (err) {
+      console.warn('Producción: no se pudo confirmar el costo', err);
+      aviso(`No se pudo confirmar el costo: ${err.message || err}`);
+    } finally { b.disabled = false; }
+  });
   function calculoReventa() {
     const costo = num($('prodRvCosto').value);
     const precio = num($('prodRvPrecio').value);
@@ -383,6 +440,8 @@
       nombre, categoria: $('prodRvCategoria').value.trim() || null, proveedor: $('prodRvProveedor').value.trim() || null,
       costo, precio_venta: precio, margen_pct: m === null ? null : Math.round(m * 100) / 100, notas: $('prodRvNotas').value.trim() || null,
     };
+    // nunca se manda costo_fecha (la base la fija sola si cambia el costo); vigente hasta solo si se tocó
+    if ($('prodRvVigenteHasta').dataset.tocado) datos.costo_vigente_hasta = $('prodRvVigenteHasta').value || null;
     const btn = $('prodRvGuardar');
     guardandoReventa = true; btn.disabled = true;
     try {
@@ -564,12 +623,14 @@
       return `<tr>
         <td data-label="Producto">${esc(inf.nombre)} <span class="cell-muted prod-grupo">${inf.grupo === 'Mis productos' ? 'Mi producto' : 'Reventa'}</span>
           ${inf.incompleto ? '<div class="prod-alerta">Este producto tiene costo incompleto</div>' : ''}
-          ${inf.sinPrecioVenta ? '<div class="prod-aviso">Sin precio de venta</div>' : ''}</td>
+          ${inf.sinPrecioVenta ? '<div class="prod-aviso">Sin precio de venta</div>' : ''}
+          ${porRevisarDeItems([it], recetasMap).length ? `<div class="prod-aviso">⚠ ${porRevisarDeItems([it], recetasMap).length} precio(s) por revisar</div>` : ''}</td>
         <td data-label="Cantidad" class="num"><input type="text" inputmode="decimal" class="prod-cantidad" data-pq-cant="${i}" value="${String(it.cantidad).replace('.', ',')}" aria-label="Cantidad de ${esc(inf.nombre)}"></td>
         <td data-label="Costo unit." class="num">${money(inf.costo)}</td>
         <td data-label="Subtotal" class="num">${money(inf.costo * (Number(it.cantidad) || 0))}</td>
         <td class="col-actions"><button type="button" class="btn btn-ghost btn-sm" data-pq-quitar="${i}" aria-label="Quitar ${esc(inf.nombre)}">Quitar</button></td></tr>`;
     }).join('') : '<tr><td colspan="5" class="cell-muted">Todavía no hay productos: búscalos arriba para agregarlos.</td></tr>';
+    $('prodPqVigencia').innerHTML = avisoPorRevisarHTML(porRevisarDeItems(editor.items, recetasMap));
     calculoPaquete();
   }
   function calculoPaquete() {
@@ -682,7 +743,8 @@
       }));
       editor.esNuevo = false;
       cerrarModal('prodModalPaquete');
-      aviso(esNuevo ? 'Paquete creado' : 'Paquete actualizado');
+      const nRevisar = porRevisarDeItems(editor.items, new Map(recetasCosto().map(r => [r.id, r]))).length;
+      aviso((esNuevo ? 'Paquete creado' : 'Paquete actualizado') + (nRevisar ? `. Ojo: ${nRevisar} precio(s) por revisar.` : ''));
       await cargar();
     } catch (e) {
       console.warn('Producción: no se pudo guardar el paquete', e);
@@ -711,7 +773,7 @@
   const alCargar = [];
   window.kmProduccion = {
     esc, money, pct, num, norm, fechaCorta, aviso, esAdmin, ejecutar, badgeMargen, crearModal, abrirModal, cerrarModal,
-    recetasCosto, infoItem, costoPaquete, textoCupo,
+    recetasCosto, infoItem, costoPaquete, textoCupo, vigCosto,
     reventa: () => reventa,
     paquetes: () => paquetes,
     cargado: () => cargado,

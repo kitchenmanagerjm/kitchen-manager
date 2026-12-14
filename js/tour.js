@@ -75,6 +75,11 @@
       texto: 'Empieza por aquí: cada ingrediente que compras, con su unidad, precio y merma. Ese precio es la base de todos los costos de tus recetas.',
     },
     {
+      vista: 'insumos', objetivo: '#btnVigenciaInsumos',
+      titulo: 'Revisa la vigencia de precios',
+      texto: 'Cada precio guarda desde cuándo rige. 🟠 Viejo: más de 30 días o sin fecha; 🔴 Vencido: pasó su «Vigente hasta». Con «Precios por revisar» ves solo esos y, en cada insumo, «Confirmar precio vigente» deja la fecha en hoy. La app solo avisa: nunca cambia un precio.',
+    },
+    {
       vista: 'insumos', objetivo: '#tablaInsumos',
       titulo: 'Tu lista de insumos',
       texto: 'Aquí ves todos tus insumos; búscalos o fíltralos por categoría. Con los íconos de Acciones los editas o ves su historial de precios.',

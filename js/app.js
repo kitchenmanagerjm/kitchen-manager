@@ -725,6 +725,8 @@
       proveedor: fila.proveedor || '',
       mermaPct: Number(fila.merma_pct) || 0,
       actualizado: fila.updated_at || fila.created_at || null,
+      precioFecha: soloFecha(fila.precio_fecha),
+      precioHasta: soloFecha(fila.precio_vigente_hasta),
     };
   }
 
@@ -824,8 +826,9 @@
     return true;
   }
 
-  async function crearInsumoEnSupabase(id, data, actualizado) {
+  async function crearInsumoEnSupabase(id, data, actualizado, extra) {
     const { error } = await window.supabaseClient.from('insumos').insert({
+      ...(extra || {}),
       id,
       user_id: window.SUPABASE_USER_ID,
       nombre: data.nombre,
@@ -839,8 +842,9 @@
     if (error) throw error;
   }
 
-  async function actualizarInsumoEnSupabase(id, data, actualizado) {
+  async function actualizarInsumoEnSupabase(id, data, actualizado, extra) {
     const { error } = await window.supabaseClient.from('insumos').update({
+      ...(extra || {}),
       nombre: data.nombre,
       categoria: data.categoria,
       unidad: data.unidad,
@@ -850,6 +854,29 @@
       updated_at: actualizado,
     }).eq('id', id);
     if (error) throw error;
+  }
+
+  // relee las fechas de vigencia que puso la base (precio_fecha cambia sola con el precio)
+  async function releerVigenciaInsumo(id) {
+    try {
+      const { data, error } = await window.supabaseClient.from('insumos').select('precio_fecha, precio_vigente_hasta').eq('id', id).maybeSingle();
+      if (error || !data) return;
+      const i = insumos.find(x => x.id === id);
+      if (i) { i.precioFecha = soloFecha(data.precio_fecha); i.precioHasta = soloFecha(data.precio_vigente_hasta); }
+    } catch (e) { /* se queda con lo que había */ }
+  }
+  async function actualizarVigenciaInsumos(ids, campos) {
+    const { error } = await window.supabaseClient.from('insumos').update(campos).in('id', ids);
+    if (error) throw error;
+    ids.forEach(id => {
+      const i = insumos.find(x => x.id === id);
+      if (!i) return;
+      if ('precio_fecha' in campos) i.precioFecha = campos.precio_fecha;
+      if ('precio_vigente_hasta' in campos) i.precioHasta = campos.precio_vigente_hasta;
+    });
+    saveInsumos();
+    renderInsumos();
+    renderRecetas();
   }
 
   async function marcarInsumoEliminadoEnSupabase(id) {
@@ -1011,6 +1038,7 @@
     precio: i => i.precio || 0,
     merma: i => i.mermaPct || 0,
     actualizado: i => i.actualizado || '',
+    precioFecha: i => i.precioFecha || '',
   };
   let ordenInsumosColumna = 'nombre';
   let ordenInsumosDireccion = 'asc';
@@ -1026,7 +1054,7 @@
   }
 
   const ETIQUETA_ORDEN_INSUMOS = {
-    nombre: 'Nombre', categoria: 'Categoría', unidad: 'Unidad', precio: 'Precio', merma: 'Merma', actualizado: 'Actualizado',
+    nombre: 'Nombre', categoria: 'Categoría', unidad: 'Unidad', precio: 'Precio', merma: 'Merma', actualizado: 'Actualizado', precioFecha: 'Precio desde',
   };
 
   function actualizarIndicadoresOrdenInsumos() {
@@ -1081,14 +1109,54 @@
     return valor === FILTRO_SIN_CATEGORIA ? !cat : cat === valor;
   }
 
+  let soloPreciosPorRevisar = false;
+  const seleccionInsumos = new Set();
   function insumosFiltrados() {
     const term = document.getElementById('buscarInsumo').value.trim().toLowerCase();
     const cat = document.getElementById('filtroCategoriaInsumo').value;
     return insumos.filter(i =>
       (!term || i.nombre.toLowerCase().includes(term) || (i.categoria || '').toLowerCase().includes(term)) &&
-      cumpleFiltroCategoria(i, cat)
+      cumpleFiltroCategoria(i, cat) &&
+      (!soloPreciosPorRevisar || porRevisarVigencia(vigenciaInsumo(i)))
     ).sort(compararInsumos);
   }
+  // franja "X vencidos · Y viejos · Z sin precio" y botón del filtro con su contador
+  function renderVigenciaInsumos() {
+    const cuenta = { vencido: 0, viejo: 0, sinprecio: 0 };
+    insumos.forEach(i => { const e = vigenciaInsumo(i).estado; if (e in cuenta) cuenta[e]++; });
+    const total = cuenta.vencido + cuenta.viejo + cuenta.sinprecio;
+    const franja = document.getElementById('insumosVigenciaFranja');
+    franja.hidden = !total;
+    franja.innerHTML = total ? `⚠ <b>${cuenta.vencido}</b> precio${cuenta.vencido === 1 ? '' : 's'} vencido${cuenta.vencido === 1 ? '' : 's'} · <b>${cuenta.viejo}</b> viejo${cuenta.viejo === 1 ? '' : 's'} · <b>${cuenta.sinprecio}</b> sin precio <span class="vig-franja-accion">${soloPreciosPorRevisar ? 'Mostrando solo estos · tocar para ver todos' : 'Tocar para verlos'}</span>` : '';
+    const btn = document.getElementById('btnVigenciaInsumos');
+    btn.textContent = `⚠ Precios por revisar (${total})`;
+    btn.classList.toggle('activo', soloPreciosPorRevisar);
+    btn.setAttribute('aria-pressed', soloPreciosPorRevisar ? 'true' : 'false');
+    // acción masiva sobre los seleccionados
+    [...seleccionInsumos].forEach(id => { if (!insumos.some(i => i.id === id)) seleccionInsumos.delete(id); });
+    const barra = document.getElementById('insumosMasivo');
+    barra.hidden = seleccionInsumos.size === 0;
+    document.getElementById('insumosMasivoCuenta').textContent = `${seleccionInsumos.size} seleccionado${seleccionInsumos.size === 1 ? '' : 's'}`;
+  }
+  function alternarFiltroVigencia() { soloPreciosPorRevisar = !soloPreciosPorRevisar; renderInsumos(); }
+  document.getElementById('btnVigenciaInsumos').addEventListener('click', alternarFiltroVigencia);
+  document.getElementById('insumosVigenciaFranja').addEventListener('click', alternarFiltroVigencia);
+  document.getElementById('insumosVigenciaFranja').addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); alternarFiltroVigencia(); } });
+  document.getElementById('btnMasivoConfirmar').addEventListener('click', async () => {
+    const ids = [...seleccionInsumos];
+    if (!ids.length || !confirm(`¿Confirmar que el precio de ${ids.length} insumo(s) sigue vigente hoy? No cambia ningún precio.`)) return;
+    try { await actualizarVigenciaInsumos(ids, { precio_fecha: hoyVigencia() }); seleccionInsumos.clear(); renderInsumos(); showToast(`Precio confirmado en ${ids.length} insumo(s)`); }
+    catch (err) { console.warn(err); showToast(`No se pudo guardar: ${err.message || err}`); }
+  });
+  document.getElementById('btnMasivoHasta').addEventListener('click', async () => {
+    const ids = [...seleccionInsumos];
+    const hasta = document.getElementById('insumosMasivoFecha').value;
+    if (!ids.length) return;
+    if (!hasta) { showToast('Elige la fecha de "Vigente hasta".'); return; }
+    try { await actualizarVigenciaInsumos(ids, { precio_vigente_hasta: hasta }); seleccionInsumos.clear(); renderInsumos(); showToast(`Vigente hasta ${fechaCorta(hasta)} en ${ids.length} insumo(s)`); }
+    catch (err) { console.warn(err); showToast(`No se pudo guardar: ${err.message || err}`); }
+  });
+  document.getElementById('btnMasivoLimpiar').addEventListener('click', () => { seleccionInsumos.clear(); renderInsumos(); });
 
   function renderInsumos() {
     poblarFiltroCategoria(document.getElementById('filtroCategoriaInsumo'), insumos);
@@ -1096,11 +1164,12 @@
     actualizarIndicadoresOrdenInsumos();
 
     tbodyInsumos.innerHTML = filtrados.map(i => `
-      <tr>
-        <td class="cell-nombre">${esc(i.nombre)}</td>
+      <tr class="${porRevisarVigencia(vigenciaInsumo(i)) ? 'insumo-por-revisar' : ''}">
+        <td class="cell-nombre"><input type="checkbox" class="insumo-sel" data-sel-insumo="${i.id}" ${seleccionInsumos.has(i.id) ? 'checked' : ''} aria-label="Seleccionar ${esc(i.nombre)}">${esc(i.nombre)}</td>
         <td>${esc(i.categoria) || '<span class="cell-muted">Sin categoría</span>'}</td>
         <td>${UNITS[i.unidad] ? UNITS[i.unidad].label : esc(i.unidad)}</td>
-        <td>${money(i.precio)}</td>
+        <td>${money(i.precio)} ${insigniaVigenciaHTML(vigenciaInsumo(i))}</td>
+        <td class="cell-muted cell-nowrap">${i.precioFecha ? fechaCorta(i.precioFecha) : 'Sin fecha'}${i.precioHasta ? `<div class="vig-hasta">hasta ${fechaCorta(i.precioHasta)}</div>` : ''}</td>
         <td>${i.mermaPct > 0 ? `${i.mermaPct}% <span class="cell-muted">(efectivo: ${money(costoEfectivoInsumo(i))})</span>` : '<span class="cell-muted">—</span>'}</td>
         <td class="cell-muted">${fecha(i.actualizado)}</td>
         <td class="col-actions">
@@ -1113,6 +1182,11 @@
 
     emptyInsumos.hidden = insumos.length !== 0;
     renderStatsInsumos();
+    renderVigenciaInsumos();
+    tbodyInsumos.querySelectorAll('[data-sel-insumo]').forEach(c => c.addEventListener('change', () => {
+      if (c.checked) seleccionInsumos.add(c.dataset.selInsumo); else seleccionInsumos.delete(c.dataset.selInsumo);
+      renderVigenciaInsumos();
+    }));
 
     tbodyInsumos.querySelectorAll('[data-historial-insumo]').forEach(b =>
       b.addEventListener('click', () => abrirHistorialPrecios(b.getAttribute('data-historial-insumo'))));
@@ -1210,14 +1284,48 @@
       document.getElementById('insumoPrecio').value = i.precio;
       document.getElementById('insumoProveedor').value = i.proveedor || '';
       document.getElementById('insumoMerma').value = i.mermaPct || 0;
+      document.getElementById('insumoVigenteHasta').value = i.precioHasta || '';
     } else {
       document.getElementById('modalInsumoTitulo').textContent = 'Nuevo insumo';
       document.getElementById('insumoId').value = '';
       document.getElementById('insumoMerma').value = 0;
+      document.getElementById('insumoVigenteHasta').value = '';
     }
+    delete document.getElementById('insumoVigenteHasta').dataset.tocado;
+    pintarVigenciaFormInsumo();
     updateInsumoHint();
     openModal('modalInsumo');
   }
+
+  // "Precio desde" (solo lectura, de precio_fecha) y estado del precio en el formulario
+  function pintarVigenciaFormInsumo() {
+    const id = document.getElementById('insumoId').value;
+    const i = id ? insumos.find(x => x.id === id) : null;
+    const el = document.getElementById('insumoPrecioDesde');
+    document.getElementById('btnConfirmarPrecioInsumo').hidden = !i;
+    if (!i) { el.textContent = 'Se fija sola al guardar.'; return; }
+    const e = vigenciaInsumo(i);
+    el.innerHTML = `${i.precioFecha ? fechaCorta(i.precioFecha) : 'Sin fecha'} ${insigniaVigenciaHTML(e)} <span class="cell-muted">${esc(e.texto)}</span>`;
+  }
+  document.getElementById('insumoVigenteHasta').addEventListener('input', e => { e.target.dataset.tocado = '1'; });
+  // confirma que el precio sigue vigente: precio_fecha = hoy (explícita, para que la base no la
+  // pise). No cambia el precio ni "vigente hasta".
+  document.getElementById('btnConfirmarPrecioInsumo').addEventListener('click', async () => {
+    const id = document.getElementById('insumoId').value;
+    if (!id) return;
+    const b = document.getElementById('btnConfirmarPrecioInsumo');
+    b.disabled = true;
+    try {
+      await actualizarVigenciaInsumos([id], { precio_fecha: hoyVigencia() });
+      pintarVigenciaFormInsumo();
+      showToast('Precio confirmado como vigente hoy');
+    } catch (err) {
+      console.warn(err);
+      showToast(`No se pudo confirmar el precio: ${err.message || err}`);
+    } finally {
+      b.disabled = false;
+    }
+  });
 
   function updateInsumoHint() {
     const unidad = document.getElementById('insumoUnidad').value;
@@ -1250,17 +1358,23 @@
     const btnGuardar = document.querySelector('#formInsumo button[type="submit"]');
     btnGuardar.disabled = true;
     const actualizado = new Date().toISOString();
+    // nunca se manda precio_fecha (la base la fija sola si cambia el precio); "vigente hasta"
+    // solo si el usuario tocó ese campo
+    const campoHasta = document.getElementById('insumoVigenteHasta');
+    const extra = campoHasta.dataset.tocado ? { precio_vigente_hasta: campoHasta.value || null } : {};
     try {
       if (id) {
-        await actualizarInsumoEnSupabase(id, data, actualizado);
+        await actualizarInsumoEnSupabase(id, data, actualizado, extra);
         const i = insumos.find(x => x.id === id);
         Object.assign(i, data, { actualizado });
+        await releerVigenciaInsumo(id);
         showToast('Insumo actualizado');
       } else {
         // uuid real (no el uid() local) porque insumos.id en Supabase es de tipo uuid.
         const nuevoId = crypto.randomUUID();
-        await crearInsumoEnSupabase(nuevoId, data, actualizado);
-        insumos.push({ id: nuevoId, ...data, actualizado });
+        await crearInsumoEnSupabase(nuevoId, data, actualizado, extra);
+        insumos.push({ id: nuevoId, ...data, actualizado, precioFecha: null, precioHasta: extra.precio_vigente_hasta || null });
+        await releerVigenciaInsumo(nuevoId);
         showToast('Insumo creado');
       }
       saveInsumos();
@@ -1341,6 +1455,68 @@
     return 'bueno';
   }
   window.kmMargenes = { MARGEN_MINIMO, MARGEN_OBJETIVO, margenSobrePrecio, precioSugerido: precioSugeridoMargen, nivelMargen };
+  // =========================================================
+  //  VIGENCIA DE PRECIOS — una sola regla para toda la app (window.kmVigencia)
+  //  precio_fecha / costo_fecha: desde cuándo rige (la base la pone sola al cambiar el precio).
+  //  precio_vigente_hasta / costo_vigente_hasta: fecha límite opcional elegida por el usuario.
+  //  "Hoy" es la fecha local del navegador (hora de Bolivia), nunca UTC. Solo se avisa: nunca
+  //  se bloquea ni se cambia un precio.
+  // =========================================================
+  const DIAS_PRECIO_VIEJO = 30;
+  function hoyVigencia() {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  }
+  const soloFecha = v => (v ? String(v).slice(0, 10) : null);
+  function diasEntreFechas(desde, hasta) {
+    const [a1, a2, a3] = desde.split('-').map(Number), [b1, b2, b3] = hasta.split('-').map(Number);
+    return Math.round((Date.UTC(b1, b2 - 1, b3) - Date.UTC(a1, a2 - 1, a3)) / 86400000);
+  }
+  const textoDias = n => `${n} día${n === 1 ? '' : 's'}`;
+  const ddmm = iso => { const [, m, d] = iso.split('-'); return `${d}/${m}`; };
+  // { estado: 'sinprecio' | 'vencido' | 'viejo' | 'vigente', dias, texto }
+  function estadoVigencia(precio, fecha, hasta, hoy) {
+    const h = soloFecha(hoy) || hoyVigencia(), f = soloFecha(fecha), v = soloFecha(hasta);
+    const dias = f ? diasEntreFechas(f, h) : null;
+    if (!(Number(precio) > 0)) return { estado: 'sinprecio', dias, texto: 'Sin precio' };
+    if (v && v < h) { const d = diasEntreFechas(v, h); return { estado: 'vencido', dias: d, texto: `Vencido hace ${textoDias(d)}` }; }
+    if (!v && (dias === null || dias > DIAS_PRECIO_VIEJO)) return { estado: 'viejo', dias, texto: dias === null ? 'Precio sin fecha' : `Precio de hace ${textoDias(dias)}` };
+    if (v) return { estado: 'vigente', dias, texto: `Vigente hasta ${ddmm(v)}` };
+    return { estado: 'vigente', dias, texto: dias === 0 ? 'Precio de hoy' : `Precio de hace ${textoDias(dias)}` };
+  }
+  const porRevisarVigencia = e => !!e && e.estado !== 'vigente';
+  // insignia: 🔴 Vencido / 🟠 Viejo / ⚪ Sin precio (nada si está vigente). Al tocarla muestra el texto.
+  function insigniaVigenciaHTML(e) {
+    if (!e || e.estado === 'vigente') return '';
+    const et = { vencido: '🔴 Vencido', viejo: '🟠 Viejo', sinprecio: '⚪ Sin precio' }[e.estado];
+    return `<button type="button" class="vig-insignia vig-${e.estado}" title="${esc(e.texto)}" data-vig-texto="${esc(e.texto)}">${et}</button>`;
+  }
+  const ETIQUETA_VIGENCIA = { vencido: 'Vencido', viejo: 'Viejo', sinprecio: 'Sin precio', vigente: 'Vigente' };
+  window.kmVigencia = { DIAS_PRECIO_VIEJO, hoy: hoyVigencia, estado: estadoVigencia, porRevisar: porRevisarVigencia, insignia: insigniaVigenciaHTML, etiqueta: ETIQUETA_VIGENCIA };
+  document.addEventListener('click', e => {
+    const b = e.target.closest('.vig-insignia');
+    if (b) { e.preventDefault(); showToast(b.dataset.vigTexto); }
+  });
+  const vigenciaInsumo = i => estadoVigencia(i.precio, i.precioFecha, i.precioHasta);
+  // insumos de una receta con precio vencido, viejo o sin precio (sin repetir)
+  function insumosPorRevisar(ingredientes) {
+    const vistos = new Set(), lista = [];
+    (ingredientes || []).forEach(ing => {
+      const i = insumos.find(x => x.id === ing.insumoId);
+      if (!i || vistos.has(i.id)) return;
+      vistos.add(i.id);
+      const e = vigenciaInsumo(i);
+      if (porRevisarVigencia(e)) lista.push({ insumoId: i.id, nombre: i.nombre, ...e });
+    });
+    return lista;
+  }
+  function avisoVigenciaHTML(lista, titulo) {
+    if (!lista.length) return '';
+    return `<div class="vig-aviso" role="status"><b>⚠ ${esc(titulo || 'Precios por revisar')}</b>
+      <ul>${lista.map(x => `<li>${esc(x.nombre)} — ${ETIQUETA_VIGENCIA[x.estado]}: ${esc(x.texto)}</li>`).join('')}</ul>
+      <span class="cell-muted">El costo se calcula igual, pero estos precios pueden no estar al día.</span></div>`;
+  }
+
   function pctMargenPrecio(c) { const m = margenSobrePrecio(c.precioReferencia, c.costoPorPlato); return m === null ? '—' : pct(m); }
 
   function calcReceta(r) {
@@ -1817,6 +1993,7 @@
             </div>
             <span class="badge ${margenBadgeClass(c.margenReal)}" title="Recargo sobre costo">${pct(c.margenReal)} recargo</span>
           </div>
+          ${(() => { const rv = insumosPorRevisar(r.ingredientes); return rv.length ? `<div class="vig-receta" title="${esc(rv.map(x => `${x.nombre}: ${x.texto}`).join(' · '))}">⚠ precios por revisar (${rv.length})</div>` : ''; })()}
           ${c.faltantes.length ? `<div class="summary-warning" style="margin:0">⚠ Ingrediente(s) eliminado(s): ${esc(c.faltantes.join(', '))}</div>` : ''}
           <div class="recipe-card-metrics">
             <div>Costo/plato<b>${money(c.costoPorPlato)}</b></div>
@@ -2268,6 +2445,19 @@
       const costo = c.costosAdicionales[idx];
       tr.querySelector('.costo-costo').textContent = costo ? money(costo.costo) : money(0);
     });
+
+    // precios por revisar: aviso arriba y filas marcadas (el costo se sigue mostrando)
+    const revisar = insumosPorRevisar(r.ingredientes);
+    const idsRevisar = new Set(revisar.map(x => x.insumoId));
+    Array.from(tbodyIngredientes.querySelectorAll('.ingredient-row')).forEach((tr, idx) => {
+      const d = c.detalle[idx];
+      const marcar = !!d && idsRevisar.has(d.insumoId);
+      tr.classList.toggle('ing-por-revisar', marcar);
+      const celda = tr.querySelector('.ing-costo');
+      const ins = marcar ? insumos.find(x => x.id === d.insumoId) : null;
+      if (ins) celda.innerHTML = `${money(d.costo)} ${insigniaVigenciaHTML(vigenciaInsumo(ins))}`;
+    });
+    document.getElementById('recetaAvisoVigencia').innerHTML = avisoVigenciaHTML(revisar, 'Hay ingredientes con precios por revisar');
 
     const resumen = document.getElementById('resumenReceta');
     resumen.innerHTML = `
@@ -7286,6 +7476,8 @@
         <li>Ejemplo: cebolla a Bs 7/kg con 10% de merma → costo efectivo ≈ Bs 7,78/kg.</li>
         <li>Por defecto es 0% — no cambia nada hasta que tú lo configures.</li>
       </ul>
+      <h4>Vigencia de precios</h4>
+      <p>Cada precio guarda <strong>desde cuándo rige</strong> (se actualiza solo cuando cambias el precio). Un precio es <strong>🟠 Viejo</strong> si tiene más de ${DIAS_PRECIO_VIEJO} días o no tiene fecha, y <strong>🔴 Vencido</strong> si pasó su fecha «Vigente hasta». Toca la insignia para ver el detalle. Con «⚠ Precios por revisar» ves solo esos; en el insumo, «Confirmar precio vigente» deja la fecha en hoy sin cambiar el precio. También puedes marcar varios y confirmarlos juntos o ponerles «Vigente hasta». La app solo avisa: nunca cambia un precio.</p>
       <h4>Papelera</h4>
       <p>Los insumos eliminados van a la Papelera antes de borrarse definitivo — puedes restaurarlos desde ahí.</p>
     `,
@@ -8675,7 +8867,8 @@
         showToast('El archivo no tiene el formato esperado.'); return;
       }
       if (!confirm('Esto reemplazará todos los insumos y recetas actuales. ¿Continuar?')) return;
-      insumos = data.insumos;
+      // respaldos anteriores no traen la vigencia del precio: queda sin fecha (aparece como "viejo")
+      insumos = data.insumos.map(i => ({ ...i, precioFecha: soloFecha(i.precioFecha), precioHasta: soloFecha(i.precioHasta) }));
       // respaldos anteriores no traen subcategoria: queda vacía
       recetas = data.recetas.map(r => ({ ...r, subcategoria: typeof r.subcategoria === 'string' ? r.subcategoria : '' }));
       if (Array.isArray(data.pedidos)) pedidos = data.pedidos;
@@ -8743,11 +8936,11 @@
     // "Merma %" y "Costo efectivo" se agregan AL FINAL (no en medio) para no correr las
     // columnas existentes -- otras fórmulas de este archivo referencian columnas de esta hoja
     // por letra fija (ver insumoRowMap más abajo).
-    const insumosAOA = [['Nombre', 'Categoría', 'Unidad', 'Precio', 'Proveedor', 'Actualizado', 'Merma %', 'Costo efectivo', 'ID']];
+    const insumosAOA = [['Nombre', 'Categoría', 'Unidad', 'Precio', 'Proveedor', 'Actualizado', 'Merma %', 'Costo efectivo', 'ID', 'Precio desde', 'Vigente hasta']];
     insumosOrdenados.forEach((i, idx) => {
       insumosAOA.push([
         i.nombre, i.categoria || '', UNITS[i.unidad] ? UNITS[i.unidad].label : (i.unidad || ''), i.precio || 0, i.proveedor || '', i.actualizado || '',
-        i.mermaPct || 0, costoEfectivoInsumo(i), i.id,
+        i.mermaPct || 0, costoEfectivoInsumo(i), i.id, i.precioFecha || '', i.precioHasta || '',
       ]);
       insumoRowMap.set(i.id, idx + 2);
     });
@@ -9563,6 +9756,7 @@
           costoPorcion: c.costoPorPlato, precioVenta: c.precioVenta,
           incompleto: c.faltantes.length > 0 || sinPrecioInsumo,
           sinPrecioVenta: !c.precioVenta,
+          porRevisar: insumosPorRevisar(r.ingredientes), // [{ insumoId, nombre, estado, dias, texto }]
         };
       });
     },
@@ -9586,6 +9780,7 @@
           costo: it.costo,
           sinPrecio: !!insumo && !(Number(insumo.precio) > 0),
           incompatible: !it.ok,
+          vigencia: insumo ? vigenciaInsumo(insumo) : null,
         };
       });
       const otros = (r.costosAdicionales || []).map(c => {

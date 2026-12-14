@@ -369,13 +369,14 @@ body.resizing-cols *{cursor:col-resize !important}
    ahora se lo lleva Nombre, como en la 1ra vuelta. Precio/Merma/Actualizado/Acciones no se
    tocan, ya estaban ajustadas. Sigue sumando 100%. */
 #tablaInsumos{table-layout:fixed;width:100%}
-#tablaInsumos th:nth-child(1){width:39.01%}
-#tablaInsumos th:nth-child(2){width:12.45%}
-#tablaInsumos th:nth-child(3){width:8.42%}
-#tablaInsumos th:nth-child(4){width:8.67%}
-#tablaInsumos th:nth-child(5){width:8.67%}
-#tablaInsumos th:nth-child(6){width:14.29%}
-#tablaInsumos th:nth-child(7){width:8.49%}
+#tablaInsumos th:nth-child(1){width:31%}
+#tablaInsumos th:nth-child(2){width:11.5%}
+#tablaInsumos th:nth-child(3){width:8%}
+#tablaInsumos th:nth-child(4){width:12.5%}
+#tablaInsumos th:nth-child(5){width:10%}
+#tablaInsumos th:nth-child(6){width:8%}
+#tablaInsumos th:nth-child(7){width:10.5%}
+#tablaInsumos th:nth-child(8){width:8.5%}
 
 /* Pedidos/Platos pedidos/Total acumulado: valores cortos (1-3 cifras / montos en Bs), medidas
    al ancho REAL minimo de su titulo o su valor mas largo (measure-natural.js, DOM real en
@@ -1303,3 +1304,32 @@ body[data-rol="cocina"] .entrega-solo-lectura{display:inline-block}
 .prod-switch{min-height:0;padding:2px 0;gap:8px}
 .prod-switch-texto{font-size:12px;color:var(--text-muted)}
 @media (min-width:641px){ .prod-switch-texto{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)} }
+
+/* =========================================================
+   VIGENCIA DE PRECIOS (window.kmVigencia)
+   ========================================================= */
+.vig-insignia{display:inline-block;margin-left:4px;padding:1px 7px;border-radius:999px;border:0;font:inherit;font-size:11px;font-weight:800;cursor:pointer;white-space:nowrap;vertical-align:middle}
+.vig-insignia.vig-vencido{background:var(--bad-soft);color:var(--bad)}
+.vig-insignia.vig-viejo{background:var(--warn-soft);color:var(--warn)}
+.vig-insignia.vig-sinprecio{background:var(--surface-alt);color:var(--text-muted);border:1px solid var(--border)}
+.vig-hasta{font-size:11.5px}
+.vig-franja{margin:0 0 10px;padding:10px 12px;border-radius:10px;background:var(--warn-soft);color:var(--warn);font-size:13.5px;cursor:pointer}
+.vig-franja b{color:var(--text)}
+.vig-franja-accion{margin-left:6px;text-decoration:underline;font-weight:700}
+#btnVigenciaInsumos.activo{background:var(--warn-soft);color:var(--warn);border-color:var(--warn)}
+.vig-masivo{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0 0 10px;padding:8px 12px;border:1px solid var(--border);border-radius:10px;background:var(--surface)}
+.vig-masivo-fecha{display:flex;align-items:center;gap:6px;font-size:13px}
+.vig-masivo-fecha input{padding:6px 8px;border-radius:8px;border:1px solid var(--border);background:var(--surface);color:var(--text)}
+.insumo-sel{margin-right:4px;vertical-align:middle}
+.vig-desde{margin:6px 0;font-size:13.5px}
+.vig-aviso{margin:0 0 12px;padding:10px 12px;border-radius:10px;border:1px solid var(--warn);background:var(--warn-soft);color:var(--text);font-size:13px}
+.vig-aviso b{color:var(--warn)}
+.vig-aviso ul{margin:6px 0;padding-left:18px}
+.ingredient-row.ing-por-revisar td{background:var(--warn-soft)}
+.vig-receta{margin:4px 0 0;font-size:12px;font-weight:700;color:var(--warn)}
+body[data-rol="cocina"] #cardsRecetas .vig-receta{display:none!important}
+.plan-avisos-titulo{margin:12px 0 4px;font-size:13px}
+@media (max-width:640px){
+  .vig-masivo .btn{flex:1 1 auto;min-height:40px}
+  .vig-masivo-fecha{flex:1 1 100%}
+}

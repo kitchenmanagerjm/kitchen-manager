@@ -167,6 +167,7 @@
       <select id="filtroCategoriaInsumo" class="filtro-categoria" aria-label="Filtrar insumos por categoría"><option value="">Todas las categorías</option></select>
       <button class="btn btn-ghost" id="btnCategoriasInsumo">⚙ Categorías</button>
       <button class="btn btn-primary" id="btnNuevoInsumo">+ Nuevo insumo</button>
+      <button class="btn btn-ghost" id="btnVigenciaInsumos" aria-pressed="false">⚠ Precios por revisar (0)</button>
       <button class="btn btn-ghost empuja-derecha" id="btnExportarInsumosPDF">🖨 Exportar PDF</button>
       <button class="btn btn-ghost" id="btnPapeleraInsumos">🗑 Papelera</button>
       <button class="btn btn-ghost" id="btnRestablecerAnchoInsumos" title="Volver los anchos de columna de la tabla a los valores por defecto">↺ Restablecer anchos</button>
@@ -174,6 +175,14 @@
       <button class="btn btn-ghost" id="btnAyudaInsumos" title="Ayuda">❓ Ayuda</button>
     </div>
 
+    <div class="vig-franja" id="insumosVigenciaFranja" role="button" tabindex="0" hidden></div>
+    <div class="vig-masivo" id="insumosMasivo" hidden>
+      <b id="insumosMasivoCuenta">0 seleccionados</b>
+      <button type="button" class="btn btn-ghost btn-sm" id="btnMasivoConfirmar">Confirmar precio vigente</button>
+      <label class="vig-masivo-fecha">Vigente hasta <input type="date" id="insumosMasivoFecha"></label>
+      <button type="button" class="btn btn-ghost btn-sm" id="btnMasivoHasta">Poner vigente hasta</button>
+      <button type="button" class="btn btn-ghost btn-sm" id="btnMasivoLimpiar">Quitar selección</button>
+    </div>
     <div class="stats-row" id="statsInsumos"></div>
 
     <div class="table-wrap">
@@ -184,6 +193,7 @@
             <th class="th-sortable" data-sort="categoria">Categoría <span class="sort-indicador"></span></th>
             <th class="th-sortable" data-sort="unidad">Unidad <span class="sort-indicador"></span></th>
             <th class="th-sortable" data-sort="precio">Precio <span class="sort-indicador"></span></th>
+            <th class="th-sortable" data-sort="precioFecha">Precio desde <span class="sort-indicador"></span></th>
             <th class="th-sortable" data-sort="merma">Merma <span class="sort-indicador"></span></th>
             <th class="th-sortable" data-sort="actualizado">Actualizado <span class="sort-indicador"></span></th>
             <th class="col-actions">Acciones</th>
@@ -539,6 +549,18 @@
         </div>
       </div>
       <p class="form-hint" id="insumoPrecioHint"></p>
+      <div class="form-row form-row-split vig-form">
+        <div>
+          <label>Precio desde</label>
+          <p class="vig-desde" id="insumoPrecioDesde">—</p>
+          <button type="button" class="btn btn-ghost btn-sm" id="btnConfirmarPrecioInsumo" hidden>Confirmar precio vigente</button>
+        </div>
+        <div>
+          <label for="insumoVigenteHasta">Vigente hasta (opcional)</label>
+          <input type="date" id="insumoVigenteHasta">
+          <p class="field-note">Si eliges una fecha, después de ella el precio aparece como vencido. Al cambiar el precio, la fecha se reinicia sola.</p>
+        </div>
+      </div>
       <div class="form-row">
         <label>Merma (%)</label>
         <input type="number" id="insumoMerma" min="0" max="100" step="any" value="0">
@@ -584,6 +606,7 @@
     </div>
     <form id="formReceta">
       <input type="hidden" id="recetaId">
+      <div id="recetaAvisoVigencia"></div>
       <div class="form-row form-row-split">
         <div>
           <label>Nombre del plato *</label>
