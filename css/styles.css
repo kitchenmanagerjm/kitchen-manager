@@ -1528,7 +1528,7 @@ body.modo-tablet .topbar-brand h1{font-size:15px;white-space:nowrap}
 body.modo-tablet #topbarSubtitulo,body.modo-tablet #btnConfiguracion{display:none}
 body.modo-tablet .topbar-right{flex:0 0 auto}
 body.modo-tablet .topbar-actions{gap:6px;flex-wrap:nowrap}
-body.modo-tablet .topbar-actions > :not(.cuenta-icono-wrap):not(.btn-modo-tablet){display:none!important}
+body.modo-tablet .topbar-actions > :not(.cuenta-icono-wrap):not(.btn-modo-tablet):not(.btn-actualizar):not(.btn-recargar-app){display:none!important}
 body.modo-tablet .avatar-etiqueta{display:none}
 body.modo-tablet .btn-modo-tablet{min-height:44px;padding:0 10px;font-size:13px}
 body.modo-tablet .btn-avatar{width:44px;height:44px}
@@ -1655,3 +1655,21 @@ body.modo-tablet .caja-toolbar{overflow-x:auto;scrollbar-width:none}
 .cola-cliente-ficha{grid-area:cliente;font-size:13px;font-weight:700;color:var(--text);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:1.2}
 body.modo-tablet .cola-cliente-ficha{justify-self:start}
 @media (max-width:640px){ .caja-aviso-venta-num{font-size:36px} .caja-aviso-venta-nombre{font-size:24px} }
+
+/* =========================================================
+   ACTUALIZAR Y RECARGAR APP (js/actualizar.js)
+   ========================================================= */
+.btn-actualizar{display:inline-flex;flex-direction:column;align-items:center;justify-content:center;line-height:1.15;gap:1px;white-space:nowrap}
+.actualizar-estado{font-size:10.5px;font-weight:600;color:var(--text-muted);white-space:nowrap}
+.actualizar-estado:empty{display:none}
+.actualizar-estado.sin-conexion{color:var(--bad)}
+.btn-actualizar.sin-conexion{border-color:var(--bad)}
+.btn-recargar-app{white-space:nowrap}
+body:not(.modo-tablet) #btnRecargarApp{display:none}
+body.modo-tablet .btn-actualizar,body.modo-tablet .btn-recargar-app{min-height:44px;padding:0 10px}
+body.modo-tablet .recargar-texto{display:none}
+/* celular: solo "↻" (entra en la misma fila que los demás botones); el estado, solo si no hay conexión */
+@media (max-width:640px){
+  body:not(.modo-tablet) .actualizar-palabra,body:not(.modo-tablet) .actualizar-estado:not(.sin-conexion){display:none}
+  body:not(.modo-tablet) .btn-actualizar{min-width:44px}
+}

@@ -10480,7 +10480,8 @@
   async function refrescarPedidosDeHoy() {
     const hoy = hoyLocalISO();
     const LIMITE = 8000;
-    const r = await conLimite(window.supabaseClient.from('pedidos').select('*').eq('fecha_entrega', hoy).is('deleted_at', null), LIMITE);
+    // liviana: los pedidos de hoy y los encargos de los días siguientes (los pendientes)
+    const r = await conLimite(window.supabaseClient.from('pedidos').select('*').gte('fecha_entrega', hoy).is('deleted_at', null), LIMITE);
     if (r.error) throw r.error;
     const filas = r.data || [];
     const ids = filas.map(x => x.id);
@@ -10507,10 +10508,11 @@
       const rp = await conLimite(window.supabaseClient.from('pedido_pagos').select('*').in('pedido_id', ids), LIMITE);
       if (!rp.error) pagos = rp.data || [];
     }
-    const antes = JSON.stringify(pedidos.filter(p => p.fechaEntrega === hoy));
+    const deHoyEnAdelante = p => (p.fechaEntrega || '') >= hoy;
+    const antes = JSON.stringify(pedidos.filter(deHoyEnAdelante));
     const nuevos = filas.map(fila => filaSupabaseAPedido(fila, items));
     const idsNuevos = new Set(ids);
-    pedidos = pedidos.filter(p => p.fechaEntrega !== hoy || !esUuid(p.id) || idsNuevos.has(p.id));
+    pedidos = pedidos.filter(p => !deHoyEnAdelante(p) || !esUuid(p.id) || idsNuevos.has(p.id));
     nuevos.forEach(n => {
       const i = pedidos.findIndex(p => p.id === n.id);
       if (i >= 0) pedidos[i] = { ...pedidos[i], ...n }; else pedidos.push(n);
@@ -10524,7 +10526,7 @@
       });
       ids.forEach(id => { if (pagosPorPedido.has(id)) ordenarPagos(pagosPorPedido.get(id)); });
     }
-    const cambio = antes !== JSON.stringify(pedidos.filter(p => p.fechaEntrega === hoy));
+    const cambio = antes !== JSON.stringify(pedidos.filter(deHoyEnAdelante));
     if (cambio) { savePedidos(); renderPedidos(); }
     return cambio;
   }
@@ -10532,6 +10534,14 @@
   window.kmApp = {
     // cola de la Caja: pedidos de hoy, refresco, cambio de preparación y número de nota
     refrescarPedidosDeHoy,
+    // botón "Actualizar" (js/actualizar.js): pedidos y pagos, clientes y catálogo de venta, con las
+    // mismas lecturas (y permisos) que la carga inicial. Lanza un error si alguna no se pudo leer.
+    async actualizarTodo() {
+      const ok = [await sincronizarPedidosDesdeSupabase(), await sincronizarClientesDesdeSupabase(), await sincronizarCatalogoVentaDesdeSupabase()];
+      if (ok.some(x => x === false)) throw new Error('No se pudo leer todo desde la base');
+      renderPedidos();
+      return true;
+    },
     hoy: () => hoyLocalISO(),
     // un solo campo (estado_preparacion), igual que el botón "Preparación" de Pedidos
     async cambiarPreparacion(id, estado) {

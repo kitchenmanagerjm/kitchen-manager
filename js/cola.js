@@ -117,69 +117,93 @@
   const ordenar = (a, b) => ((a.horaEntrega || '99:99').localeCompare(b.horaEntrega || '99:99')) || ((a.numeroPedido || 0) - (b.numeroPedido || 0));
 
   // ---------------- dibujo ----------------
-  let ultimoHTML = '';
-  let ultimaEstructura = '';
-  // Con el paso del tiempo solo cambian el color y el "hace N min": eso se actualiza en cada
-  // ficha, en su lugar (sin redibujar la franja ni mover botones). Si cambió algo más (fichas,
-  // estados, detalle...), se redibuja toda.
-  function pintar() {
-    const cont = contenedor();
-    if (!cont) return;
-    const estructura = armarHTML(false);
-    if (estructura === ultimaEstructura && cont.querySelector('.cola-cabecera')) { actualizarTiempos(cont); return; }
-    const html = armarHTML(true);
-    ultimaEstructura = estructura;
-    if (html === ultimoHTML) return;
-    const foco = document.activeElement && cont.contains(document.activeElement) ? selectorDe(document.activeElement) : null;
-    cont.innerHTML = html;
-    ultimoHTML = html;
-    if (foco) { const el = cont.querySelector(foco); if (el) el.focus(); }
-  }
-  function actualizarTiempos(cont) {
-    pedidosDeHoy().forEach(p => {
-      const ficha = cont.querySelector(`[data-cola-ficha="${CSS.escape(p.id)}"]`);
-      if (ficha) {
-        const n = nivel(p);
-        NIVELES.forEach(x => ficha.classList.toggle('cola-' + x, x === n));
-        const t = ficha.querySelector('.cola-tiempo');
-        const h = tiempoHTML(p);
-        if (t && t.innerHTML !== h) t.innerHTML = h;
-      }
-      if (p.id === detalleId) {
-        const d = cont.querySelector('#colaDetalle .cola-detalle-hace');
-        const n = minutos(p);
-        const txt = n !== null && n >= 0 ? ` · hace ${n} min` : '';
-        if (d && d.textContent !== txt) d.textContent = txt;
-      }
-    });
-    ultimoHTML = cont.innerHTML;
-  }
-  // conTiempo = false: sin colores ni minutos (para saber si cambió algo más que el tiempo)
-  function armarHTML(conTiempo) {
-    const todos = pedidosDeHoy();
-    const enCola = todos.filter(p => p.estadoPreparacion !== 'entregado').sort(ordenar);
-    const entregadas = todos.filter(p => p.estadoPreparacion === 'entregado').sort(ordenar).reverse();
+  // La franja tiene zonas fijas (cabecera, deshacer, fichas, entregadas y detalle). Cada zona se
+  // redibuja solo si su contenido cambió, y las fichas una por una: las que no cambiaron quedan
+  // intactas (con el paso del tiempo solo cambian su color y su "hace N min"), las nuevas se
+  // agregan en su lugar y las que ya no están se quitan. Se conserva el foco.
+  function fichaHTML(p, conTiempo) {
     const operar = puedeOperar();
-    const fichas = enCola.map(p => `
-      <div class="cola-ficha ${conTiempo ? 'cola-' + nivel(p) : ''}${p.estadoPreparacion === 'preparando' ? ' cola-preparando' : ''}${p.id === detalleId ? ' cola-abierta' : ''}" data-cola-ficha="${esc(p.id)}">
+    return `<div class="cola-ficha ${conTiempo ? 'cola-' + nivel(p) : ''}${p.estadoPreparacion === 'preparando' ? ' cola-preparando' : ''}${p.id === detalleId ? ' cola-abierta' : ''}" data-cola-ficha="${esc(p.id)}">
         <button type="button" class="cola-num" data-cola-abrir="${esc(p.id)}" aria-label="Ver el ticket ${esc(numeroTicket(p))}${p.cliente ? ' de ' + esc(p.cliente) : ''}">${esc(numeroTicket(p))}</button>
         ${p.cliente ? `<span class="cola-cliente-ficha" title="${esc(p.cliente)}">${esc(nombreCorto(p.cliente))}</span>` : ''}
         <span class="cola-tiempo">${conTiempo ? tiempoHTML(p) : ''}</span>
         ${esEncargo(p) ? '<span class="cola-etiqueta">Encargo</span>' : ''}
         ${p.estadoPreparacion === 'preparando' ? '<span class="cola-estado" title="Preparando">🍳</span>' : p.estadoPreparacion === 'terminado' ? '<span class="cola-estado" title="Listo">🔔</span>' : ''}
         ${operar ? `<button type="button" class="cola-ok" data-cola-entregar="${esc(p.id)}" title="Finalizar y entregar" aria-label="Finalizar y entregar el ticket ${esc(numeroTicket(p))}"${ocupados.has(p.id) ? ' disabled' : ''}>✓</button>` : ''}
-      </div>`).join('');
-    const html = `
-      <div class="cola-cabecera">
+      </div>`;
+  }
+  function zonas(cont) {
+    if (!cont.querySelector(':scope > .cola-cabecera')) {
+      cont.innerHTML = '<div class="cola-cabecera"></div><div class="cola-zona" data-zona="deshacer"></div><div class="cola-zona" data-zona="fichas"></div><div class="cola-zona" data-zona="entregadas"></div><div class="cola-zona" data-zona="detalle"></div>';
+    }
+    const z = n => cont.querySelector(`:scope > [data-zona="${n}"]`);
+    return { cabecera: cont.querySelector(':scope > .cola-cabecera'), deshacer: z('deshacer'), fichas: z('fichas'), entregadas: z('entregadas'), detalle: z('detalle') };
+  }
+  function conFoco(cont, dentro, fn) {
+    const a = document.activeElement;
+    const foco = a && dentro.contains(a) ? selectorDe(a) : null;
+    fn();
+    if (foco) { const n = cont.querySelector(foco); if (n) n.focus(); }
+  }
+  // pone el HTML de una zona solo si cambió su clave; devuelve true si la redibujó
+  function poner(cont, el, html, clave) {
+    const k = clave === undefined ? html : clave;
+    if (el.__clave === k) return false;
+    conFoco(cont, el, () => { el.innerHTML = html; });
+    el.__clave = k;
+    return true;
+  }
+  function pintar() {
+    const cont = contenedor();
+    if (!cont) return;
+    const todos = pedidosDeHoy();
+    const enCola = todos.filter(p => p.estadoPreparacion !== 'entregado').sort(ordenar);
+    const entregadas = todos.filter(p => p.estadoPreparacion === 'entregado').sort(ordenar).reverse();
+    const z = zonas(cont);
+    poner(cont, z.cabecera, `
         <b class="cola-titulo">En cola (${enCola.length})</b>
         <button type="button" class="cola-link" data-cola-entregadas aria-expanded="${verEntregadas}">Entregadas hoy (${entregadas.length})</button>
-        ${fallo ? '<span class="cola-fallo" role="status">⚠ Sin conexión: se muestra lo último</span>' : ''}
-      </div>
-      ${deshacer ? `<div class="cola-deshacer" role="status">Ticket ${esc(deshacer.numero)} entregado <button type="button" class="btn btn-ghost btn-sm" data-cola-deshacer>Deshacer</button></div>` : ''}
-      ${enCola.length ? `<div class="cola-fichas">${fichas}</div>` : '<p class="cola-vacia">Sin pedidos en cola</p>'}
-      ${verEntregadas ? entregadasHTML(entregadas) : ''}
-      ${detalleHTML(todos.find(p => p.id === detalleId), conTiempo)}`;
-    return html;
+        ${fallo ? '<span class="cola-fallo" role="status">⚠ Sin conexión: se muestra lo último</span>' : ''}`);
+    poner(cont, z.deshacer, deshacer ? `<div class="cola-deshacer" role="status">Ticket ${esc(deshacer.numero)} entregado <button type="button" class="btn btn-ghost btn-sm" data-cola-deshacer>Deshacer</button></div>` : '');
+    pintarFichas(cont, z.fichas, enCola);
+    poner(cont, z.entregadas, verEntregadas ? entregadasHTML(entregadas) : '');
+    const p = todos.find(x => x.id === detalleId);
+    if (!poner(cont, z.detalle, detalleHTML(p, true), detalleHTML(p, false)) && p) {
+      const d = z.detalle.querySelector('.cola-detalle-hace');
+      const n = minutos(p);
+      const txt = n !== null && n >= 0 ? ` · hace ${n} min` : '';
+      if (d && d.textContent !== txt) d.textContent = txt;
+    }
+  }
+  function pintarFichas(cont, zona, lista) {
+    if (!lista.length) { poner(cont, zona, '<p class="cola-vacia">Sin pedidos en cola</p>'); return; }
+    let fichas = zona.querySelector(':scope > .cola-fichas');
+    if (!fichas) { zona.innerHTML = '<div class="cola-fichas"></div>'; zona.__clave = null; fichas = zona.firstElementChild; }
+    const actuales = new Map([...fichas.children].map(e => [e.dataset.colaFicha, e]));
+    let previa = null;
+    lista.forEach(p => {
+      const clave = fichaHTML(p, false);
+      let el = actuales.get(p.id);
+      actuales.delete(p.id);
+      if (!el || el.__clave !== clave) {
+        const t = document.createElement('template');
+        t.innerHTML = fichaHTML(p, true).trim();
+        const nueva = t.content.firstElementChild;
+        nueva.__clave = clave;
+        if (el) { const vieja = el; conFoco(cont, vieja, () => vieja.replaceWith(nueva)); }
+        el = nueva;
+      } else {
+        const n = nivel(p);
+        NIVELES.forEach(x => el.classList.toggle('cola-' + x, x === n));
+        const t = el.querySelector('.cola-tiempo');
+        const h = tiempoHTML(p);
+        if (t && t.innerHTML !== h) t.innerHTML = h;
+      }
+      const siguiente = previa ? previa.nextElementSibling : fichas.firstElementChild;
+      if (siguiente !== el) fichas.insertBefore(el, siguiente);
+      previa = el;
+    });
+    actuales.forEach(e => e.remove());
   }
   function selectorDe(el) {
     for (const a of ['data-cola-abrir', 'data-cola-entregar', 'data-cola-accion', 'data-cola-volver']) {
@@ -289,32 +313,23 @@
   });
 
   // ---------------- refresco ----------------
-  let refrescando = false;
-  function visible() {
-    const cont = contenedor();
-    return !!(cont && cont.offsetParent !== null && window.SUPABASE_USER_ID && document.visibilityState === 'visible');
+  // Los datos los relee js/actualizar.js (cada 30 s, al volver a la app y con "Actualizar"); acá
+  // se repinta (cada 30 s para los minutos y colores) y se muestra si no hay conexión.
+  function conexion(ok) {
+    if (fallo === !ok) return;
+    fallo = !ok;
+    pintar();
   }
-  async function refrescar() {
-    if (refrescando || !window.SUPABASE_USER_ID || !api() || !api().refrescarPedidosDeHoy) return;
-    refrescando = true;
-    try {
-      await api().refrescarPedidosDeHoy();
-      fallo = false;
-    } catch (err) {
-      console.warn('Cola: no se pudo actualizar (se mantiene lo que había)', err);
-      fallo = true;
-    } finally {
-      refrescando = false;
-      pintar();
-    }
+  // una actualización liviana ya (por ejemplo, al abrir la Caja)
+  function refrescar() {
+    if (window.kmActualizar) return window.kmActualizar.actualizar({ forzar: true });
+    return Promise.resolve(false);
   }
-  // cada 30 s: se actualizan los datos (y los minutos) si la franja está a la vista
-  setInterval(() => { if (visible()) refrescar(); else pintar(); }, REFRESCO_MS);
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && window.SUPABASE_USER_ID) refrescar(); });
+  setInterval(pintar, REFRESCO_MS);
   // al abrir la Caja (o Pedidos, para cocina) y cuando cambia el rol
   document.querySelectorAll('.tab-btn[data-view="caja"], .tab-btn[data-view="pedidos"]').forEach(b => b.addEventListener('click', () => { pintar(); if (window.SUPABASE_USER_ID) refrescar(); }));
-  document.addEventListener('km:rol', () => { detalleId = null; verEntregadas = false; deshacer = null; ultimoHTML = ''; pintar(); });
+  document.addEventListener('km:rol', () => { detalleId = null; verEntregadas = false; deshacer = null; ['cajaCola', 'colaPedidos'].forEach(id => { const c = document.getElementById(id); if (c) c.innerHTML = ''; }); pintar(); });
 
-  window.kmCola = { pintar, refrescar };
+  window.kmCola = { pintar, refrescar, conexion };
   pintar();
 })();

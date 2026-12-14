@@ -954,7 +954,11 @@
   }
 
   // la cola (js/cola.js) reimprime la nota de una venta con el mismo diseño y número
-  window.kmCaja = { reimprimirNota: abrirNotaPedido };
+  window.kmCaja = {
+    reimprimirNota: abrirNotaPedido,
+    recargarProductos: () => cargarProductos(),                   // botón "Actualizar"
+    itemsEnCurso: () => pedido.reduce((s, it) => s + (it.cantidad || 0), 0), // "Recargar app" pregunta si hay
+  };
 
   // estilos de la nota impresa: A4 (hoja completa) o ticketera de 80 mm (rollo continuo)
   const CSS_NOTA_BASE = `
