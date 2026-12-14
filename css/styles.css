@@ -1405,3 +1405,10 @@ body[data-rol="cajero_cocina"] #tbodyPedidos [data-del-pedido],
 body[data-rol="cajero_cocina"] #tbodyClientes [data-del-cliente]{display:none!important}
 body[data-rol="cajero_cocina"] .calendario-badge-evento{pointer-events:none;cursor:default}
 .rol-chip[data-rol="cajero_cocina"]{background:var(--warn-soft);color:var(--warn);border-color:transparent}
+
+/* Compras: cotizaciones guardadas de insumos que no están en el carrito actual */
+.cot-fuera{margin:0 0 18px;padding:10px 12px;border:1px dashed var(--border);border-radius:var(--radius);background:var(--surface-alt)}
+.cot-fuera-cab{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}
+.cot-fuera-cab h4{margin:0;font-size:14px}
+.cot-fuera-lista{list-style:none;margin:6px 0 0;padding:0;display:flex;flex-direction:column;gap:6px}
+.cot-fuera-lista li{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px;padding:6px 8px;border-radius:8px;background:var(--surface);font-size:13px}

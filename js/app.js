@@ -8885,6 +8885,53 @@
       showToast(`No se pudo limpiar: ${err.message || err}`);
     } finally { b.disabled = false; }
   });
+  // cotizaciones guardadas de insumos que NO están en el carrito actual: quedan como borrador,
+  // no entran al finalizar; se pueden limpiar una por una o todas juntas
+  function cotizacionesFuera() {
+    const enCarrito = new Set(consolidadoActual.map(it => it.insumoId));
+    return [...cotizaciones.entries()].filter(([id]) => !enCarrito.has(id))
+      .map(([id, c]) => ({ id, c, ins: insumos.find(i => i.id === id) }))
+      .sort((a, b) => ((a.ins && a.ins.nombre) || '').localeCompare((b.ins && b.ins.nombre) || ''));
+  }
+  function renderCotizacionesFuera() {
+    const cont = document.getElementById('comprasCotizacionesFuera');
+    if (!cont) return;
+    const lista = cotizacionesFuera();
+    if (!lista.length) { cont.hidden = true; cont.innerHTML = ''; return; }
+    cont.hidden = false;
+    cont.innerHTML = `
+      <div class="cot-fuera-cab">
+        <h4>Cotizaciones guardadas de insumos que no están en este carrito (${lista.length})</h4>
+        <button type="button" class="btn btn-ghost btn-sm" id="btnLimpiarCotizacionesFuera">Limpiar todas</button>
+      </div>
+      <p class="field-note">Quedan guardadas para otra compra: no entran al finalizar esta compra ni cambian ningún precio.</p>
+      <ul class="cot-fuera-lista">${lista.map(({ id, c, ins }) => `<li data-cot-fuera="${id}">
+        <span><b>${esc(ins ? ins.nombre : '(insumo eliminado)')}</b> · Bs ${String(c.precioTotal).replace('.', ',')} por ${cantidadTexto(c.cantidad)} ${esc(unidadCorta(ins ? ins.unidad : ''))}${c.cantidad > 0 ? ` · ${money(c.precioTotal / c.cantidad)} / ${esc(unidadCorta(ins ? ins.unidad : ''))}` : ''}${c.proveedor ? ' · ' + esc(c.proveedor) : ''}</span>
+        <button type="button" class="btn btn-ghost btn-sm" data-cot-fuera-limpiar="${id}">Limpiar</button></li>`).join('')}</ul>`;
+  }
+  async function quitarCotizacionGuardada(id) {
+    const { error } = await conLimiteCompras(window.supabaseClient.rpc('quitar_cotizacion', { p_insumo_id: id }));
+    if (error) throw error;
+    cotizaciones.delete(id);
+  }
+  document.getElementById('comprasCotizacionesFuera').addEventListener('click', async e => {
+    const uno = e.target.closest('[data-cot-fuera-limpiar]');
+    const todas = e.target.closest('#btnLimpiarCotizacionesFuera');
+    if (!uno && !todas) return;
+    const ids = uno ? [uno.dataset.cotFueraLimpiar] : cotizacionesFuera().map(x => x.id);
+    if (todas && !confirm(`¿Limpiar las ${ids.length} cotizaciones guardadas que no están en este carrito?`)) return;
+    (uno || todas).disabled = true;
+    try {
+      for (const id of ids) await quitarCotizacionGuardada(id);
+      showToast(ids.length === 1 ? 'Cotización eliminada' : `${ids.length} cotizaciones eliminadas`);
+    } catch (err) {
+      console.warn('No se pudo limpiar la cotización guardada', err);
+      showToast(`No se pudo limpiar: ${err.message || err}`);
+    } finally {
+      renderCotizacionesFuera();
+    }
+  });
+
   // precios registrados en una compra del historial (compras_precios de ese lote)
   function historialPreciosHTML(lista) {
     if (!lista.length) return '';
@@ -8930,6 +8977,7 @@
       document.getElementById('carritoConsolidadoTotal').textContent = money(totalGeneral);
       consolidado.forEach(it => pintarFilaCotizacion(it.insumoId));
       renderResumenCotizacion();
+      renderCotizacionesFuera();
 
       const notaEliminadas = document.getElementById('carritoNotaEliminadas');
       notaEliminadas.hidden = !hayRecetaSinDatos;
@@ -8975,9 +9023,12 @@
   // precio" (desmarcable si fue una oferta puntual) y el nombre de la tanda. Llama a
   // finalizar_compra (transaccional: crea el lote, mueve el carrito, guarda el historial y
   // actualiza los precios marcados). Ya no se escribe directo en compras_lotes ni carrito_compras.
+  // solo las cotizaciones de insumos que están en la lista consolidada del carrito actual: las
+  // de otros insumos siguen guardadas como borrador y no cambian ningún precio
   function anotadasParaFinalizar() {
+    const enCarrito = new Set(consolidadoActual.map(it => it.insumoId));
     return [...cotizaciones.entries()].map(([id, c]) => ({ id, c, ins: insumos.find(i => i.id === id) }))
-      .filter(x => x.ins && x.c.precioTotal > 0 && x.c.cantidad > 0)
+      .filter(x => x.ins && enCarrito.has(x.id) && x.c.precioTotal > 0 && x.c.cantidad > 0)
       .sort((a, b) => a.ins.nombre.localeCompare(b.ins.nombre));
   }
   document.getElementById('btnFinalizarCompra').addEventListener('click', () => {
