@@ -24,6 +24,7 @@
     'costeo_logo_v1', 'costeo_nombre_app_v1', 'costeo_subtitulo_app_v1',
     'costeo_categorias_insumos_v1', 'costeo_categorias_recetas_v1', 'costeo_categorias_gastos_v1',
     SEMBRADO,
+    'km_modo_tablet', // modo tablet: preferencia del dispositivo, no de la persona
   ]);
   const esSesionSupabase = k => /^sb-/.test(k);
   const seConserva = k => CONSERVAR.has(k) || /^anchoColumnas_/.test(k) || esSesionSupabase(k);

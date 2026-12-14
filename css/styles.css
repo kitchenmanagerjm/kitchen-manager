@@ -1494,3 +1494,112 @@ body[data-rol="cocina"] #colaPedidos{display:block}
   .cola-num{font-size:23px}
   .cola-detalle-acciones .btn{flex:1 1 calc(50% - 8px)}
 }
+
+/* =========================================================
+   MODO TABLET (js/tablet.js): todo bajo body.modo-tablet, el modo normal no cambia
+   ========================================================= */
+.caja-cats,.caja-ver-pedido,.caja-cerrar-panel{display:none}
+.btn-modo-tablet{white-space:nowrap}
+.auth-link.btn-modo-tablet{margin-top:6px;align-self:center;background:none;border:0;color:var(--text-muted);font-size:13px;font-weight:600;cursor:pointer;padding:8px;min-height:44px}
+.tablet-pregunta{position:fixed;left:50%;bottom:calc(16px + env(safe-area-inset-bottom, 0px));transform:translateX(-50%);z-index:700;display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:center;
+  max-width:calc(100vw - 24px);padding:10px 14px;border-radius:14px;background:var(--surface);border:1px solid var(--border);box-shadow:var(--shadow);font-size:14px;font-weight:600;color:var(--text)}
+.tablet-pregunta .btn{min-height:44px;min-width:64px;justify-content:center}
+
+body.modo-tablet{--km-barra:56px;-webkit-text-size-adjust:100%}
+/* toques: sin selección de texto ni zoom por doble toque; formularios a 16 px (iOS no hace zoom) */
+body.modo-tablet button,body.modo-tablet .btn,body.modo-tablet .tab-btn,body.modo-tablet .caja-producto,body.modo-tablet a{touch-action:manipulation}
+body.modo-tablet button,body.modo-tablet .caja-producto,body.modo-tablet .tab-btn{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+body.modo-tablet input,body.modo-tablet select,body.modo-tablet textarea{font-size:16px}
+body.modo-tablet .btn,body.modo-tablet .caja-pago,body.modo-tablet .caja-billete,body.modo-tablet .caja-cat{min-height:48px}
+
+/* ---- una sola barra delgada: nombre, pestañas del rol, interruptor y usuario ---- */
+body.modo-tablet .topbar{height:var(--km-barra);min-height:var(--km-barra);padding:0 8px;flex-wrap:nowrap;gap:6px;box-sizing:content-box}
+body.modo-tablet .topbar-brand{flex:0 0 auto;gap:6px}
+body.modo-tablet .topbar-brand h1{font-size:15px;white-space:nowrap}
+body.modo-tablet #topbarSubtitulo,body.modo-tablet #btnConfiguracion{display:none}
+body.modo-tablet .topbar-right{flex:0 0 auto}
+body.modo-tablet .topbar-actions{gap:6px;flex-wrap:nowrap}
+body.modo-tablet .topbar-actions > :not(.cuenta-icono-wrap):not(.btn-modo-tablet){display:none!important}
+body.modo-tablet .avatar-etiqueta{display:none}
+body.modo-tablet .btn-modo-tablet{min-height:44px;padding:0 10px;font-size:13px}
+body.modo-tablet .btn-avatar{width:44px;height:44px}
+body.modo-tablet .topbar .tabs{flex:1 1 auto;min-width:0;position:static;top:auto;height:var(--km-barra);padding:0;border:0;background:none;
+  display:flex;align-items:stretch;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+body.modo-tablet .topbar .tabs::-webkit-scrollbar{display:none}
+body.modo-tablet .tab-grupo{flex-direction:row;padding-top:0;align-items:stretch}
+body.modo-tablet .tab-grupo + .tab-grupo{margin-left:2px;padding-left:2px;border-left:1px solid var(--border)}
+body.modo-tablet .tab-grupo-titulo{display:none}
+body.modo-tablet .tab-grupo-botones{display:flex;align-items:stretch}
+body.modo-tablet .tab-btn{min-height:48px;height:100%;padding:0 12px;font-size:15px;display:inline-flex;align-items:center}
+body.modo-tablet main{padding:8px 10px 0}
+
+/* ---- Caja: dos columnas fijas que ocupan el alto disponible, sin scroll de la página ---- */
+body.modo-tablet:has(#view-caja.active){overflow:hidden;height:var(--km-alto,100dvh)}
+body.modo-tablet:has(#view-caja.active) main{margin-bottom:0}
+body.modo-tablet #view-caja.active{display:flex;flex-direction:column;gap:8px;padding-bottom:0;
+  height:calc(var(--km-alto,100dvh) - var(--km-barra) - 9px - env(safe-area-inset-top, 0px));overflow:hidden}
+body.modo-tablet .caja-toolbar{flex:0 0 auto;margin:0;gap:8px;flex-wrap:nowrap}
+body.modo-tablet .caja-titulo{display:none}
+body.modo-tablet .caja-toolbar .caja-btn-tactil{min-height:48px;padding:0 14px;flex:0 0 auto}
+body.modo-tablet .caja-layout{flex:1 1 auto;min-height:0;display:grid;grid-template-columns:minmax(0,62fr) minmax(0,38fr);grid-template-rows:minmax(0,1fr);gap:12px;align-items:stretch}
+body.modo-tablet .caja-col-productos{display:flex;flex-direction:column;min-height:0;gap:8px}
+body.modo-tablet #cajaCola{flex:0 0 auto;max-height:45%;overflow-y:auto;margin:0;padding:6px 8px}
+/* fichas bajas: número y tiempo a la izquierda, ✓ a la derecha */
+body.modo-tablet .cola-ficha{display:grid;grid-template-columns:auto auto;grid-template-areas:"num ok" "tiempo ok" "etiqueta ok";align-items:center;column-gap:8px;row-gap:0;min-width:0;padding:6px 8px}
+body.modo-tablet .cola-num{grid-area:num;font-size:22px;min-height:30px;justify-self:start}
+body.modo-tablet .cola-tiempo{grid-area:tiempo;justify-self:start}
+body.modo-tablet .cola-ficha > .cola-etiqueta{grid-area:etiqueta;justify-self:start}
+body.modo-tablet .cola-ok{grid-area:ok;margin:0;min-width:48px;min-height:48px}
+body.modo-tablet .cola-estado{top:2px;right:auto;left:2px;font-size:12px}
+body.modo-tablet .caja-cats{display:flex;gap:6px;overflow-x:auto;flex:0 0 auto;scrollbar-width:none}
+body.modo-tablet .caja-cats::-webkit-scrollbar{display:none}
+body.modo-tablet .caja-cat{flex:0 0 auto;padding:0 16px;border-radius:999px;border:1px solid var(--border);background:var(--surface);color:var(--text);font-weight:700;font-size:14px;cursor:pointer}
+body.modo-tablet .caja-cat:active{background:var(--accent-soft)}
+body.modo-tablet #cajaProductos{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding-right:2px}
+body.modo-tablet .caja-grid{grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+body.modo-tablet .caja-producto{min-height:88px}
+/* panel del pedido: la lista de ítems es lo único que se desplaza; Total y Cobrar siempre abajo */
+/* si no cabe todo (por ejemplo, con el teclado abierto) el panel se desplaza por dentro y el pie con Total y Cobrar queda pegado abajo */
+body.modo-tablet .caja-pedido{position:relative;top:auto;max-height:none;height:100%;min-height:0;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;padding:10px 12px;gap:6px}
+body.modo-tablet .caja-pedido-cabecera{order:1;flex:0 0 auto;gap:6px}
+body.modo-tablet .caja-pedido-cabecera h3{font-size:16px;margin:0 auto 0 0}
+body.modo-tablet .caja-pedido > label[for="cajaCliente"]{order:2}
+body.modo-tablet #cajaCliente{order:3;min-height:44px}
+body.modo-tablet #cajaBtnNuevoCliente{order:4;min-height:32px;align-self:flex-start}
+body.modo-tablet #cajaItems{order:5;flex:1 1 auto;min-height:72px;overflow-y:auto;overscroll-behavior:contain}
+body.modo-tablet .caja-pedido > span.caja-label{order:6}
+body.modo-tablet .caja-pagos{order:7;flex:0 0 auto}
+body.modo-tablet #cajaEfectivo{order:8;flex:0 0 auto}
+body.modo-tablet #cajaEfectivo .caja-label{display:none}
+body.modo-tablet #cajaRecibido{min-height:44px}
+body.modo-tablet .caja-billetes{gap:6px}
+body.modo-tablet #cajaBtnComanda{order:9;flex:0 0 auto;min-height:44px}
+body.modo-tablet .caja-pie{order:10;flex:0 0 auto;position:sticky;bottom:-10px;z-index:2;margin:auto -12px -10px;padding:8px 12px 10px;background:var(--surface);border-top:1px solid var(--border)}
+body.modo-tablet .caja-cobrar{min-height:56px}
+body.modo-tablet .caja-item{padding:6px 8px}
+body.modo-tablet .caja-cant-btn,body.modo-tablet .caja-quitar{min-width:48px;min-height:48px;font-size:20px}
+body.modo-tablet .caja-barra{display:none!important}
+
+/* ---- tablet vertical: una columna; barra fija abajo y el pedido sube desde abajo ---- */
+@media (max-width:899px){
+  body.modo-tablet .caja-layout{grid-template-columns:minmax(0,1fr)}
+  body.modo-tablet .caja-col-productos{padding-bottom:84px}
+  body.modo-tablet .caja-barra{display:flex!important;align-items:center;gap:10px;position:fixed;left:0;right:0;bottom:0;z-index:15;
+    padding:10px 16px calc(10px + env(safe-area-inset-bottom, 0px));background:var(--surface);border-top:1px solid var(--border);box-shadow:0 -4px 16px rgba(0,0,0,.12)}
+  body.modo-tablet .caja-barra-total{flex:1;display:flex;flex-direction:column;color:var(--text);text-decoration:none;min-width:0}
+  body.modo-tablet .caja-barra-total span{font-size:13px;color:var(--text-muted)}
+  body.modo-tablet .caja-barra-total strong{font-size:24px}
+  body.modo-tablet #cajaBarraCobrar{display:none}
+  body.modo-tablet .caja-ver-pedido{display:inline-flex;width:auto;padding:0 24px;min-height:56px}
+  body.modo-tablet .caja-pedido{position:fixed;left:0;right:0;bottom:0;top:auto;z-index:40;height:min(86%, calc(var(--km-alto,100dvh) - 70px));
+    border-radius:18px 18px 0 0;padding-bottom:calc(10px + env(safe-area-inset-bottom, 0px));box-shadow:0 -10px 30px rgba(0,0,0,.25);
+    transform:translateY(105%);transition:transform .22s ease;visibility:hidden}
+  body.modo-tablet .caja-pedido.panel-abierto{transform:none;visibility:visible}
+  body.modo-tablet .caja-cerrar-panel{display:inline-flex}
+  body.modo-tablet .caja-pie{margin-bottom:0}
+}
+
+/* ---- Pedidos y eventos: filas más altas y botones de 48 px ---- */
+body.modo-tablet #view-pedidos .view-toolbar .btn{min-height:48px}
+body.modo-tablet #tablaPedidos td{padding-top:12px;padding-bottom:12px}
+body.modo-tablet #tbodyPedidos button{min-height:48px;min-width:48px}

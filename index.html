@@ -53,6 +53,7 @@
       <button type="submit" class="btn btn-primary auth-btn" id="btnLogin">Ingresar</button>
       <button type="button" class="auth-link" id="btnOlvideContrasena">¿Olvidaste tu contraseña?</button>
     </form>
+    <button type="button" class="auth-link btn-modo-tablet" id="btnModoTabletLogin" data-modo-tablet aria-pressed="false">📱 Modo tablet: no</button>
 
     <!-- Paso 1 de recuperación: pedir el email para enviar el código de 6 dígitos. -->
     <form id="formSolicitarCodigo" hidden>
@@ -116,6 +117,7 @@
         </div>
       </div>
       <button class="btn btn-ghost" id="btnAuditoria" title="Historial: qué se hizo y quién lo hizo">📋 Actividad</button>
+      <button type="button" class="btn btn-ghost btn-modo-tablet" id="btnModoTablet" data-modo-tablet aria-pressed="false" title="Diseño para tablet en este dispositivo">📱 Modo tablet: no</button>
       <div class="usuario-rol" id="usuarioRol" hidden>
         <span class="usuario-rol-nombre" id="usuarioRolNombre"></span>
         <span class="rol-chip" id="usuarioRolChip"></span>
@@ -1559,6 +1561,7 @@
 <script src="js/vendor/supabase.js"></script>
 <script src="js/supabase-client.js"></script>
 <script src="js/limpieza-local.js"></script>
+<script src="js/tablet.js"></script>
 <script src="js/auth.js"></script>
 <script src="js/vendor/xlsx.full.min.js"></script>
 <script src="js/vendor/chart.js"></script>

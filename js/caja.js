@@ -102,12 +102,14 @@
       <div class="caja-col-productos">
         <!-- cola siempre a la vista (js/cola.js): arriba de los productos, sin mover el panel del pedido -->
         <section class="cola" id="cajaCola" aria-label="Pedidos en cola"></section>
+        <nav class="caja-cats" id="cajaCats" aria-label="Ir a una categoría"></nav>
         <div class="caja-productos" id="cajaProductos" aria-live="polite"></div>
       </div>
       <aside class="caja-pedido" id="cajaPedido" aria-label="Pedido en curso">
         <div class="caja-pedido-cabecera">
           <h3>Pedido en curso</h3>
           <button type="button" class="btn btn-ghost btn-sm" id="cajaBtnVaciar">Vaciar</button>
+          <button type="button" class="btn btn-ghost btn-sm caja-cerrar-panel" id="cajaBtnCerrarPanel" aria-label="Cerrar el pedido">▾ Cerrar</button>
         </div>
         <div class="caja-items" id="cajaItems"></div>
         <label class="caja-label" for="cajaCliente">Cliente (opcional)</label>
@@ -137,6 +139,7 @@
     <div class="caja-barra" id="cajaBarra">
       <a href="#cajaPedido" class="caja-barra-total" id="cajaBarraVer"><span id="cajaBarraCant">0 productos</span><strong id="cajaBarraTotal">Bs 0</strong><span class="caja-barra-vuelto" id="cajaBarraVuelto"></span></a>
       <button type="button" class="btn btn-primary caja-cobrar" id="cajaBarraCobrar">Cobrar</button>
+      <button type="button" class="btn btn-primary caja-cobrar caja-ver-pedido" id="cajaBarraVerPedido">Ver pedido / Cobrar</button>
     </div>
   `;
 
@@ -328,8 +331,10 @@
       return;
     }
     let html = '';
+    const cats = [];
     agruparPorCategoria(lista).forEach((items, cat) => {
-      html += `<section class="caja-grupo"><h3 class="caja-grupo-titulo">${esc(cat)}</h3>`;
+      cats.push(cat);
+      html += `<section class="caja-grupo" data-caja-cat="${cats.length - 1}"><h3 class="caja-grupo-titulo">${esc(cat)}</h3>`;
       agruparPorSubcategoria(items).forEach(([sub, lista]) => {
         if (sub) html += `<h4 class="caja-subgrupo-titulo">${esc(sub)}</h4>`;
         html += '<div class="caja-grid">';
@@ -346,7 +351,23 @@
       html += '</section>';
     });
     contProductos.innerHTML = html;
+    // chips para saltar a una categoría (modo tablet); solo se redibujan si cambian
+    const chips = cats.map((c, i) => `<button type="button" class="caja-cat" data-ir-cat="${i}">${esc(c)}</button>`).join('');
+    const nav = document.getElementById('cajaCats');
+    if (nav && nav.dataset.chips !== chips) { nav.innerHTML = chips; nav.dataset.chips = chips; }
   }
+  document.getElementById('cajaCats').addEventListener('click', e => {
+    const b = e.target.closest('[data-ir-cat]');
+    if (!b) return;
+    const sec = contProductos.querySelector(`[data-caja-cat="${b.dataset.irCat}"]`);
+    if (sec) contProductos.scrollTo({ top: sec.offsetTop - contProductos.offsetTop, behavior: 'smooth' });
+  });
+  // tablet vertical: el pedido es un panel que sube desde abajo ("Ver pedido / Cobrar")
+  const panelPedido = document.getElementById('cajaPedido');
+  function abrirPanelPedido(abrir) { panelPedido.classList.toggle('panel-abierto', !!abrir); }
+  document.getElementById('cajaBarraVerPedido').addEventListener('click', () => abrirPanelPedido(true));
+  document.getElementById('cajaBtnCerrarPanel').addEventListener('click', () => abrirPanelPedido(false));
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && panelPedido.classList.contains('panel-abierto')) abrirPanelPedido(false); });
   // Clic (o toque): suma 1. Clic derecho: resta 1 (sin el menú del navegador, solo sobre los
   // botones de producto). En tablet y celular, mantener presionado ~500 ms también resta 1, y
   // ese toque largo no suma al soltar.
@@ -737,6 +758,7 @@
       };
       if (window.kmCola) window.kmCola.pintar(); // la ficha aparece ya, sin esperar el refresco
       pedido = [];
+      panelPedido.classList.remove('panel-abierto');
       inputCliente.value = '';
       inputRecibido.value = '';
       formaPago = 'efectivo';
