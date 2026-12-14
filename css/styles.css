@@ -1399,7 +1399,10 @@ body[data-rol="cocina"] #tablaPedidos th[data-sort="pago"], body[data-rol="cocin
    ========================================================= */
 body[data-rol="cajero_cocina"] #btnAbrirDatos, body[data-rol="cajero_cocina"] #btnAuditoria,
 body[data-rol="cajero_cocina"] [id^="btnPapelera"],
-body[data-rol="cajero_cocina"] #view-insumos, body[data-rol="cajero_cocina"] #view-recetas,
+body[data-rol="cajero_cocina"] #view-insumos,
+body[data-rol="cajero_cocina"] #btnNuevaReceta, body[data-rol="cajero_cocina"] #btnCategoriasReceta,
+body[data-rol="cajero_cocina"] #btnPdfDesdeDetalle, body[data-rol="cajero_cocina"] #btnEditarDesdeDetalle,
+body[data-rol="cajero_cocina"] #cardsRecetas .receta-sel, body[data-rol="cajero_cocina"] #recetasMasivo,
 body[data-rol="cajero_cocina"] #view-compras, body[data-rol="cajero_cocina"] #view-finanzas,
 body[data-rol="cajero_cocina"] #tbodyPedidos [data-del-pedido],
 body[data-rol="cajero_cocina"] #tbodyClientes [data-del-cliente]{display:none!important}
@@ -1416,3 +1419,6 @@ body[data-rol="cajero_cocina"] .calendario-badge-evento{pointer-events:none;curs
 /* Insumos: subcategoría */
 .insumo-subcat{font-size:11.5px;color:var(--text-muted)}
 #insumoSubcategoriaNueva{margin-top:6px}
+
+/* "Ver receta" (cocina y Cajero y cocina): tarjetas de solo lectura */
+.receta-lectura .ver-receta-btn{align-self:flex-start;margin-top:6px}

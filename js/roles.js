@@ -20,17 +20,17 @@
   // permisos para OPERAR (lo que se ve con CSS por body[data-rol] queda aparte, en styles.css)
   //  cobrar · anular (pagos y pedidos) · reactivar · preparar · entregar · verMontos (precios de
   //  venta, totales y saldos) · verCostos (costos y márgenes) · leerPreciosDeCompra (la app trae
-  //  insumos con su precio y los costos de las recetas para calcular; cajero y cocina lo hacían
-  //  desde antes) · eliminarDefinitivo
+  //  insumos con su precio y los costos de las recetas para calcular: solo el administrador) ·
+  //  verReceta (vista de solo lectura de cómo se prepara, sin montos) · eliminarDefinitivo
   const PERMISOS = {
-    administrador: ['cobrar', 'anular', 'reactivar', 'preparar', 'entregar', 'verMontos', 'verCostos', 'leerPreciosDeCompra', 'eliminarDefinitivo'],
-    cajero: ['cobrar', 'anular', 'preparar', 'entregar', 'verMontos', 'leerPreciosDeCompra'],
-    cocina: ['preparar', 'leerPreciosDeCompra'],
+    administrador: ['cobrar', 'anular', 'reactivar', 'preparar', 'entregar', 'verMontos', 'verCostos', 'leerPreciosDeCompra', 'verReceta', 'eliminarDefinitivo'],
+    cajero: ['cobrar', 'anular', 'preparar', 'entregar', 'verMontos'],
+    cocina: ['preparar', 'verReceta'],
   };
   // "Cajero y cocina": la UNIÓN de cajero y cocina (gana lo más amplio para operar), pero nunca
   // nada de administrador ni de costos
   const union = (...listas) => [...new Set([].concat(...listas))];
-  const PESTANAS_SOLO_ADMIN = ['insumos', 'recetas', 'compras', 'finanzas', 'produccion', 'usuarios', 'actividad'];
+  const PESTANAS_SOLO_ADMIN = ['insumos', 'compras', 'finanzas', 'produccion', 'usuarios', 'actividad'];
   const PERMISOS_SOLO_ADMIN = ['reactivar', 'eliminarDefinitivo'];
   const PERMISOS_DE_COSTO = ['verCostos', 'leerPreciosDeCompra'];
   PESTANAS.cajero_cocina = union(PESTANAS.cajero, PESTANAS.cocina).filter(v => !PESTANAS_SOLO_ADMIN.includes(v));

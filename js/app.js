@@ -749,9 +749,10 @@
     // Datos COMPARTIDOS entre cualquier cuenta autenticada (el control de acceso vive 100% en
     // RLS, no acá) -- por eso ya NO se filtra por user_id: se traen los insumos de TODOS los
     // usuarios, sin importar quién los creó.
+    // cajero, cocina y "Cajero y cocina" no reciben precios de compra: solo id, nombre, unidad y categoría
     const { data, error } = await window.supabaseClient
       .from('insumos')
-      .select('*')
+      .select(tienePermiso('leerPreciosDeCompra') ? '*' : 'id,nombre,unidad,categoria')
       .is('deleted_at', null)
       .order('nombre');
     if (error) {
@@ -1177,6 +1178,7 @@
   document.getElementById('btnMasivoLimpiar').addEventListener('click', () => { seleccionInsumos.clear(); renderInsumos(); });
 
   function renderInsumos() {
+    if (!tienePermiso('leerPreciosDeCompra')) { tbodyInsumos.innerHTML = ''; return; } // pestaña solo del administrador
     poblarFiltroCategoria(document.getElementById('filtroCategoriaInsumo'), insumos);
     poblarFiltroSubcategoriaInsumo();
     const filtrados = insumosFiltrados();
@@ -1572,6 +1574,7 @@
   const vigenciaInsumo = i => estadoVigencia(i.precio, i.precioFecha, i.precioHasta);
   // insumos de una receta con precio vencido, viejo o sin precio (sin repetir)
   function insumosPorRevisar(ingredientes) {
+    if (!tienePermiso('leerPreciosDeCompra')) return []; // sin precios no hay nada que revisar
     const vistos = new Set(), lista = [];
     (ingredientes || []).forEach(ing => {
       const i = insumos.find(x => x.id === ing.insumoId);
@@ -1587,6 +1590,13 @@
     return `<div class="vig-aviso" role="status"><b>⚠ ${esc(titulo || 'Precios por revisar')}</b>
       <ul>${lista.map(x => `<li>${esc(x.nombre)} — ${ETIQUETA_VIGENCIA[x.estado]}: ${esc(x.texto)}</li>`).join('')}</ul>
       <span class="cell-muted">El costo se calcula igual, pero estos precios pueden no estar al día.</span></div>`;
+  }
+
+  // precio de venta de una receta para un pedido: el sugerido por costo solo si se pueden leer
+  // costos; para los demás, sin precio de venta = Bs 0 (no se calcula nada con costos)
+  function precioVentaReceta(r) {
+    if (!r) return 0;
+    return tienePermiso('leerPreciosDeCompra') ? calcReceta(r).precioReferencia : (r.precioVenta > 0 ? r.precioVenta : 0);
   }
 
   function pctMargenPrecio(c) { const m = margenSobrePrecio(c.precioReferencia, c.costoPorPlato); return m === null ? '—' : pct(m); }
@@ -1741,7 +1751,8 @@
     // recetasEliminadasPorId más abajo) — solo el array "recetas" en memoria se queda con
     // las vivas, que es lo único que usa el resto de la app (costeo, tarjetas, edición...).
     // Datos compartidos (ver nota en sincronizarInsumosDesdeSupabase): sin filtro por user_id.
-    // "Cajero y cocina" no recibe datos de costo: sin margen, ingredientes ni otros costos
+    // cajero, cocina y "Cajero y cocina" no reciben datos de costo: sin margen ni otros costos (los
+    // ingredientes, solo cantidad y unidad, los reciben quienes ven "Ver receta")
     const conCostos = tienePermiso('leerPreciosDeCompra');
     const { data: filasTodas, error: errRecetas } = await window.supabaseClient
       .from('recetas')
@@ -1757,10 +1768,11 @@
 
     const idsRecetas = filasRecetas.map(r => r.id);
     let filasIngredientes = [], filasOtrosCostos = [];
-    if (idsRecetas.length && conCostos) {
+    const verReceta = tienePermiso('verReceta');
+    if (idsRecetas.length && (conCostos || verReceta)) {
       const [resIng, resCost] = await Promise.all([
-        window.supabaseClient.from('receta_ingredientes').select('*').in('receta_id', idsRecetas),
-        window.supabaseClient.from('receta_otros_costos').select('*').in('receta_id', idsRecetas),
+        window.supabaseClient.from('receta_ingredientes').select(conCostos ? '*' : 'receta_id,insumo_id,cantidad,unidad,posicion').in('receta_id', idsRecetas),
+        conCostos ? window.supabaseClient.from('receta_otros_costos').select('*').in('receta_id', idsRecetas) : Promise.resolve({ data: [], error: null }),
       ]);
       if (resIng.error || resCost.error) {
         console.warn('No se pudo sincronizar Recetas con Supabase (ingredientes/otros costos), se sigue usando la copia local:', (resIng.error || resCost.error).message);
@@ -2018,6 +2030,7 @@
 
   function renderStatsRecetas() {
     if (!recetas.length) { statsRecetas.innerHTML = ''; return; }
+    if (!tienePermiso('verCostos')) { statsRecetas.innerHTML = `<div class="stat-card"><div class="stat-value">${recetas.length}</div><div class="stat-label">Recetas</div></div>`; return; }
     const calculos = recetas.map(calcReceta);
     const costoProm = calculos.reduce((s, c) => s + c.costoPorPlato, 0) / calculos.length;
     const margenProm = calculos.reduce((s, c) => s + c.margenReal, 0) / calculos.length;
@@ -2055,7 +2068,18 @@
       return a.nombre.localeCompare(b.nombre);
     });
 
+    const conCostosTarjeta = tienePermiso('verCostos');
     cardsRecetas.innerHTML = filtradas.map(r => {
+      // cocina y "Cajero y cocina": tarjeta de solo lectura, sin costos ni montos (no se calcula nada)
+      if (!conCostosTarjeta) return `
+        <div class="recipe-card receta-lectura" data-open-receta="${r.id}">
+          ${r.foto ? `<div class="foto-receta-placeholder recipe-card-photo" data-foto-receta="${r.id}" data-foto-clase="recipe-card-photo"></div>` : ''}
+          <div class="recipe-card-head"><div>
+            <h3>${esc(r.nombre)}</h3>
+            <div class="recipe-card-cat">${esc(r.categoria) || 'Sin categoría'}${r.subcategoria ? ' · ' + esc(r.subcategoria) : ''} · ${r.porciones} porción(es)</div>
+          </div></div>
+          <button type="button" class="btn btn-ghost btn-sm ver-receta-btn" data-ver-receta="${r.id}">📖 Ver receta</button>
+        </div>`;
       const c = calcReceta(r);
       return `
         <div class="recipe-card" data-open-receta="${r.id}">
@@ -3017,10 +3041,18 @@
   function openDetalleReceta(id) {
     detalleActualId = id;
     const r = recetas.find(x => x.id === id);
-    const c = calcReceta(r);
-    // costos, precios y márgenes: solo el administrador (cocina ve nombre, foto, ingredientes y preparación)
-    const verCostos = rolActual() === 'administrador';
-    document.getElementById('detalleTitulo').textContent = r.nombre;
+    // costos, precios y márgenes: solo el administrador. Cocina y "Cajero y cocina" ven "Ver receta":
+    // nombre, porciones, ingredientes (cantidad y unidad), descripción, preparación y foto; sin
+    // otros costos ni ningún monto, y sin calcular nada con costos.
+    const verCostos = tienePermiso('verCostos');
+    const c = verCostos ? calcReceta(r) : {
+      costosAdicionales: [],
+      detalle: r.ingredientes.map(ing => {
+        const ins = insumos.find(i => i.id === ing.insumoId);
+        return { ...ing, nombre: ins ? ins.nombre : '(insumo no disponible)', ok: !!ins };
+      }),
+    };
+    document.getElementById('detalleTitulo').textContent = verCostos ? r.nombre : `Ver receta: ${r.nombre}`;
 
     const tablaIngredientesHTML = `
       <div class="table-wrap">
@@ -4223,7 +4255,7 @@
       (p.items || []).forEach(it => {
         if (it.recetaId && (it.precioUnitario === undefined || it.precioUnitario === null)) {
           const r = recetas.find(x => x.id === it.recetaId);
-          it.precioUnitario = r ? calcReceta(r).precioReferencia : 0;
+          it.precioUnitario = precioVentaReceta(r);
           cambiadoPedidos = true;
         }
       });
@@ -4454,7 +4486,7 @@
       // el precio se congela en el momento de guardar el pedido (ver congelarPreciosPedido),
       // para que subir precios de insumos/recetas después no altere pedidos ya registrados.
       const tienePrecioFijo = it.precioUnitario !== undefined && it.precioUnitario !== null;
-      const precioUnitario = tienePrecioFijo ? it.precioUnitario : (r ? calcReceta(r).precioReferencia : 0);
+      const precioUnitario = tienePrecioFijo ? it.precioUnitario : precioVentaReceta(r);
       const subtotal = precioUnitario * (it.cantidad || 0);
       return { ...it, tipo: 'receta', nombre, precioUnitario, subtotal, ok: !!r, papelera };
     });
@@ -5202,7 +5234,7 @@
       if (it.precioUnitario !== undefined && it.precioUnitario !== null) return it;
       if (it.reventaId || it.paqueteId) return { ...it, precioUnitario: precioPorDefecto(claveItem(it)) || 0 };
       const r = recetas.find(x => x.id === it.recetaId);
-      return { ...it, precioUnitario: r ? calcReceta(r).precioReferencia : 0 };
+      return { ...it, precioUnitario: precioVentaReceta(r) };
     });
   }
 
@@ -10199,10 +10231,10 @@
   // Calendario. Mismo orden de siempre; un error de lectura no corta la cadena ni la pantalla.
   const MODULOS_POR_ROL = {
     administrador: ['Insumos', 'Recetas', 'Clientes', 'Jornadas', 'Gastos', 'Capital', 'Catalogo', 'Pedidos', 'Donaciones'],
-    cajero: ['Insumos', 'Recetas', 'Clientes', 'Jornadas', 'Catalogo', 'Pedidos'],
+    // sin precios de compra (ver PERMISOS en js/roles.js): Insumos solo trae nombres, para "Ver receta"
+    cajero: ['Recetas', 'Clientes', 'Jornadas', 'Catalogo', 'Pedidos'],
     cocina: ['Insumos', 'Recetas', 'Clientes', 'Jornadas', 'Catalogo', 'Pedidos'],
-    // sin Insumos: no recibe precios de compra (ver PERMISOS en js/roles.js)
-    cajero_cocina: ['Recetas', 'Clientes', 'Jornadas', 'Catalogo', 'Pedidos'],
+    cajero_cocina: ['Insumos', 'Recetas', 'Clientes', 'Jornadas', 'Catalogo', 'Pedidos'],
   };
   function rolActual() { return (window.KM_ROL && window.KM_ROL.rol) || ''; }
   // permisos de operación (js/roles.js); si roles.js no cargó, solo el administrador opera todo
