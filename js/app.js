@@ -1294,6 +1294,7 @@
     }
     delete document.getElementById('insumoVigenteHasta').dataset.tocado;
     pintarVigenciaFormInsumo();
+    cargarUltimosPreciosPagados(id || null);
     updateInsumoHint();
     openModal('modalInsumo');
   }
@@ -1327,6 +1328,30 @@
       b.disabled = false;
     }
   });
+
+  // últimos 5 precios pagados del insumo (compras_precios con estado pagado, más reciente primero)
+  async function cargarUltimosPreciosPagados(insumoId) {
+    const cont = document.getElementById('insumoUltimosPrecios');
+    if (!insumoId || rolActual() !== 'administrador') { cont.hidden = true; cont.innerHTML = ''; return; }
+    cont.hidden = false;
+    cont.innerHTML = '<p class="cell-muted">Cargando últimos precios pagados…</p>';
+    try {
+      const { data, error } = await window.supabaseClient.from('compras_precios').select('*')
+        .eq('insumo_id', insumoId).eq('estado', 'pagado').order('created_at', { ascending: false }).limit(5);
+      if (error) throw error;
+      if (document.getElementById('insumoId').value !== insumoId) return;
+      const ins = insumos.find(i => i.id === insumoId);
+      const u = ins && UNITS[ins.unidad] ? UNITS[ins.unidad].label.split(' ')[0] : '';
+      cont.innerHTML = '<h4>Últimos precios pagados</h4>' + ((data || []).length
+        ? `<ul class="ultimos-precios">${data.map(p => {
+            const pu = p.precio_unitario !== null && p.precio_unitario !== undefined ? Number(p.precio_unitario) : Number(p.precio_total) / Number(p.cantidad);
+            return `<li><b>${money(pu)}</b> / ${esc(u)} · ${fecha(p.created_at)}${p.proveedor ? ' · ' + esc(p.proveedor) : ''} <span class="cell-muted">(Bs ${String(p.precio_total).replace('.', ',')} por ${cantidadTexto(Number(p.cantidad))})</span></li>`;
+          }).join('')}</ul>`
+        : '<p class="cell-muted">Todavía no hay compras registradas de este insumo.</p>');
+    } catch (err) {
+      cont.innerHTML = `<p class="cell-muted">No se pudieron leer los últimos precios pagados: ${esc(err.message || String(err))}</p>`;
+    }
+  }
 
   function updateInsumoHint() {
     const unidad = document.getElementById('insumoUnidad').value;
@@ -1601,7 +1626,7 @@
         const uUso = UNITS[it.unidad];
         if (!insumo || !uUso) return;
         const cantidadBase = it.cantidadNecesaria * uUso.factor;
-        const actual = mapa.get(it.insumoId) || { nombre: it.nombre, unidadNativa: insumo.unidad, cantidadBase: 0, costo: 0 };
+        const actual = mapa.get(it.insumoId) || { insumoId: it.insumoId, nombre: it.nombre, unidadNativa: insumo.unidad, cantidadBase: 0, costo: 0 };
         actual.cantidadBase += cantidadBase;
         actual.costo += it.costo;
         mapa.set(it.insumoId, actual);
@@ -1611,7 +1636,7 @@
     const consolidado = Array.from(mapa.values()).map(it => {
       const uNativa = UNITS[it.unidadNativa];
       const cantidadNecesaria = uNativa ? it.cantidadBase / uNativa.factor : it.cantidadBase;
-      return { nombre: it.nombre, unidad: it.unidadNativa, cantidadNecesaria, costo: it.costo };
+      return { insumoId: it.insumoId, nombre: it.nombre, unidad: it.unidadNativa, cantidadNecesaria, costo: it.costo };
     }).sort((a, b) => a.nombre.localeCompare(b.nombre));
 
     const totalGeneral = consolidado.reduce((s, it) => s + it.costo, 0);
@@ -7649,7 +7674,9 @@
         <li>Lista de los platos que agregaste, con opción de quitarlos (van a la Papelera, no se borran de una).</li>
         <li>Tabla <strong>"Insumos a comprar (consolidado)"</strong>: suma la cantidad necesaria de cada insumo entre TODOS los platos del carrito (si dos platos usan cebolla, se suman), con el costo total.</li>
         <li>"Exportar PDF" de esa lista consolidada.</li>
-        <li><strong>"Finalizar compra"</strong>: le pones un nombre a la tanda (ej. "Compra kermés agosto") y la archiva en el Historial — el carrito activo queda vacío para la próxima.</li>
+        <li>En cada insumo ves el <strong>precio actual</strong> y puedes anotar <strong>lo que pagaste o te cotizaron</strong> (ej. "Bs 48 por 4 kg"; también en g o ml). Se guarda solo al salir del campo, así puedes cotizar hoy y completar mañana. Ves el precio nuevo por unidad y si sube o baja.</li>
+        <li>El resumen compara el costo del carrito con los precios actuales y con los anotados, y el costo y margen de cada plato. Es solo información: nada cambia hasta finalizar.</li>
+        <li><strong>"Finalizar compra"</strong>: revisas precio anterior → nuevo de cada insumo, eliges cuáles actualizar (desmarca una oferta puntual), le pones nombre a la tanda y se archiva en el Historial con los precios registrados.</li>
       </ul>
       <h4>Historial de compras</h4>
       <p>Cada tanda finalizada aparece colapsada, con su nombre — clic para expandir y ver el detalle. Puedes exportar cada una en PDF, o todo el historial junto.</p>
@@ -8664,6 +8691,214 @@
     }
   }
 
+  // =========================================================
+  //  COTIZAR Y CARGAR PRECIOS PAGADOS (compras_precios)
+  //  Borrador del carrito activo = filas con lote_id null (una por insumo): guardar_cotizacion
+  //  las crea/actualiza y quitar_cotizacion las borra. La cantidad va SIEMPRE en la unidad del
+  //  insumo (kg, l, unidad...): si se escribe en g o ml se convierte con UNITS.
+  //  Nada cambia en los insumos hasta "Finalizar compra" (finalizar_compra, transaccional).
+  // =========================================================
+  let consolidadoActual = [];
+  const cotizaciones = new Map(); // insumoId -> { precioTotal, cantidad (unidad del insumo), proveedor }
+  const LIMITE_COMPRAS_MS = 15000;
+  function conLimiteCompras(promesa) {
+    let t;
+    const limite = new Promise((_, rechazar) => { t = setTimeout(() => rechazar(new Error('La base no respondió a tiempo. Revisa tu conexión e intenta de nuevo.')), LIMITE_COMPRAS_MS); });
+    return Promise.race([Promise.resolve(promesa), limite]).finally(() => clearTimeout(t));
+  }
+  const unidadCorta = u => (UNITS[u] ? UNITS[u].label.split(' ')[0] : (u || ''));
+  // unidades para escribir la cantidad: la del insumo y la menor de su grupo (kg/g, l/ml, unidad)
+  function unidadesCotizacion(u) {
+    const g = UNITS[u] ? UNITS[u].group : null;
+    const menor = g === 'peso' ? 'g' : g === 'volumen' ? 'ml' : g === 'conteo' ? 'unidad' : null;
+    return [...new Set([u, menor].filter(Boolean))];
+  }
+  function aUnidadInsumo(cantidad, unidadEscrita, unidadInsumo) {
+    const a = UNITS[unidadEscrita], b = UNITS[unidadInsumo];
+    return a && b ? (cantidad * a.factor) / b.factor : cantidad;
+  }
+  const numCompra = v => { const s = String(v ?? '').trim().replace(',', '.'); if (s === '') return null; const n = Number(s); return isFinite(n) ? n : NaN; };
+  function precioNuevoDe(insumoId) {
+    const c = cotizaciones.get(insumoId);
+    return c && c.precioTotal > 0 && c.cantidad > 0 ? c.precioTotal / c.cantidad : null;
+  }
+  async function cargarCotizaciones() {
+    try {
+      const { data, error } = await conLimiteCompras(window.supabaseClient.from('compras_precios').select('*').is('lote_id', null));
+      if (error) throw error;
+      cotizaciones.clear();
+      (data || []).forEach(f => cotizaciones.set(f.insumo_id, { precioTotal: Number(f.precio_total) || 0, cantidad: Number(f.cantidad) || 0, proveedor: f.proveedor || '' }));
+    } catch (err) {
+      console.warn('No se pudieron leer las cotizaciones guardadas', err);
+      showToast(`No se pudieron cargar las cotizaciones guardadas: ${err.message || err}`);
+    }
+  }
+  function filaConsolidadoHTML(it) {
+    const ins = insumos.find(i => i.id === it.insumoId);
+    const c = cotizaciones.get(it.insumoId);
+    const opciones = unidadesCotizacion(it.unidad).map(u => `<option value="${u}">${esc(unidadCorta(u))}</option>`).join('');
+    return `
+        <tr data-cot-fila="${it.insumoId}">
+          <td data-label="Insumo">${esc(it.nombre)}</td>
+          <td data-label="Cantidad necesaria" class="num">${formatoCantidad(it.cantidadNecesaria)} ${UNITS[it.unidad] ? UNITS[it.unidad].label : esc(it.unidad)}</td>
+          <td data-label="Precio actual" class="num">${ins ? `${money(ins.precio)} / ${esc(unidadCorta(ins.unidad))} ${insigniaVigenciaHTML(vigenciaInsumo(ins))}` : '—'}</td>
+          <td data-label="Pagué / cotizado" class="cot-celda">
+            <div class="cot-campos">
+              <span>Bs</span><input type="text" inputmode="decimal" class="cot-input" data-cot-total="${it.insumoId}" value="${c ? String(c.precioTotal).replace('.', ',') : ''}" aria-label="Precio total pagado o cotizado de ${esc(it.nombre)}">
+              <span>por</span><input type="text" inputmode="decimal" class="cot-input" data-cot-cant="${it.insumoId}" value="${c ? String(Math.round(c.cantidad * 1000) / 1000).replace('.', ',') : ''}" aria-label="Cantidad comprada de ${esc(it.nombre)}">
+              <select class="cot-unidad" data-cot-unidad="${it.insumoId}" aria-label="Unidad">${opciones}</select>
+              <input type="text" class="cot-input cot-prov" data-cot-prov="${it.insumoId}" value="${esc(c ? c.proveedor : '')}" placeholder="${esc((ins && ins.proveedor) || 'Proveedor')}" aria-label="Proveedor de ${esc(it.nombre)}">
+              <button type="button" class="btn btn-ghost btn-sm" data-cot-limpiar="${it.insumoId}">Limpiar</button>
+            </div>
+            <span class="cot-estado" data-cot-estado="${it.insumoId}"></span>
+          </td>
+          <td data-label="Precio nuevo" class="num" data-cot-nuevo="${it.insumoId}">—</td>
+          <td data-label="Costo total" class="num">${money(it.costo)}</td>
+        </tr>`;
+  }
+  // lee los campos de una fila y deja la cotización en memoria (cantidad en unidad del insumo)
+  function leerFilaCotizacion(insumoId) {
+    const it = consolidadoActual.find(x => x.insumoId === insumoId);
+    const total = numCompra(document.querySelector(`[data-cot-total="${insumoId}"]`).value);
+    const cant = numCompra(document.querySelector(`[data-cot-cant="${insumoId}"]`).value);
+    const unidad = document.querySelector(`[data-cot-unidad="${insumoId}"]`).value;
+    const proveedor = document.querySelector(`[data-cot-prov="${insumoId}"]`).value.trim();
+    if (total > 0 && cant > 0 && it) cotizaciones.set(insumoId, { precioTotal: total, cantidad: aUnidadInsumo(cant, unidad, it.unidad), proveedor });
+    else if (total === null && cant === null) cotizaciones.delete(insumoId);
+    return { total, cant };
+  }
+  function pintarFilaCotizacion(insumoId) {
+    const ins = insumos.find(i => i.id === insumoId);
+    const celda = document.querySelector(`[data-cot-nuevo="${insumoId}"]`);
+    if (!celda) return;
+    const nuevo = precioNuevoDe(insumoId);
+    if (nuevo === null) { celda.innerHTML = '<span class="cell-muted">—</span>'; return; }
+    let dif = '';
+    if (ins && ins.precio > 0) {
+      const p = ((nuevo - ins.precio) / ins.precio) * 100;
+      const cls = Math.abs(p) < 0.05 ? 'cot-igual' : p > 0 ? 'cot-sube' : 'cot-baja';
+      dif = `<div class="cot-dif ${cls}">${Math.abs(p) < 0.05 ? '= igual' : `${p > 0 ? '↑' : '↓'} ${Math.abs(p).toLocaleString('es-CO', { maximumFractionDigits: 1 })} %`}</div>`;
+    }
+    celda.innerHTML = `<b>${money(nuevo)}</b> / ${esc(unidadCorta(ins ? ins.unidad : ''))}${dif}`;
+  }
+  // costo con precios nuevos: misma cuenta de siempre (calcReceta / costo efectivo con merma),
+  // con los precios cotizados en lugar de los actuales, sin tocar nada guardado
+  function conPreciosCotizados(fn) {
+    const originales = insumos;
+    insumos = originales.map(i => { const n = precioNuevoDe(i.id); return n === null ? i : { ...i, precio: n }; });
+    try { return fn(); } finally { insumos = originales; }
+  }
+  function renderResumenCotizacion() {
+    const cont = document.getElementById('comprasResumen');
+    if (!cont) return;
+    if (!carritoActivoActual.length) { cont.innerHTML = ''; return; }
+    const items = carritoActivoActual.map(f => ({ recetaId: f.receta_id, cantidadPlatos: f.cantidad_platos }));
+    const actual = consolidarInsumosDeCarrito(items).totalGeneral;
+    const nuevo = conPreciosCotizados(() => consolidarInsumosDeCarrito(items).totalGeneral);
+    const dif = nuevo - actual, difPct = actual > 0 ? (dif / actual) * 100 : 0;
+    const clase = Math.abs(dif) < 0.005 ? 'cot-igual' : dif > 0 ? 'cot-sube' : 'cot-baja';
+    const M = window.kmMargenes;
+    const chip = m => `<span class="prod-margen prod-margen-${M.nivelMargen(m)}">${m === null ? 'Sin precio' : pct(m)}</span>`;
+    const filas = carritoActivoActual.map(f => {
+      const r = recetas.find(x => x.id === f.receta_id);
+      if (!r) return '';
+      const cA = calcReceta(r), cN = conPreciosCotizados(() => calcReceta(r));
+      const precio = cA.precioReferencia;
+      const mA = M.margenSobrePrecio(precio, cA.costoPorPlato), mN = M.margenSobrePrecio(precio, cN.costoPorPlato);
+      return `<tr data-cot-plato="${r.id}"><td data-label="Plato">${esc(r.nombre)}</td><td data-label="Cantidad" class="num">${f.cantidad_platos}</td>
+        <td data-label="Costo/plato actual" class="num">${money(cA.costoPorPlato)}</td><td data-label="Costo/plato nuevo" class="num">${money(cN.costoPorPlato)}</td>
+        <td data-label="Margen s/ precio">${chip(mA)} → ${chip(mN)}</td></tr>`;
+    }).join('');
+    cont.innerHTML = `
+      <div class="cot-resumen-totales">
+        <div><span>Costo con precios actuales</span><b id="cotTotalActual">${money(actual)}</b></div>
+        <div><span>Costo con precios anotados</span><b id="cotTotalNuevo">${money(nuevo)}</b></div>
+        <div><span>Diferencia</span><b id="cotTotalDif" class="${clase}">${dif > 0 ? '+' : dif < 0 ? '−' : ''}${money(Math.abs(dif))} (${difPct > 0 ? '+' : ''}${difPct.toLocaleString('es-CO', { maximumFractionDigits: 1 })} %)</b></div>
+      </div>
+      <div class="table-wrap"><table class="data-table cot-platos"><thead><tr><th>Plato</th><th class="num">Cantidad</th><th class="num">Costo/plato actual</th><th class="num">Costo/plato nuevo</th><th>Margen s/ precio (actual → nuevo)</th></tr></thead><tbody>${filas}</tbody></table></div>
+      <p class="field-note">Solo es información: los precios de los insumos cambian recién al finalizar la compra.</p>`;
+  }
+  // guardado automático al salir del campo (con espera corta, tiempo límite y aviso si falla)
+  const esperasCotizacion = new Map();
+  function programarGuardadoCotizacion(insumoId) {
+    clearTimeout(esperasCotizacion.get(insumoId));
+    esperasCotizacion.set(insumoId, setTimeout(() => guardarCotizacion(insumoId), 400));
+  }
+  async function guardarCotizacion(insumoId) {
+    if (!document.querySelector(`[data-cot-total="${insumoId}"]`)) return;
+    const { total, cant } = leerFilaCotizacion(insumoId);
+    const estado = document.querySelector(`[data-cot-estado="${insumoId}"]`);
+    const c = cotizaciones.get(insumoId);
+    if (!(total > 0 && cant > 0) || !c) {
+      if (estado && (total !== null || cant !== null)) { estado.textContent = 'Completa el precio y la cantidad'; estado.className = 'cot-estado cot-aviso'; }
+      return;
+    }
+    if (estado) { estado.textContent = 'Guardando…'; estado.className = 'cot-estado'; }
+    try {
+      const { error } = await conLimiteCompras(window.supabaseClient.rpc('guardar_cotizacion', {
+        p_insumo_id: insumoId, p_precio_total: c.precioTotal, p_cantidad: Math.round(c.cantidad * 1e6) / 1e6, p_proveedor: c.proveedor || null,
+      }));
+      if (error) throw error;
+      if (estado) { estado.textContent = '✓ Guardado'; estado.className = 'cot-estado cot-ok'; }
+    } catch (err) {
+      console.warn('No se pudo guardar la cotización', err);
+      if (estado) { estado.textContent = 'No se guardó: vuelve a intentar'; estado.className = 'cot-estado cot-error'; }
+      showToast(`No se pudo guardar el precio de ${(insumos.find(i => i.id === insumoId) || {}).nombre || 'un insumo'}: ${err.message || err}. Lo que escribiste sigue ahí.`);
+    }
+  }
+  const tbodyConsolidado = document.getElementById('tbodyCarritoConsolidado');
+  const idDeCampo = el => el.dataset.cotTotal || el.dataset.cotCant || el.dataset.cotProv || el.dataset.cotUnidad;
+  tbodyConsolidado.addEventListener('input', e => {
+    const el = e.target.closest('[data-cot-total],[data-cot-cant],[data-cot-prov]');
+    if (!el) return;
+    leerFilaCotizacion(idDeCampo(el));
+    pintarFilaCotizacion(idDeCampo(el));
+    renderResumenCotizacion();
+  });
+  tbodyConsolidado.addEventListener('change', e => {
+    const el = e.target.closest('[data-cot-total],[data-cot-cant],[data-cot-prov],[data-cot-unidad]');
+    if (!el) return;
+    const id = idDeCampo(el);
+    leerFilaCotizacion(id);
+    pintarFilaCotizacion(id);
+    renderResumenCotizacion();
+    programarGuardadoCotizacion(id);
+  });
+  tbodyConsolidado.addEventListener('click', async e => {
+    const b = e.target.closest('[data-cot-limpiar]');
+    if (!b) return;
+    const id = b.dataset.cotLimpiar;
+    b.disabled = true;
+    try {
+      const { error } = await conLimiteCompras(window.supabaseClient.rpc('quitar_cotizacion', { p_insumo_id: id }));
+      if (error) throw error;
+      cotizaciones.delete(id);
+      ['data-cot-total', 'data-cot-cant', 'data-cot-prov'].forEach(a => { const el = document.querySelector(`[${a}="${id}"]`); if (el) el.value = ''; });
+      const estado = document.querySelector(`[data-cot-estado="${id}"]`);
+      if (estado) { estado.textContent = ''; estado.className = 'cot-estado'; }
+      pintarFilaCotizacion(id);
+      renderResumenCotizacion();
+    } catch (err) {
+      console.warn('No se pudo limpiar la cotización', err);
+      showToast(`No se pudo limpiar: ${err.message || err}`);
+    } finally { b.disabled = false; }
+  });
+  // precios registrados en una compra del historial (compras_precios de ese lote)
+  function historialPreciosHTML(lista) {
+    if (!lista.length) return '';
+    return `<p><strong>Precios registrados en esta compra:</strong></p>
+          <div class="table-wrap"><table class="data-table historial-precios">
+            <thead><tr><th>Insumo</th><th class="num">Pagado</th><th class="num">Cantidad</th><th class="num">Por unidad</th><th>Estado</th></tr></thead>
+            <tbody>${lista.map(p => {
+              const ins = insumos.find(i => i.id === p.insumo_id);
+              const pu = p.precio_unitario !== null && p.precio_unitario !== undefined ? Number(p.precio_unitario) : (Number(p.precio_total) / Number(p.cantidad));
+              return `<tr><td>${esc(ins ? ins.nombre : '(insumo eliminado)')}${p.proveedor ? ` <span class="cell-muted">· ${esc(p.proveedor)}</span>` : ''}</td>
+              <td class="num">${money(Number(p.precio_total))}</td><td class="num">${cantidadTexto(Number(p.cantidad))} ${esc(unidadCorta(ins ? ins.unidad : ''))}</td>
+              <td class="num">${money(pu)}</td><td>${p.estado === 'pagado' ? '✓ Precio actualizado' : 'Solo cotizado'}</td></tr>`;
+            }).join('')}</tbody>
+          </table></div>`;
+  }
+
   async function renderCompras() {
     const tbody = document.getElementById('tbodyCarritoItems');
     tbody.innerHTML = `<tr><td colspan="3" class="cell-muted">Cargando…</td></tr>`;
@@ -8687,14 +8922,12 @@
 
       const itemsParaConsolidar = activos.map(f => ({ recetaId: f.receta_id, cantidadPlatos: f.cantidad_platos }));
       const { consolidado, totalGeneral, hayRecetaSinDatos } = consolidarInsumosDeCarrito(itemsParaConsolidar);
-      document.getElementById('tbodyCarritoConsolidado').innerHTML = consolidado.map(it => `
-        <tr>
-          <td>${esc(it.nombre)}</td>
-          <td class="num">${formatoCantidad(it.cantidadNecesaria)} ${UNITS[it.unidad] ? UNITS[it.unidad].label : esc(it.unidad)}</td>
-          <td class="num">${money(it.costo)}</td>
-        </tr>
-      `).join('');
+      consolidadoActual = consolidado;
+      await cargarCotizaciones();
+      document.getElementById('tbodyCarritoConsolidado').innerHTML = consolidado.map(filaConsolidadoHTML).join('');
       document.getElementById('carritoConsolidadoTotal').textContent = money(totalGeneral);
+      consolidado.forEach(it => pintarFilaCotizacion(it.insumoId));
+      renderResumenCotizacion();
 
       const notaEliminadas = document.getElementById('carritoNotaEliminadas');
       notaEliminadas.hidden = !hayRecetaSinDatos;
@@ -8705,7 +8938,17 @@
       const { data: historial, error: errHist } = await window.supabaseClient
         .from('carrito_compras').select('*, compras_lotes(nombre, created_at)').not('lote_id', 'is', null).is('deleted_at', null);
       if (errHist) throw errHist;
-      renderHistorialCompras(historial);
+      // precios registrados en cada compra (compras_precios por lote)
+      const preciosPorLote = new Map();
+      const lotes = [...new Set((historial || []).map(h => h.lote_id).filter(Boolean))];
+      if (lotes.length) {
+        try {
+          const { data: precios, error: errP } = await window.supabaseClient.from('compras_precios').select('*').in('lote_id', lotes);
+          if (errP) throw errP;
+          (precios || []).forEach(p => { if (!preciosPorLote.has(p.lote_id)) preciosPorLote.set(p.lote_id, []); preciosPorLote.get(p.lote_id).push(p); });
+        } catch (e) { console.warn('No se pudieron leer los precios del historial de compras', e); }
+      }
+      renderHistorialCompras(historial, preciosPorLote);
     } catch (err) {
       console.error(err);
       tbody.innerHTML = '';
@@ -8726,27 +8969,59 @@
     }
   }
 
-  document.getElementById('btnFinalizarCompra').addEventListener('click', async () => {
+  // "Finalizar compra": ventana con precio anterior → nuevo por insumo, casilla "Actualizar
+  // precio" (desmarcable si fue una oferta puntual) y el nombre de la tanda. Llama a
+  // finalizar_compra (transaccional: crea el lote, mueve el carrito, guarda el historial y
+  // actualiza los precios marcados). Ya no se escribe directo en compras_lotes ni carrito_compras.
+  function anotadasParaFinalizar() {
+    return [...cotizaciones.entries()].map(([id, c]) => ({ id, c, ins: insumos.find(i => i.id === id) }))
+      .filter(x => x.ins && x.c.precioTotal > 0 && x.c.cantidad > 0)
+      .sort((a, b) => a.ins.nombre.localeCompare(b.ins.nombre));
+  }
+  document.getElementById('btnFinalizarCompra').addEventListener('click', () => {
     if (!carritoActivoActual.length) { showToast('El carrito está vacío.'); return; }
-    const sugerido = `Compra ${fecha(new Date().toISOString())}`;
-    const nombreIngresado = prompt('Nombre de esta compra:', sugerido);
-    if (nombreIngresado === null) return; // canceló -- el prompt hace de confirmación
-    const nombreLote = nombreIngresado.trim() || sugerido;
-
-    const btn = document.getElementById('btnFinalizarCompra');
+    // por si quedó algo escrito sin salir del campo
+    consolidadoActual.forEach(it => { if (document.querySelector(`[data-cot-total="${it.insumoId}"]`)) leerFilaCotizacion(it.insumoId); });
+    const lista = anotadasParaFinalizar();
+    document.getElementById('finalizarNombre').value = `Compra ${fecha(new Date().toISOString())}`;
+    document.getElementById('finalizarLista').innerHTML = lista.length ? lista.map(({ id, c, ins }) => {
+      const nuevo = c.precioTotal / c.cantidad;
+      const p = ins.precio > 0 ? ((nuevo - ins.precio) / ins.precio) * 100 : null;
+      const cls = p === null ? '' : Math.abs(p) < 0.05 ? 'cot-igual' : p > 0 ? 'cot-sube' : 'cot-baja';
+      return `<li class="finalizar-fila" data-finalizar="${id}"><label><input type="checkbox" data-aplicar="${id}" checked> Actualizar precio</label>
+        <span><b>${esc(ins.nombre)}</b> · ${money(ins.precio)} → <b>${money(nuevo)}</b> por ${esc(unidadCorta(ins.unidad))}${p === null ? '' : ` · <span class="${cls}">${p > 0 ? '+' : ''}${p.toLocaleString('es-CO', { maximumFractionDigits: 1 })} %</span>`}</span>
+        <span class="cell-muted">Bs ${String(c.precioTotal).replace('.', ',')} por ${cantidadTexto(c.cantidad)} ${esc(unidadCorta(ins.unidad))}${c.proveedor ? ' · ' + esc(c.proveedor) : ''}</span></li>`;
+    }).join('') : '<li class="cell-muted">No anotaste precios: la compra se finaliza sin actualizar ningún precio.</li>';
+    const err = document.getElementById('finalizarError'); err.hidden = true; err.textContent = '';
+    openModal('modalFinalizarCompra');
+  });
+  document.getElementById('formFinalizarCompra').addEventListener('submit', async e => {
+    e.preventDefault();
+    const lista = anotadasParaFinalizar();
+    const nombre = document.getElementById('finalizarNombre').value.trim() || `Compra ${fecha(new Date().toISOString())}`;
+    const p_precios = lista.map(({ id, c }) => ({
+      insumo_id: id, precio_total: c.precioTotal, cantidad: Math.round(c.cantidad * 1e6) / 1e6, proveedor: c.proveedor || null,
+      aplicar: !!(document.querySelector(`#finalizarLista [data-aplicar="${id}"]`) || {}).checked,
+    }));
+    const btn = document.getElementById('btnConfirmarFinalizar');
+    const err = document.getElementById('finalizarError');
     btn.disabled = true;
+    err.hidden = true;
     try {
-      const { data: lote, error: errLote } = await window.supabaseClient
-        .from('compras_lotes').insert({ nombre: nombreLote, user_id: window.SUPABASE_USER_ID }).select().single();
-      if (errLote) throw errLote;
-      const { error } = await window.supabaseClient
-        .from('carrito_compras').update({ lote_id: lote.id }).in('id', carritoActivoActual.map(f => f.id));
+      const { error } = await conLimiteCompras(window.supabaseClient.rpc('finalizar_compra', { p_nombre: nombre, p_precios }));
       if (error) throw error;
-      showToast(`Compra "${nombreLote}" finalizada -- el carrito quedó vacío y se movió al Historial`);
-      renderCompras();
-    } catch (err) {
-      console.error(err);
-      showToast(`No se pudo finalizar la compra: ${err.message || err}`);
+      const n = p_precios.filter(x => x.aplicar).length;
+      closeModal('modalFinalizarCompra');
+      cotizaciones.clear();
+      // los precios nuevos se reflejan sin recargar: costos de recetas, avisos de vigencia, etc.
+      await sincronizarInsumosDesdeSupabase();
+      renderRecetas();
+      await renderCompras();
+      showToast(`Compra finalizada: ${n} precio${n === 1 ? '' : 's'} actualizado${n === 1 ? '' : 's'}`);
+    } catch (ex) {
+      console.warn('No se pudo finalizar la compra', ex);
+      err.textContent = `No se pudo finalizar la compra: ${ex.message || ex}. No se perdió nada: puedes intentar de nuevo.`;
+      err.hidden = false;
     } finally {
       btn.disabled = false;
     }
@@ -8823,7 +9098,8 @@
 
   // agrupa las filas archivadas por lote_id (cada "Finalizar compra" crea una fila nueva en
   // compras_lotes y le asigna ese id a todas las filas de esa tanda a la vez).
-  function renderHistorialCompras(filasHistorial) {
+  function renderHistorialCompras(filasHistorial, preciosPorLote) {
+    const precios = preciosPorLote || new Map();
     const porLote = new Map();
     filasHistorial.forEach(fila => {
       const clave = fila.lote_id;
@@ -8865,6 +9141,7 @@
               <tfoot><tr><td colspan="2">Total</td><td>${money(t.totalGeneral)}</td></tr></tfoot>
             </table>
           </div>
+          ${historialPreciosHTML(precios.get(t.loteId) || [])}
         `,
         `<button type="button" class="btn btn-ghost btn-sm" data-pdf-lote="${t.loteId}">🖨 Exportar PDF</button>`
       );

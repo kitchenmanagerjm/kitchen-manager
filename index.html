@@ -505,11 +505,12 @@
     <h3 class="cuenta-seccion-titulo">Insumos a comprar (consolidado)</h3>
     <div class="table-wrap">
       <table class="data-table" id="tablaCarritoConsolidado">
-        <thead><tr><th>Insumo</th><th class="num">Cantidad total necesaria</th><th class="num">Costo total</th></tr></thead>
+        <thead><tr><th>Insumo</th><th class="num">Cantidad total necesaria</th><th class="num">Precio actual</th><th>Pagué / cotizado</th><th class="num">Precio nuevo</th><th class="num">Costo total</th></tr></thead>
         <tbody id="tbodyCarritoConsolidado"></tbody>
-        <tfoot><tr><td colspan="2">Total general</td><td class="num" id="carritoConsolidadoTotal">Bs 0</td></tr></tfoot>
+        <tfoot><tr><td colspan="5">Total general (precios actuales)</td><td class="num" id="carritoConsolidadoTotal">Bs 0</td></tr></tfoot>
       </table>
     </div>
+    <div class="cot-resumen" id="comprasResumen" aria-live="polite"></div>
 
     <div class="view-toolbar">
       <h3 class="cuenta-seccion-titulo" style="margin:0">Historial de compras</h3>
@@ -553,6 +554,7 @@
         </div>
       </div>
       <p class="form-hint" id="insumoPrecioHint"></p>
+      <div class="ultimos-precios-wrap" id="insumoUltimosPrecios" hidden></div>
       <div class="form-row form-row-split vig-form">
         <div>
           <label>Precio desde</label>
@@ -1020,6 +1022,26 @@
       <div class="modal-footer">
         <button type="button" class="btn btn-ghost" data-close-modal="modalCategoria">Cancelar</button>
         <button type="submit" class="btn btn-primary" id="catModalGuardar">Guardar</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- ================= MODAL FINALIZAR COMPRA (resumen de precios y finalizar_compra) ================= -->
+<div class="modal-backdrop" id="modalFinalizarCompra" hidden>
+  <div class="modal modal-lg">
+    <div class="modal-header"><h2>✅ Finalizar compra</h2></div>
+    <form id="formFinalizarCompra" novalidate>
+      <div class="form-row">
+        <label for="finalizarNombre">Nombre de la tanda</label>
+        <input type="text" id="finalizarNombre" maxlength="120">
+      </div>
+      <p class="field-note">Insumo · precio anterior → precio nuevo (por unidad). Desmarca «Actualizar precio» si fue una oferta puntual: queda registrado, pero el precio del insumo no cambia.</p>
+      <ul class="finalizar-lista" id="finalizarLista"></ul>
+      <p class="auth-error" id="finalizarError" role="alert" hidden></p>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-ghost" data-close-modal="modalFinalizarCompra">Volver</button>
+        <button type="submit" class="btn btn-primary" id="btnConfirmarFinalizar">Finalizar compra</button>
       </div>
     </form>
   </div>

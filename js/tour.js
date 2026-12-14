@@ -92,7 +92,7 @@
     {
       vista: 'compras', objetivo: '#tablaCarritoConsolidado',
       titulo: 'Planifica tus compras',
-      texto: 'Desde una receta usa «🧮 Calcular compra» y agrégala al carrito. Aquí se suman los insumos de todos los platos para saber qué comprar.',
+      texto: 'Desde una receta usa «🧮 Calcular compra» y agrégala al carrito. Aquí se suman los insumos de todos los platos; anota lo que pagaste o te cotizaron y ves cómo cambia el costo. Al «Finalizar compra» eliges qué precios actualizar.',
     },
     {
       vista: 'finanzas', objetivo: '#subtabsFinanzas',
