@@ -958,7 +958,9 @@
   }
   function datosComandaDePedido(d) {
     return {
-      numero: d.numeroPedido ? '#' + d.numeroPedido : '',
+      // el mismo número que la ficha de la cola: el de la nota (numero_nota) y, si la venta
+      // todavía no tiene nota, el de pedido
+      numero: d.numeroNota ? 'N.° ' + d.numeroNota : (d.numeroPedido ? '#' + d.numeroPedido : ''),
       cliente: d.cliente || (d.esMostrador ? 'Venta del local' : ''),
       entrega: fechaLarga(d.fechaEntrega, d.horaEntrega),
       items: d.items.map(it => ({ nombre: it.nombre, cantidad: it.cantidad, tipo: it.tipo, contenido: it.contenido || [] })),
