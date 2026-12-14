@@ -25,6 +25,7 @@
     'costeo_categorias_insumos_v1', 'costeo_categorias_recetas_v1', 'costeo_categorias_gastos_v1',
     SEMBRADO,
     'km_modo_tablet', // modo tablet: preferencia del dispositivo, no de la persona
+    'km_negocio_v1',  // datos del local (nombre, teléfono, dirección, mensaje): para que la nota salga bien sin red
   ]);
   const esSesionSupabase = k => /^sb-/.test(k);
   const seConserva = k => CONSERVAR.has(k) || /^anchoColumnas_/.test(k) || esSesionSupabase(k);

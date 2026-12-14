@@ -66,9 +66,21 @@
   function leerLS(clave) {
     try { return JSON.parse(localStorage.getItem(clave)) || []; } catch (e) { return []; }
   }
+  // nombre del local (Configuración › Datos del local, negocio_config); si está vacío, el de la app
   function nombreNegocio() {
+    const local = window.kmNegocio ? window.kmNegocio.nombre() : '';
+    if (local) return local;
     const el = document.getElementById('topbarNombre');
     return (el && el.textContent.trim()) || 'Kitchen Manager';
+  }
+  function datosNegocio() { return window.kmNegocio ? window.kmNegocio.datos() : { telefono: '', direccion: '', mensaje_pie: '' }; }
+  // debajo del nombre: teléfono y dirección, solo si existen (texto escapado)
+  function contactoNegocioHTML() {
+    const d = datosNegocio();
+    const partes = [];
+    if ((d.telefono || '').trim()) partes.push(`<div>Tel.: ${esc(d.telefono.trim())}</div>`);
+    if ((d.direccion || '').trim()) partes.push(`<div>${esc(d.direccion.trim())}</div>`);
+    return partes.length ? `<div class="nota-contacto">${partes.join('')}</div>` : '';
   }
   function precioValido(p) { return typeof p === 'number' && isFinite(p) && p > 0; }
   function hoyISO() {
@@ -782,6 +794,7 @@
     return `
       <div class="nota">
         <div class="nota-negocio">${esc(nombreNegocio())}</div>
+        ${contactoNegocioHTML()}
         <div class="nota-tipo">NOTA DE ENTREGA N.° ${n.numeroNota ? esc(n.numeroNota) : '…'}</div>
         <div class="nota-dato"><span>Fecha</span><b>${fechaHora(n.fecha)}</b></div>
         <div class="nota-dato"><span>Cliente</span><b>${esc(n.cliente || 'Sin nombre')}</b></div>
@@ -798,6 +811,7 @@
         <div class="nota-dato"><span>Saldo</span><b>${money(n.saldo || 0)}</b></div>
         <div class="nota-dato"><span>Estado de pago</span><b>${(n.saldo || 0) > 0.004 ? ((n.pagado || 0) > 0 ? 'PAGO PARCIAL' : 'PENDIENTE DE COBRO') : 'PAGADO'}</b></div>
         <p class="nota-aviso">ESTE DOCUMENTO NO ES UNA FACTURA.<br>Es solo un comprobante de entrega.</p>
+        ${(datosNegocio().mensaje_pie || '').trim() ? `<p class="nota-mensaje">${esc(datosNegocio().mensaje_pie.trim())}</p>` : ''}
       </div>`;
   }
   // ---- número de la nota: lo da Supabase con asignar_numero_nota(pedido_id) ----
@@ -897,6 +911,10 @@
     .nota-tabla .n{text-align:right;white-space:nowrap} .nota-tabla .c{text-align:center;width:1%}
     .nota-total{display:flex;justify-content:space-between;font-weight:700;border-top:2px solid #000;padding-top:6px;margin:6px 0}
     .nota-aviso{text-align:center;font-weight:700;border:1px dashed #000;padding:6px;margin-top:12px}
+    .nota{overflow-wrap:anywhere;word-break:break-word}
+    .nota-contacto{text-align:center;font-size:.85em;line-height:1.3;margin-top:2px}
+    .nota-mensaje{text-align:center;margin:8px 0 0;white-space:pre-wrap}
+    .nota-dato b{text-align:right;min-width:0}
     tr,.nota-total,.nota-aviso{break-inside:avoid}`;
   const CSS_A4 = `@page{size:A4;margin:18mm}
     .nota{max-width:170mm;margin:0 auto;font-size:12pt}
@@ -1004,6 +1022,7 @@
   function comandaHTML(c) {
     return `
       <div class="comanda">
+        <div class="cm-local">${esc(nombreNegocio())}</div>
         <div class="cm-cab"><span class="cm-tit">COMANDA</span><span class="cm-num">${c.numero ? esc(c.numero) : 'SIN COBRAR'}</span></div>
         <div class="cm-dato"><span>Cliente</span><b>${esc(c.cliente || '—')}</b></div>
         <div class="cm-dato"><span>Entrega</span><b>${esc(c.entrega || '—')}</b></div>
@@ -1020,7 +1039,11 @@
     .cm-platos li{margin:4px 0;line-height:1.2;break-inside:avoid}
     .cm-paquete{list-style:none;margin:2px 0 4px 1em;padding:0;font-size:.8em} .cm-reventa{font-size:.7em}
     .cm-notas{border:2px dashed #000;padding:6px;margin-top:8px;white-space:pre-wrap}
-    .cm-pie{margin-top:8px;font-size:.75em;text-align:right}`;
+    .cm-pie{margin-top:8px;font-size:.75em;text-align:right}
+    .comanda{overflow-wrap:anywhere;word-break:break-word}
+    .cm-local{text-align:center;font-weight:700;font-size:.85em;margin-bottom:4px}
+    .cm-cab{gap:8px;flex-wrap:wrap}
+    .cm-dato b{text-align:right;min-width:0}`;
   const CSS_COMANDA_A4 = `@page{size:A4;margin:15mm}
     .comanda{max-width:180mm;margin:0 auto;font-size:18pt}
     .cm-cab{font-size:30pt}.cm-platos{font-size:28pt}`;
@@ -1220,7 +1243,8 @@
     .ci-tabla .n{text-align:right;white-space:nowrap}
     .ci-nada{margin:2px 0}
     .ci-det{font-size:.85em;color:#444}
-    .ci-sec,tr{break-inside:avoid}`;
+    .ci-sec,tr{break-inside:avoid}
+    .cierre{overflow-wrap:anywhere;word-break:break-word}`;
   function imprimirCierre(formato) {
     if (!cierreActual) return;
     const v = abrirVentana();

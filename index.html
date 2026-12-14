@@ -1504,6 +1504,21 @@
           <input type="text" id="configSubtituloApp" placeholder="Insumos, recetas y precio de venta">
         </div>
       </div>
+      <!-- datos del local (solo administrador): salen en la nota de entrega, la comanda y el cierre del día -->
+      <section class="config-negocio" id="configNegocio" hidden aria-labelledby="configNegocioTitulo">
+        <h3 class="config-negocio-titulo" id="configNegocioTitulo">Datos del local</h3>
+        <p class="field-note">Salen en la nota de entrega, la comanda y el cierre del día de todo el equipo.</p>
+        <div class="form-row form-row-split">
+          <div><label for="negocioNombre">Nombre del local</label><input type="text" id="negocioNombre" maxlength="80" placeholder="Si lo dejas vacío, se usa el nombre de la app" autocomplete="off"></div>
+          <div><label for="negocioTelefono">Teléfono / WhatsApp</label><input type="tel" id="negocioTelefono" maxlength="40" placeholder="Ej.: 70000000" autocomplete="off"></div>
+        </div>
+        <div class="form-row"><label for="negocioDireccion">Dirección (opcional)</label><input type="text" id="negocioDireccion" maxlength="160" autocomplete="off"></div>
+        <div class="form-row"><label for="negocioMensajePie">Mensaje al pie (opcional)</label><input type="text" id="negocioMensajePie" maxlength="160" placeholder="¡Gracias por tu visita!" autocomplete="off"></div>
+        <div class="config-negocio-acciones">
+          <button type="button" class="btn btn-primary" id="negocioGuardar">Guardar</button>
+          <span class="config-negocio-estado" id="negocioEstado" role="status" aria-live="polite"></span>
+        </div>
+      </section>
       <div class="form-row">
         <label>Apariencia</label>
         <div class="tema-opciones">
@@ -1569,6 +1584,7 @@
 <script src="js/tour.js"></script>
 <script src="js/caja.js"></script>
 <script src="js/roles.js"></script>
+<script src="js/negocio.js"></script>
 <script src="js/cola.js"></script>
 <script src="js/usuarios.js"></script>
 <script src="js/produccion.js"></script>

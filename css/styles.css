@@ -1603,3 +1603,18 @@ body.modo-tablet .caja-barra{display:none!important}
 body.modo-tablet #view-pedidos .view-toolbar .btn{min-height:48px}
 body.modo-tablet #tablaPedidos td{padding-top:12px;padding-bottom:12px}
 body.modo-tablet #tbodyPedidos button{min-height:48px;min-width:48px}
+
+/* =========================================================
+   DATOS DEL LOCAL (Configuración, solo administrador; js/negocio.js)
+   ========================================================= */
+.config-negocio{border:1px solid var(--border);border-radius:12px;padding:12px 14px;margin:0 0 16px;background:var(--surface-alt)}
+.config-negocio-titulo{margin:0 0 4px;font-size:15px}
+.config-negocio-acciones{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.config-negocio-estado{font-size:13px;font-weight:600;color:var(--text-muted)}
+.config-negocio-estado.ok{color:var(--good)}
+.config-negocio-estado.error{color:var(--bad)}
+body:not([data-rol="administrador"]) #configNegocio{display:none!important}
+/* vista previa de la nota en la Caja */
+.caja-nota-vista .nota{overflow-wrap:anywhere;word-break:break-word}
+.caja-nota-vista .nota-contacto{text-align:center;font-size:12.5px;line-height:1.3;margin-top:2px}
+.caja-nota-vista .nota-mensaje{text-align:center;margin:8px 0 0;white-space:pre-wrap}
