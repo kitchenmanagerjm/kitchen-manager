@@ -107,6 +107,7 @@
       n.ingredientes.forEach(ing => {
         const clave = ing.insumoId && !ing.incompatible ? ing.insumoId : `x|${ing.nombre}|${ing.unidad}`;
         const a = insumos.get(clave) || { insumo_id: ing.insumoId, nombre: ing.nombre, categoria: ing.categoria || '', proveedor: ing.proveedor || '', unidad: ing.unidadCorta, cantidad: 0, costo: 0, sin_precio: false, unidad_no_corresponde: false,
+          merma_pct: ing.mermaPct || 0,
           estado_precio: ing.vigencia ? ing.vigencia.estado : null, texto_precio: ing.vigencia ? ing.vigencia.texto : '', dias_precio: ing.vigencia ? ing.vigencia.dias : null };
         a.cantidad += ing.cantidad;
         a.costo += ing.costo;
@@ -145,6 +146,9 @@
       otros_costos: [...otros.values()].sort((a, b) => a.concepto.localeCompare(b.concepto)),
       reventa: [...reventa.values()].sort(porCategoria),
     };
+    // "A comprar (con merma)" = necesario ÷ (1 − merma). El costo estimado ya es sobre esa
+    // cantidad: sale de calcReceta, que usa el costo efectivo del insumo (precio con merma).
+    lista.insumos.forEach(x => { x.cantidad_comprar = x.cantidad / Math.max(1 - (x.merma_pct || 0) / 100, 0.0001); });
     lista.total_insumos = lista.insumos.reduce((s, x) => s + x.costo, 0);
     lista.total_otros = lista.otros_costos.reduce((s, x) => s + x.costo, 0);
     lista.total_reventa = lista.reventa.reduce((s, x) => s + x.costo, 0);
@@ -173,7 +177,7 @@
     const lista = listaCompras(items);
     const redondearLista = l => ({
       ...l,
-      insumos: l.insumos.map(x => ({ ...x, cantidad: Math.round(x.cantidad * 1000) / 1000, costo: r2(x.costo) })),
+      insumos: l.insumos.map(x => ({ ...x, cantidad: Math.round(x.cantidad * 1000) / 1000, cantidad_comprar: Math.round(x.cantidad_comprar * 1000) / 1000, costo: r2(x.costo) })),
       otros_costos: l.otros_costos.map(x => ({ ...x, cantidad: Math.round(x.cantidad * 1000) / 1000, costo: r2(x.costo) })),
       reventa: l.reventa.map(x => ({ ...x, cantidad: Math.round(x.cantidad * 1000) / 1000, costo: r2(x.costo) })),
       total_insumos: r2(l.total_insumos), total_otros: r2(l.total_otros), total_reventa: r2(l.total_reventa), total: r2(l.total),
@@ -474,15 +478,18 @@
     if (!l || (!l.insumos.length && !l.otros_costos.length && !l.reventa.length)) return '<p class="cell-muted">Agrega productos al plan para ver qué necesitas comprar.</p>';
     let html = '';
     if (l.insumos.length) {
-      html += '<h5>Insumos</h5><table class="data-table plan-compras-tabla"><thead><tr><th>Insumo</th><th class="num">Cantidad</th><th>Unidad</th><th class="num">Costo estimado</th><th>Proveedor</th></tr></thead><tbody>';
+      // los planes aprobados antes de este cambio no traen la cantidad con merma: solo "Necesario"
+      const conMerma = l.insumos.some(x => x.cantidad_comprar !== undefined && x.cantidad_comprar !== null);
+      const nCols = conMerma ? 6 : 5;
+      html += `<h5>Insumos</h5><table class="data-table plan-compras-tabla"><thead><tr><th>Insumo</th><th class="num">Necesario</th>${conMerma ? '<th class="num">A comprar (con merma)</th>' : ''}<th>Unidad</th><th class="num">Costo estimado</th><th>Proveedor</th></tr></thead><tbody>`;
       let cat = null;
       l.insumos.forEach(x => {
         const c = x.categoria || 'Sin categoría';
-        if (c !== cat) { cat = c; html += `<tr class="plan-compras-cat"><td colspan="5">${esc(c)}</td></tr>`; }
+        if (c !== cat) { cat = c; html += `<tr class="plan-compras-cat"><td colspan="${nCols}">${esc(c)}</td></tr>`; }
         const marca = x.sin_precio ? `<span class="${paraImprimir ? 'imp-ambar' : 'prod-aviso'}">sin precio: costo incompleto</span>` : (x.unidad_no_corresponde ? `<span class="${paraImprimir ? 'imp-ambar' : 'prod-aviso'}">la unidad no corresponde: costo incompleto</span>` : '');
-        html += `<tr class="${x.sin_precio || x.unidad_no_corresponde ? 'plan-sin-precio' : ''}"><td data-label="Insumo">${esc(x.nombre)} ${marca}${paraImprimir ? (vigDe(x) && V.porRevisar(vigDe(x)) && !x.sin_precio ? ` <span class="imp-ambar">(${esc(vigDe(x).texto)})</span>` : '') : (x.sin_precio ? '' : V.insignia(vigDe(x)))}</td><td data-label="Cantidad" class="num">${cantidadTxt(x.cantidad)}</td><td data-label="Unidad">${esc(x.unidad)}</td><td data-label="Costo estimado" class="num">${money(x.costo)}</td><td data-label="Proveedor">${esc(x.proveedor) || '—'}</td></tr>`;
+        html += `<tr class="${x.sin_precio || x.unidad_no_corresponde ? 'plan-sin-precio' : ''}"><td data-label="Insumo">${esc(x.nombre)} ${marca}${paraImprimir ? (vigDe(x) && V.porRevisar(vigDe(x)) && !x.sin_precio ? ` <span class="imp-ambar">(${esc(vigDe(x).texto)})</span>` : '') : (x.sin_precio ? '' : V.insignia(vigDe(x)))}</td><td data-label="Necesario" class="num">${cantidadTxt(x.cantidad)}</td>${conMerma ? `<td data-label="A comprar (con merma)" class="num"><b>${cantidadTxt(x.cantidad_comprar)}</b>${x.merma_pct ? ` <span class="${paraImprimir ? 'imp-nota' : 'cell-muted'}">(merma ${cantidadTxt(x.merma_pct)} %)</span>` : ''}</td>` : ''}<td data-label="Unidad">${esc(x.unidad)}</td><td data-label="Costo estimado" class="num">${money(x.costo)}</td><td data-label="Proveedor">${esc(x.proveedor) || '—'}</td></tr>`;
       });
-      html += `</tbody><tfoot><tr><td colspan="3">Total insumos</td><td class="num">${money(l.total_insumos)}</td><td></td></tr></tfoot></table>`;
+      html += `</tbody><tfoot><tr><td colspan="${conMerma ? 4 : 3}">Total insumos</td><td class="num">${money(l.total_insumos)}</td><td></td></tr></tfoot></table>`;
     }
     if (l.otros_costos.length) {
       html += '<h5>Otros costos (mano de obra, servicios, etc.)</h5><table class="data-table plan-compras-tabla"><thead><tr><th>Concepto</th><th class="num">Cantidad</th><th class="num">Precio unit.</th><th class="num">Costo</th></tr></thead><tbody>';

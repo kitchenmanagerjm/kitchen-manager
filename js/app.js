@@ -4078,8 +4078,8 @@
     const admin = rolActual() === 'administrador';
     try {
       const [rv, pq, pi] = await Promise.all([
-        window.supabaseClient.from('productos_reventa').select('id,nombre,categoria,precio_venta,activo,deleted_at,disponible_caja' + (admin ? ',costo' : '')).order('nombre'),
-        window.supabaseClient.from('paquetes').select('id,nombre,descripcion,precio_venta,cupo,fecha_evento,activo,deleted_at').order('nombre'),
+        window.supabaseClient.from('productos_reventa').select('id,nombre,categoria,activo,deleted_at,disponible_caja' + (rolActual() === 'cocina' ? '' : ',precio_venta') + (admin ? ',costo' : '')).order('nombre'),
+        window.supabaseClient.from('paquetes').select('id,nombre,descripcion,cupo,fecha_evento,activo,deleted_at' + (rolActual() === 'cocina' ? '' : ',precio_venta')).order('nombre'),
         window.supabaseClient.from('paquete_items').select('paquete_id,receta_id,producto_reventa_id,cantidad'),
       ]);
       const err = rv.error || pq.error || pi.error;
@@ -4150,10 +4150,49 @@
     }
     return it.recetaId ? costoActualReceta(it.recetaId) : 0;
   }
-  // paquetes vendidos: suma de cantidades en pedidos no cancelados (sin contar uno, al editarlo)
-  function vendidosPaquete(paqueteId, excluirPedidoId) {
-    return pedidos.filter(p => !p.cancelado && p.id !== excluirPedidoId)
-      .reduce((s, p) => s + (p.items || []).filter(it => it.paqueteId === paqueteId).reduce((a, it) => a + (Number(it.cantidad) || 0), 0), 0);
+  // paquetes vendidos: los cuenta la BASE (paquete_unidades_vendidas: pedidos no cancelados y no
+  // eliminados). Al editar un pedido se lo excluye para no contar dos veces sus unidades.
+  // Resultado en caché por (paquete, pedido excluido): { estado: 'cargando' | 'ok' | 'error', vendidos }
+  const LIMITE_CUPO_MS = 8000;
+  const cupoVendidos = new Map();
+  const claveCupo = (paqueteId, excluir) => `${paqueteId}|${excluir || ''}`;
+  function conLimite(promesa, ms) {
+    let t;
+    const limite = new Promise((_, rechazar) => { t = setTimeout(() => rechazar(new Error('La base no respondió a tiempo')), ms); });
+    return Promise.race([Promise.resolve(promesa), limite]).finally(() => clearTimeout(t));
+  }
+  async function consultarVendidosPaquete(paqueteId, excluirPedidoId) {
+    const clave = claveCupo(paqueteId, excluirPedidoId);
+    const anterior = cupoVendidos.get(clave);
+    if (!anterior || anterior.estado !== 'ok') cupoVendidos.set(clave, { estado: 'cargando' });
+    try {
+      const { data, error } = await conLimite(window.supabaseClient.rpc('paquete_unidades_vendidas', { p_paquete_id: paqueteId, p_excluir_pedido: excluirPedidoId || null }), LIMITE_CUPO_MS);
+      if (error) throw error;
+      const r = { estado: 'ok', vendidos: Number(data) || 0 };
+      cupoVendidos.set(clave, r);
+      return r;
+    } catch (err) {
+      console.warn('No se pudo verificar el cupo del paquete:', err.message || err);
+      const r = { estado: 'error', error: err.message || String(err) };
+      cupoVendidos.set(clave, r);
+      return r;
+    }
+  }
+  function vendidosEnCache(paqueteId, excluirPedidoId) { return cupoVendidos.get(claveCupo(paqueteId, excluirPedidoId)) || null; }
+  // al abrir el formulario: consulta el cupo de todos los paquetes con cupo y repinta
+  async function refrescarCuposFormulario() {
+    const pedidoId = document.getElementById('pedidoId').value || null;
+    const conCupo = [...paquetesPorId.values()].filter(p => p.cupo && p.activo && !p.deletedAt);
+    if (!conCupo.length) return;
+    await Promise.all(conCupo.map(p => consultarVendidosPaquete(p.id, pedidoId)));
+    if (document.getElementById('modalPedido').hidden) return;
+    Array.from(tbodyPedidoItems.querySelectorAll('.pedido-item-row')).forEach(tr => {
+      const sel = tr.querySelector('.item-receta');
+      const valor = sel.value;
+      sel.innerHTML = itemOptionsHTML(valor, pedidoId);
+      sel.value = valor;
+      pintarCupoFila(tr);
+    });
   }
   function claveItem(it) { return it.reventaId ? 'v:' + it.reventaId : it.paqueteId ? 'p:' + it.paqueteId : (it.recetaId ? 'r:' + it.recetaId : null); }
 
@@ -4320,9 +4359,9 @@
       ${platosEntregadosOrdenados.length ? statCardListaHTML('platosEntregados', 'Platos entregados', platosEntregadosOrdenados.map(([nombre, cantidad]) => `
         <div class="stat-lista-fila"><span class="stat-lista-valor">${cantidad}</span> ${esc(nombre)}</div>
       `).join('')) : ''}
-      <div class="stat-card"><div class="stat-value">${money(totalPedido)}</div><div class="stat-label">Total Bs pedidos</div></div>
-      <div class="stat-card"><div class="stat-value">${money(totalPorCobrar)}</div><div class="stat-label">Total por cobrar</div></div>
-      <div class="stat-card"><div class="stat-value">${money(totalCobrado)}</div><div class="stat-label">Total cobrado</div></div>
+      <div class="stat-card stat-monto"><div class="stat-value">${money(totalPedido)}</div><div class="stat-label">Total Bs pedidos</div></div>
+      <div class="stat-card stat-monto"><div class="stat-value">${money(totalPorCobrar)}</div><div class="stat-label">Total por cobrar</div></div>
+      <div class="stat-card stat-monto"><div class="stat-value">${money(totalCobrado)}</div><div class="stat-label">Total cobrado</div></div>
       ${resumenPlan.map(j => statCardListaHTML(`plan:${j.jornadaId}`, `${esc(j.jornadaNombre)} — vendido/planeado`, j.plan.map(l => `
         <div class="stat-lista-fila"><span class="stat-lista-valor">${l.vendido}/${l.cantidadPlaneada}</span> ${esc(l.nombre)}${l.papelera ? etiquetaEnPapeleraHTML(false) : ''}</div>
       `).join(''))).join('')}
@@ -4457,7 +4496,7 @@
           <td class="pedido-platos">${platosTxt}</td>
           <td class="cell-muted cell-nowrap">${fechaHoraEntrega(p)}</td>
           <td class="cell-nowrap">${celdaJornadaPedido(p)}</td>
-          <td class="cell-nowrap">${money(c.total)}</td>
+          <td class="cell-nowrap col-total">${money(c.total)}</td>
           <td class="celda-pago">${p.cancelado ? '<span class="cell-muted">—</span>' : `${insigniaPagoHTML(ep.estado)}
             <div class="pago-montos">Pagado ${money(ep.pagado)}${ep.saldo > 0 ? ` · Saldo <b>${money(ep.saldo)}</b>` : ''}</div>
             ${ep.saldo > 0 ? `<button type="button" class="btn btn-ghost btn-sm pago-cobrar" data-registrar-pago="${p.id}">💵 Cobrar</button>` : ''}`}</td>
@@ -4546,9 +4585,9 @@
         <button type="button" class="btn btn-ghost btn-sm" id="btnImprimirProduccion">🖨 Imprimir lista de producción</button>
       </div>
       <div class="stats-row panel-evento-stats">
-        <div class="stat-card"><div class="stat-value">${money(d.encargado)}</div><div class="stat-label">Total encargado</div></div>
-        <div class="stat-card"><div class="stat-value">${money(d.cobrado)}</div><div class="stat-label">Cobrado</div></div>
-        <div class="stat-card"><div class="stat-value">${money(d.porCobrar)}</div><div class="stat-label">Por cobrar</div></div>
+        <div class="stat-card stat-monto"><div class="stat-value">${money(d.encargado)}</div><div class="stat-label">Total encargado</div></div>
+        <div class="stat-card stat-monto"><div class="stat-value">${money(d.cobrado)}</div><div class="stat-label">Cobrado</div></div>
+        <div class="stat-card stat-monto"><div class="stat-value">${money(d.porCobrar)}</div><div class="stat-label">Por cobrar</div></div>
         <div class="stat-card"><div class="stat-value">${d.cantidad}</div><div class="stat-label">Pedidos</div></div>
         <div class="stat-card"><div class="stat-value">${d.faltanPreparar}</div><div class="stat-label">Faltan preparar</div></div>
         <div class="stat-card"><div class="stat-value">${d.faltanEntregar}</div><div class="stat-label">Faltan entregar</div></div>
@@ -4559,7 +4598,7 @@
           ${d.produccion.length ? `<table class="data-table"><thead><tr><th>Producto</th><th class="num">Cantidad</th></tr></thead><tbody>
             ${d.produccion.map(([n, c]) => `<tr><td>${esc(n)}</td><td class="num"><b>${c}</b></td></tr>`).join('')}</tbody></table>` : '<p class="cell-muted">Sin productos.</p>'}
         </section>
-        <section class="panel-evento-lista" aria-label="Deudores">
+        <section class="panel-evento-lista panel-evento-deudores" aria-label="Deudores">
           <h4>Deudores</h4>
           ${d.deudores.length ? `<table class="data-table"><thead><tr><th>Cliente</th><th class="num">Saldo</th><th></th></tr></thead><tbody>
             ${d.deudores.map(x => `<tr><td>${esc(x.cliente)} <span class="cell-muted">#${x.p.numeroPedido || '—'}</span></td><td class="num"><b>${money(x.saldo)}</b></td>
@@ -4816,16 +4855,19 @@
   // extras" (activos). El valor lleva el origen: r:<id>, p:<id> o v:<id>. Si el ítem que se está
   // editando ya no está en la lista (inactivo, en la papelera o eliminado), se agrega igual para
   // no perder su origen.
-  function cupoTexto(pq, enEstePedido, excluirPedidoId) {
-    if (!pq || !pq.cupo) return '';
-    const quedan = pq.cupo - vendidosPaquete(pq.id, excluirPedidoId) - (enEstePedido || 0);
-    return quedan <= 0 && !enEstePedido ? 'Agotado' : `Quedan ${Math.max(0, quedan)} de ${pq.cupo}`;
-  }
   function itemOptionsHTML(clave, pedidoId) {
     const opt = (valor, texto) => `<option value="${esc(valor)}" ${valor === clave ? 'selected' : ''}>${esc(texto)}</option>`;
     const recs = recetas.slice().sort((a, b) => a.nombre.localeCompare(b.nombre)).map(r => opt('r:' + r.id, r.nombre));
     const pqs = [...paquetesPorId.values()].filter(p => p.activo && !p.deletedAt && p.precioVenta > 0).sort((a, b) => a.nombre.localeCompare(b.nombre))
-      .map(p => { const c = p.cupo ? (vendidosPaquete(p.id, pedidoId) >= p.cupo ? ' — Agotado' : ` — quedan ${p.cupo - vendidosPaquete(p.id, pedidoId)} de ${p.cupo}`) : ''; return opt('p:' + p.id, `${p.nombre} (${money(p.precioVenta)})${c}`); });
+      .map(p => {
+        let c = '';
+        if (p.cupo) {
+          const v = vendidosEnCache(p.id, pedidoId);
+          if (v && v.estado === 'ok') c = v.vendidos >= p.cupo ? ' — Agotado' : ` — quedan ${p.cupo - v.vendidos} de ${p.cupo}`;
+          else if (v && v.estado === 'error') c = ' — cupo sin verificar';
+        }
+        return opt('p:' + p.id, `${p.nombre} (${money(p.precioVenta)})${c}`);
+      });
     const rvs = [...reventaPorId.values()].filter(v => v.activo && !v.deletedAt).sort((a, b) => a.nombre.localeCompare(b.nombre))
       .map(v => opt('v:' + v.id, `${v.nombre}${v.precioVenta === null ? ' (sin precio de venta)' : ''}`));
     const enLista = [...recs, ...pqs, ...rvs].some(o => o.includes('value="' + esc(clave) + '"'));
@@ -4851,8 +4893,12 @@
     const pedidoId = document.getElementById('pedidoId').value || null;
     const enEste = Array.from(tbodyPedidoItems.querySelectorAll('.pedido-item-row')).filter(x => claveFila(x) === clave)
       .reduce((s, x) => s + (parseInt(x.querySelector('.item-cantidad').value, 10) || 0), 0);
-    const quedanAntes = pq.cupo - vendidosPaquete(pq.id, pedidoId);
+    const v = vendidosEnCache(pq.id, pedidoId);
     info.hidden = false;
+    if (!v) { consultarVendidosPaquete(pq.id, pedidoId).then(() => { if (tr.isConnected) pintarCupoFila(tr); }); }
+    if (!v || v.estado === 'cargando') { info.className = 'item-cupo'; info.textContent = 'Verificando cupo…'; return; }
+    if (v.estado === 'error') { info.className = 'item-cupo supera'; info.textContent = 'No se pudo verificar el cupo'; return; }
+    const quedanAntes = pq.cupo - v.vendidos;
     info.className = 'item-cupo' + (enEste > quedanAntes ? ' supera' : '');
     info.textContent = quedanAntes <= 0 ? `Agotado (cupo ${pq.cupo})` : `Quedan ${quedanAntes} de ${pq.cupo}` + (enEste > quedanAntes ? ' · este pedido supera el cupo' : '');
   }
@@ -5165,6 +5211,7 @@
     actualizarResumenPlanJornadaPedido();
     recalcResumenPedido();
     openModal('modalPedido');
+    refrescarCuposFormulario();
   }
 
   document.getElementById('formPedido').addEventListener('submit', async e => {
@@ -5176,14 +5223,22 @@
     if (!nombreCliente && !pedidoEsMostradorActual) { showToast('Escribe el nombre del cliente.'); return; }
     if (!data.items.length) { showToast('Agrega al menos un plato.'); return; }
     if (data.items.some(it => !claveItem(it))) { showToast('Elige el producto de cada fila.'); return; }
-    // cupo de paquetes: si se supera, se avisa y se decide (no se bloquea)
+    // cupo de paquetes: se vuelve a consultar a la base justo antes de guardar (otra persona pudo
+    // vender mientras tanto). Si se supera, o no se puede verificar, se avisa y se decide: no se bloquea.
     const porPaquete = new Map();
     data.items.filter(it => it.paqueteId).forEach(it => porPaquete.set(it.paqueteId, (porPaquete.get(it.paqueteId) || 0) + (it.cantidad || 0)));
     for (const [pid, cant] of porPaquete) {
       const pq = paquetesPorId.get(pid);
       if (!pq || !pq.cupo || data.cancelado) continue;
-      const quedan = pq.cupo - vendidosPaquete(pid, id || null);
-      if (cant > quedan && !confirm(`Superas el cupo de «${pq.nombre}»: ${quedan <= 0 ? 'ya está agotado' : `quedan ${quedan} de ${pq.cupo}`} y este pedido lleva ${cant}. ¿Agregar de todas formas?`)) return;
+      const antes = vendidosEnCache(pid, id || null);
+      const r = await consultarVendidosPaquete(pid, id || null);
+      if (r.estado !== 'ok') {
+        if (!confirm(`No se pudo verificar el cupo de «${pq.nombre}» (${r.error || 'sin respuesta'}). ¿Guardar de todas formas?`)) return;
+        continue;
+      }
+      const quedan = pq.cupo - r.vendidos;
+      const cambio = antes && antes.estado === 'ok' && antes.vendidos !== r.vendidos ? ' (el cupo cambió: se vendieron más mientras tanto)' : '';
+      if (cant > quedan && !confirm(`Superas el cupo de «${pq.nombre}»${cambio}: ${quedan <= 0 ? 'ya está agotado' : `quedan ${quedan} de ${pq.cupo}`} y este pedido lleva ${cant}. ¿Agregar de todas formas?`)) return;
     }
     if (id && !confirm('¿Guardar los cambios en este pedido? Se sobrescribirán los datos actuales.')) return;
     data.items = congelarPreciosPedido(data.items);
@@ -5456,12 +5511,13 @@
     const c = calcPedido(p);
     const cliente = clienteDePedido(p);
     const numeroOrden = p.numeroPedido || p.id.replace(/^id_/, '').slice(0, 8).toUpperCase();
+    const sinMontos = rolActual() === 'cocina'; // cocina: productos, cantidades, notas y hora, sin montos
     const filasHTML = c.items.map(i => `
       <tr>
-        <td>${esc(i.nombre)}${i.papelera ? etiquetaEnPapeleraHTML(true) : ''}</td>
+        <td>${esc(i.nombre)}${i.papelera ? etiquetaEnPapeleraHTML(true) : ''}${sinMontos && i.tipo === 'reventa' ? ' (Reventa)' : ''}${sinMontos && i.tipo === 'paquete' && textoContenidoPaquete(i.contenido, i.cantidad) ? ` — ${esc(textoContenidoPaquete(i.contenido, i.cantidad))}` : ''}</td>
         <td class="num">${i.cantidad}</td>
-        <td class="num">${money(i.precioUnitario)}</td>
-        <td class="num">${money(i.subtotal)}</td>
+        ${sinMontos ? '' : `<td class="num">${money(i.precioUnitario)}</td>
+        <td class="num">${money(i.subtotal)}</td>`}
       </tr>
     `).join('');
 
@@ -5516,15 +5572,15 @@
     </div>
     <table>
       <thead>
-        <tr><th>Plato</th><th class="num">Cant.</th><th class="num">Precio</th><th class="num">Subtotal</th></tr>
+        <tr><th>Plato</th><th class="num">Cant.</th>${sinMontos ? '' : '<th class="num">Precio</th><th class="num">Subtotal</th>'}</tr>
       </thead>
       <tbody>${filasHTML}</tbody>
     </table>
-    <div class="totales">
+    <div class="totales"${sinMontos ? ' hidden style="display:none"' : ''}>
       <table class="totales-tabla">
-        <tr class="total"><td>Total</td><td class="num">${money(c.total)}</td></tr>
-        <tr><td>Pagado</td><td class="num">${money(estadoPagoPedido(p, c.total).pagado)}</td></tr>
-        <tr><td>Saldo</td><td class="num">${money(estadoPagoPedido(p, c.total).saldo)}</td></tr>
+        <tr class="total"><td>Total</td><td class="num">${sinMontos ? '' : money(c.total)}</td></tr>
+        <tr><td>Pagado</td><td class="num">${sinMontos ? '' : money(estadoPagoPedido(p, c.total).pagado)}</td></tr>
+        <tr><td>Saldo</td><td class="num">${sinMontos ? '' : money(estadoPagoPedido(p, c.total).saldo)}</td></tr>
       </table>
     </div>
     ${p.notas ? `<div class="notas"><b>Notas:</b> ${esc(p.notas)}</div>` : ''}
@@ -9781,6 +9837,7 @@
           sinPrecio: !!insumo && !(Number(insumo.precio) > 0),
           incompatible: !it.ok,
           vigencia: insumo ? vigenciaInsumo(insumo) : null,
+          mermaPct: insumo ? Math.min(Math.max(Number(insumo.mermaPct) || 0, 0), 100) : 0,
         };
       });
       const otros = (r.costosAdicionales || []).map(c => {

@@ -10,6 +10,18 @@
 (function () {
   'use strict';
 
+  // ORDEN DE LAS PESTAÑAS — la única lista: mover una pestaña es mover una línea. Cada botón
+  // se queda en su grupo (Operación / Administración) y dentro de él se ordena según esta lista.
+  // Qué pestañas ve cada rol se decide en js/roles.js.
+  const ORDEN_PESTANAS = [
+    'caja', 'pedidos', 'calendario', 'clientes',                                   // Operación
+    'insumos', 'recetas', 'produccion', 'compras', 'finanzas', 'usuarios', 'actividad', // Administración
+  ];
+  const posicion = b => { const i = ORDEN_PESTANAS.indexOf(b.dataset.view); return i < 0 ? 999 : i; };
+  document.querySelectorAll('nav.tabs .tab-grupo-botones').forEach(g => {
+    [...g.querySelectorAll('.tab-btn')].sort((a, b) => posicion(a) - posicion(b)).forEach(b => g.appendChild(b));
+  });
+
   const CLAVE = 'km_pestana_sesion';
   const INICIAL = 'caja';
   const overlay = document.getElementById('authOverlay');

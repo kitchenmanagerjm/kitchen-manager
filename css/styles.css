@@ -1333,3 +1333,7 @@ body[data-rol="cocina"] #cardsRecetas .vig-receta{display:none!important}
   .vig-masivo .btn{flex:1 1 auto;min-height:40px}
   .vig-masivo-fecha{flex:1 1 100%}
 }
+
+/* cocina: sin montos en Pedidos y eventos (total, tarjetas en Bs, panel del evento y deudores) */
+body[data-rol="cocina"] #tablaPedidos th[data-sort="total"], body[data-rol="cocina"] #tbodyPedidos td.col-total,
+body[data-rol="cocina"] #view-pedidos .stat-monto, body[data-rol="cocina"] .panel-evento-deudores{display:none!important}

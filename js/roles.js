@@ -9,7 +9,7 @@
 (function () {
   'use strict';
 
-  // el orden importa: la primera es la que se abre si la pestaña recordada no está permitida
+  // qué pestañas ve cada rol (el orden en pantalla vive en ORDEN_PESTANAS de js/pestanas.js)
   const PESTANAS = {
     administrador: ['caja', 'pedidos', 'calendario', 'clientes', 'insumos', 'recetas', 'compras', 'finanzas', 'produccion', 'usuarios', 'actividad'],
     cajero: ['caja', 'pedidos', 'calendario', 'clientes'],
@@ -19,7 +19,11 @@
 
   function rol() { return (window.KM_ROL && window.KM_ROL.rol) || ''; }
   function puede(vista) { return (PESTANAS[rol()] || []).includes(vista); }
-  function primera() { return (PESTANAS[rol()] || [])[0] || null; }
+  // primera pestaña permitida según el orden en pantalla (ORDEN_PESTANAS de js/pestanas.js)
+  function primera() {
+    const b = [...document.querySelectorAll('nav.tabs .tab-btn')].find(x => puede(x.dataset.view));
+    return b ? b.dataset.view : ((PESTANAS[rol()] || [])[0] || null);
+  }
 
   function aplicar() {
     const r = rol();
