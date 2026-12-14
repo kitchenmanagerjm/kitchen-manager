@@ -73,6 +73,18 @@
     const el = document.getElementById('topbarNombre');
     return (el && el.textContent.trim()) || 'Kitchen Manager';
   }
+  // ---- "Al cobrar": qué hacer con la nota (preferencia del dispositivo, km_al_cobrar) ----
+  //  mostrar (como siempre) · preguntar (la nota con el botón "Sin recibo") · ocultar (no se abre
+  //  la nota: aviso grande con el número y el cliente, y "Ver nota")
+  const CLAVE_AL_COBRAR = 'km_al_cobrar';
+  const AL_COBRAR = ['mostrar', 'preguntar', 'ocultar'];
+  let alCobrar = (() => { try { const v = localStorage.getItem(CLAVE_AL_COBRAR); return AL_COBRAR.includes(v) ? v : 'mostrar'; } catch (e) { return 'mostrar'; } })();
+  function fijarAlCobrar(v) {
+    if (!AL_COBRAR.includes(v)) return;
+    alCobrar = v;
+    try { localStorage.setItem(CLAVE_AL_COBRAR, v); } catch (e) { /* sin localStorage: vale mientras la página siga abierta */ }
+    ['cajaAlCobrar', 'configAlCobrar'].forEach(id => { const s = document.getElementById(id); if (s) s.value = v; });
+  }
   function datosNegocio() { return window.kmNegocio ? window.kmNegocio.datos() : { telefono: '', direccion: '', mensaje_pie: '' }; }
   // debajo del nombre: teléfono y dirección, solo si existen (texto escapado)
   function contactoNegocioHTML() {
@@ -132,6 +144,9 @@
         <div class="caja-pagos" role="radiogroup" aria-label="Forma de pago">
           ${Object.keys(FORMAS_PAGO).map(k => `<button type="button" class="caja-pago" role="radio" data-pago="${k}">${FORMAS_PAGO[k].etiqueta}</button>`).join('')}
         </div>
+        <!-- acceso rápido: qué hacer con la nota al cobrar (preferencia de este dispositivo) -->
+        <label class="caja-al-cobrar" for="cajaAlCobrar" title="Qué hacer con la nota al cobrar (en este dispositivo)"><span>🧾 Al cobrar:</span>
+          <select id="cajaAlCobrar"><option value="mostrar">Mostrar la nota</option><option value="preguntar">Preguntar</option><option value="ocultar">No mostrar</option></select></label>
         <div class="caja-efectivo" id="cajaEfectivo">
           <label class="caja-label" for="cajaRecibido">Recibido (opcional)</label>
           <input type="number" id="cajaRecibido" class="caja-input" inputmode="decimal" min="0" step="any" placeholder="¿Con cuánto paga?" autocomplete="off">
@@ -194,6 +209,8 @@
      <button type="button" class="btn btn-ghost caja-btn-tactil" id="cajaNotaTicket">🧾 Ticket 80 mm</button>
      <button type="button" class="btn btn-ghost caja-btn-tactil" id="cajaNotaPDF">📄 Guardar PDF</button>
      <button type="button" class="btn btn-ghost caja-btn-tactil" id="cajaNotaComanda">🍳 Comanda</button>
+     <button type="button" class="btn btn-ghost caja-btn-tactil" id="cajaNotaCompartir" hidden>📤 Compartir</button>
+     <button type="button" class="btn btn-ghost caja-btn-tactil" id="cajaNotaSinRecibo" hidden>Sin recibo</button>
      <button type="button" class="btn btn-primary caja-btn-tactil" id="cajaNotaNueva">Nueva venta</button>`, true);
 
   crearModal('cajaModalCliente', '👤 Nuevo cliente', `
@@ -766,6 +783,8 @@
         recibido: recibidoTxt,
         vuelto: ev.vuelto,
         enCola: !!(nuevo && vaACola),
+        modo: alCobrar, // qué hacer con la nota (mostrar / preguntar / ocultar)
+        numeroPedido: (datos && datos.numeroPedido) || null,
         pagoFallido: !!nuevo && !cobrado, // el aviso de la cola no debe tapar que el pago no se registró
       };
       if (window.kmCola) window.kmCola.pintar(); // la ficha aparece ya, sin esperar el refresco
@@ -833,25 +852,60 @@
   async function emitirNota() {
     const nota = ultimaNota;
     if (!nota) return;
+    // "No mostrar": la venta se registra y numera igual, pero en lugar de la nota sale un aviso
+    const sinNota = nota.origen === 'caja' && nota.modo === 'ocultar' && !nota.vista;
     nota.estadoNumero = 'pendiente';
-    mostrarNota();
+    if (!sinNota) mostrarNota();
     try {
       nota.numeroNota = await pedirNumeroNota(nota.pedidoId);
       nota.estadoNumero = 'ok';
       // la ficha de la cola usa el mismo N.° que la nota
       try { api().fijarNumeroNota(nota.pedidoId, nota.numeroNota); } catch (e) { /* sin app: no pasa nada */ }
       if (window.kmCola) window.kmCola.pintar();
-      if (nota.enCola && nota.origen === 'caja') {
+      if (nota.enCola && nota.origen === 'caja' && !sinNota) {
         nota.enCola = false;
         aviso(`Ticket N.° ${nota.numeroNota} en cola` + (nota.pagoFallido ? '. Ojo: no se pudo registrar el pago, queda pendiente de cobro.' : ''));
       }
     } catch (err) {
       console.error('Caja: no se pudo numerar la nota', err);
       nota.estadoNumero = 'error';
-      aviso('No se pudo numerar la nota');
+      if (!sinNota) aviso('No se pudo numerar la nota');
     }
+    if (sinNota) { avisoVenta(nota); return; }
     if (nota === ultimaNota) mostrarNota();
   }
+
+  // ---- aviso grande después de cobrar sin mostrar la nota ("N.° 5 · Daniela") ----
+  const avisoVentaEl = document.createElement('div');
+  avisoVentaEl.className = 'caja-aviso-venta';
+  avisoVentaEl.id = 'cajaAvisoVenta';
+  avisoVentaEl.hidden = true;
+  avisoVentaEl.setAttribute('role', 'status');
+  avisoVentaEl.setAttribute('aria-live', 'assertive');
+  document.body.appendChild(avisoVentaEl);
+  let avisoVentaTimer = null;
+  function ocultarAvisoVenta() { clearTimeout(avisoVentaTimer); avisoVentaEl.hidden = true; }
+  function avisoVenta(nota) {
+    // si el pago no se registró, el aviso de error (ya mostrado al cobrar) tiene prioridad
+    if (nota.pagoFallido) return;
+    const numero = nota.numeroNota ? `N.° ${nota.numeroNota}` : (nota.numeroPedido ? `#${nota.numeroPedido}` : '');
+    const nombre = String(nota.cliente || '').trim();
+    avisoVentaEl.innerHTML = `
+      <button type="button" class="caja-aviso-venta-cuerpo" data-aviso-ver-nota aria-label="Ver la nota ${esc(numero)}">
+        <span class="caja-aviso-venta-num">${esc(numero || 'Venta registrada')}</span>
+        ${nombre ? `<span class="caja-aviso-venta-nombre">${esc(nombre)}</span>` : ''}
+        <span class="caja-aviso-venta-sub">✓ Venta registrada</span>
+      </button>
+      <button type="button" class="btn btn-ghost caja-btn-tactil" data-aviso-ver-nota>🧾 Ver nota</button>`;
+    avisoVentaEl.hidden = false;
+    clearTimeout(avisoVentaTimer);
+    avisoVentaTimer = setTimeout(ocultarAvisoVenta, 5000);
+  }
+  avisoVentaEl.addEventListener('click', e => {
+    if (!e.target.closest('[data-aviso-ver-nota]')) return;
+    ocultarAvisoVenta();
+    if (ultimaNota) { ultimaNota.vista = true; mostrarNota(); }
+  });
   function mostrarNota() {
     if (!ultimaNota) return;
     const n = ultimaNota;
@@ -862,7 +916,10 @@
         : '<div class="caja-nota-estado" role="status">Numerando la nota...</div>';
     document.getElementById('cajaNotaVista').innerHTML = estado + notaHTML(n);
     document.getElementById('cajaModalNotaTitulo').textContent = n.numeroNota ? `🧾 Nota de entrega N.° ${n.numeroNota}` : '🧾 Nota de entrega';
-    ['cajaNotaA4', 'cajaNotaTicket', 'cajaNotaPDF'].forEach(id => { document.getElementById(id).disabled = n.estadoNumero !== 'ok'; });
+    ['cajaNotaA4', 'cajaNotaTicket', 'cajaNotaPDF', 'cajaNotaCompartir'].forEach(id => { document.getElementById(id).disabled = n.estadoNumero !== 'ok'; });
+    // Compartir solo si el navegador puede (Web Share API); "Sin recibo" solo con "Preguntar"
+    document.getElementById('cajaNotaCompartir').hidden = typeof navigator.share !== 'function';
+    document.getElementById('cajaNotaSinRecibo').hidden = !(n.origen === 'caja' && n.modo === 'preguntar');
     const reintentar = document.getElementById('cajaNotaReintentar');
     if (reintentar) reintentar.addEventListener('click', emitirNota);
     document.getElementById('cajaNotaNueva').textContent = n.origen === 'pedido' ? 'Cerrar' : 'Nueva venta';
@@ -944,12 +1001,17 @@
         }
         ventana.focus();
         ventana.print();
-      } catch (e) {}
+      } catch (e) {
+        console.warn('Caja: no se pudo imprimir', e);
+        aviso(MENSAJE_SIN_IMPRESION);
+      }
     }, 300);
   }
+  const MENSAJE_SIN_IMPRESION = 'No se pudo abrir la impresión. Puedes guardar el PDF o compartirla.';
   function abrirVentana() {
-    const v = window.open('', '_blank');
-    if (!v) aviso('El navegador bloqueó la ventana. Permite ventanas emergentes para imprimir.');
+    let v = null;
+    try { v = window.open('', '_blank'); } catch (e) { v = null; }
+    if (!v) aviso(MENSAJE_SIN_IMPRESION);
     return v;
   }
 
@@ -958,8 +1020,8 @@
     if (!nota || nota.estadoNumero !== 'ok') return;
     // la ventana se abre ya (dentro del toque) para que el navegador no la bloquee; se llena
     // recién cuando Supabase confirma el número de la nota
-    const ventana = window.open('', '_blank');
-    if (!ventana) { aviso('El navegador bloqueó la ventana. Permite ventanas emergentes para imprimir la nota.'); return; }
+    const ventana = abrirVentana(); // si no se abre, avisa; la venta y la nota siguen aquí
+    if (!ventana) return;
     try { ventana.document.write('<p style="font-family:sans-serif">Preparando la nota...</p>'); } catch (e) {}
     try {
       nota.numeroNota = await pedirNumeroNota(nota.pedidoId); // mismo número si ya tenía uno
@@ -983,6 +1045,91 @@
     abrirImpresion('a4');
   });
   document.getElementById('cajaNotaNueva').addEventListener('click', () => cerrarModal('cajaModalNota'));
+  document.getElementById('cajaNotaSinRecibo').addEventListener('click', () => cerrarModal('cajaModalNota'));
+  document.getElementById('cajaNotaCompartir').addEventListener('click', compartirNota);
+  // "Al cobrar": acceso rápido en la Caja y en Configuración (los dos muestran el estado actual)
+  ['cajaAlCobrar', 'configAlCobrar'].forEach(id => {
+    const s = document.getElementById(id);
+    if (!s) return;
+    s.value = alCobrar;
+    s.addEventListener('change', () => fijarAlCobrar(s.value));
+  });
+
+  // ---- Compartir la nota (Web Share API: una imagen PNG de la nota; nada va a ningún servidor) ----
+  function lineasNota(n) {
+    const d = datosNegocio();
+    const L = [];
+    L.push({ t: nombreNegocio(), e: 'titulo' });
+    if ((d.telefono || '').trim()) L.push({ t: 'Tel.: ' + d.telefono.trim(), e: 'centro' });
+    if ((d.direccion || '').trim()) L.push({ t: d.direccion.trim(), e: 'centro' });
+    L.push({ e: 'raya' }, { t: `NOTA DE ENTREGA N.° ${n.numeroNota}`, e: 'fuerte-centro' }, { e: 'raya' });
+    L.push({ t: 'Fecha', d: fechaHora(n.fecha) }, { t: 'Cliente', d: n.cliente || 'Sin nombre' });
+    if (n.telefono) L.push({ t: 'Teléfono', d: n.telefono });
+    if (n.entrega) L.push({ t: 'Entrega', d: n.entrega });
+    L.push({ e: 'raya' });
+    n.items.forEach(it => L.push({ t: `${it.cantidad} × ${it.nombre}`, d: money(it.precio * it.cantidad) }));
+    L.push({ e: 'raya' }, { t: 'TOTAL', d: money(n.total), e: 'fuerte' });
+    if (n.formaPago) L.push({ t: 'Forma de pago', d: n.formaPago });
+    L.push({ t: 'Pagado', d: money(n.pagado || 0) }, { t: 'Saldo', d: money(n.saldo || 0) });
+    L.push({ t: 'Estado de pago', d: (n.saldo || 0) > 0.004 ? ((n.pagado || 0) > 0 ? 'PAGO PARCIAL' : 'PENDIENTE DE COBRO') : 'PAGADO' });
+    L.push({ e: 'raya' }, { t: 'ESTE DOCUMENTO NO ES UNA FACTURA.', e: 'fuerte-centro' }, { t: 'Es solo un comprobante de entrega.', e: 'centro' });
+    if ((d.mensaje_pie || '').trim()) L.push({ t: d.mensaje_pie.trim(), e: 'centro' });
+    return L;
+  }
+  function imagenNota(n) {
+    const ANCHO = 600, M = 28, util = ANCHO - 2 * M;
+    const c = document.createElement('canvas');
+    const ctx = c.getContext('2d');
+    const fuente = e => (e === 'titulo' ? 'bold 28px sans-serif' : /fuerte/.test(e || '') ? 'bold 20px sans-serif' : '18px sans-serif');
+    const cortar = (texto, ancho, f) => {
+      ctx.font = f;
+      const palabras = String(texto).split(/\s+/); const lineas = []; let l = '';
+      palabras.forEach(p => { const prueba = l ? l + ' ' + p : p; if (ctx.measureText(prueba).width > ancho && l) { lineas.push(l); l = p; } else l = prueba; });
+      if (l) lineas.push(l);
+      return lineas.length ? lineas : [''];
+    };
+    const filas = [];
+    lineasNota(n).forEach(x => {
+      if (x.e === 'raya') { filas.push({ raya: true, alto: 16 }); return; }
+      const f = fuente(x.e);
+      const alto = x.e === 'titulo' ? 36 : 26;
+      if (x.d !== undefined) {
+        ctx.font = f;
+        const anchoDer = Math.min(ctx.measureText(String(x.d)).width, util * 0.5);
+        cortar(x.t, util - anchoDer - 12, f).forEach((t, i) => filas.push({ t, d: i === 0 ? String(x.d) : '', f, alto }));
+      } else cortar(x.t, util, f).forEach(t => filas.push({ t, centro: true, f, alto }));
+    });
+    c.width = ANCHO;
+    c.height = M * 2 + filas.reduce((s, x) => s + x.alto, 0);
+    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
+    ctx.fillStyle = '#000'; ctx.strokeStyle = '#000'; ctx.textBaseline = 'middle';
+    let y = M;
+    filas.forEach(x => {
+      if (x.raya) { ctx.beginPath(); ctx.moveTo(M, y + 8); ctx.lineTo(ANCHO - M, y + 8); ctx.stroke(); y += x.alto; return; }
+      ctx.font = x.f;
+      if (x.centro) { ctx.textAlign = 'center'; ctx.fillText(x.t, ANCHO / 2, y + x.alto / 2); }
+      else {
+        ctx.textAlign = 'left'; ctx.fillText(x.t, M, y + x.alto / 2);
+        if (x.d) { ctx.textAlign = 'right'; ctx.fillText(x.d, ANCHO - M, y + x.alto / 2); }
+      }
+      y += x.alto;
+    });
+    return new Promise((res, rej) => c.toBlob(b => (b ? res(b) : rej(new Error('no se pudo armar la imagen de la nota'))), 'image/png'));
+  }
+  async function compartirNota() {
+    const n = ultimaNota;
+    if (!n || n.estadoNumero !== 'ok' || typeof navigator.share !== 'function') return;
+    const titulo = `Nota de entrega N.° ${n.numeroNota}`;
+    try {
+      const archivo = new File([await imagenNota(n)], `nota-${n.numeroNota}.png`, { type: 'image/png' });
+      if (navigator.canShare && navigator.canShare({ files: [archivo] })) await navigator.share({ files: [archivo], title: titulo });
+      else await navigator.share({ title: titulo, text: lineasNota(n).filter(x => x.t).map(x => x.d !== undefined ? `${x.t}: ${x.d}` : x.t).join('\n') });
+    } catch (err) {
+      if (err && err.name === 'AbortError') return; // la persona cerró el menú de compartir
+      console.warn('Caja: no se pudo compartir la nota', err);
+      aviso(`No se pudo compartir la nota: ${(err && err.message) || err}`);
+    }
+  }
   document.getElementById('cajaNotaComanda').addEventListener('click', () => {
     if (!ultimaNota || !ultimaNota.pedidoId) return;
     let d = null;

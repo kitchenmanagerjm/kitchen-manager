@@ -10490,6 +10490,18 @@
       if (ri.error) throw ri.error;
       items = ri.data || [];
     }
+    // clientes que este equipo todavía no conoce (p. ej. cobrados en otro equipo con un cliente
+    // nuevo): se leen solo esos, para mostrar su nombre en la cola. Si falla, la ficha va sin nombre.
+    const sinNombre = [...new Set(filas.map(x => x.cliente_id).filter(id => id && !clientes.some(c => c.id === id)))];
+    if (sinNombre.length) {
+      try {
+        const rc = await conLimite(window.supabaseClient.from('clientes').select('*').in('id', sinNombre), LIMITE);
+        if (!rc.error && (rc.data || []).length) {
+          (rc.data || []).forEach(fila => { if (!clientes.some(c => c.id === fila.id)) clientes.push(filaSupabaseACliente(fila)); });
+          saveClientes();
+        }
+      } catch (e) { /* sin nombre: la ficha muestra solo el número */ }
+    }
     let pagos = null;
     if (ids.length && tienePermiso('verMontos')) {
       const rp = await conLimite(window.supabaseClient.from('pedido_pagos').select('*').in('pedido_id', ids), LIMITE);

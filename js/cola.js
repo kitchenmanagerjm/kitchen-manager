@@ -73,6 +73,11 @@
   function pedidosDeHoy() {
     try { return api().pedidosDeFecha(api().hoy()).filter(p => !p.cancelado); } catch (e) { return []; }
   }
+  // nombre corto del cliente para la ficha: el primer nombre, o hasta 14 caracteres con "…"
+  function nombreCorto(nombre) {
+    const primero = String(nombre || '').trim().split(/\s+/)[0] || '';
+    return primero.length > 14 ? primero.slice(0, 13) + '…' : primero;
+  }
   function numeroTicket(p) { return p.numeroNota ? `N.° ${p.numeroNota}` : (p.numeroPedido ? `#${p.numeroPedido}` : '—'); }
   function esEncargo(p) { return !p.esMostrador; }
   // minutos desde la hora de la venta (o de entrega, en encargos); negativo = todavía falta
@@ -157,7 +162,8 @@
     const operar = puedeOperar();
     const fichas = enCola.map(p => `
       <div class="cola-ficha ${conTiempo ? 'cola-' + nivel(p) : ''}${p.estadoPreparacion === 'preparando' ? ' cola-preparando' : ''}${p.id === detalleId ? ' cola-abierta' : ''}" data-cola-ficha="${esc(p.id)}">
-        <button type="button" class="cola-num" data-cola-abrir="${esc(p.id)}" aria-label="Ver el ticket ${esc(numeroTicket(p))}">${esc(numeroTicket(p))}</button>
+        <button type="button" class="cola-num" data-cola-abrir="${esc(p.id)}" aria-label="Ver el ticket ${esc(numeroTicket(p))}${p.cliente ? ' de ' + esc(p.cliente) : ''}">${esc(numeroTicket(p))}</button>
+        ${p.cliente ? `<span class="cola-cliente-ficha" title="${esc(p.cliente)}">${esc(nombreCorto(p.cliente))}</span>` : ''}
         <span class="cola-tiempo">${conTiempo ? tiempoHTML(p) : ''}</span>
         ${esEncargo(p) ? '<span class="cola-etiqueta">Encargo</span>' : ''}
         ${p.estadoPreparacion === 'preparando' ? '<span class="cola-estado" title="Preparando">🍳</span>' : p.estadoPreparacion === 'terminado' ? '<span class="cola-estado" title="Listo">🔔</span>' : ''}

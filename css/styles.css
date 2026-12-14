@@ -871,6 +871,8 @@ body.caja-cobrando #modalPedido{visibility:hidden}
   .caja-pedido{position:static;max-height:none}
   .caja-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
   #view-caja{padding-bottom:92px}
+  /* lo que se desplaza a la vista (campos, botones) no queda tapado por la barra fija de cobro */
+  html:has(#view-caja.active){scroll-padding-bottom:110px}
   .caja-toolbar .caja-btn-tactil{flex:1 1 calc(50% - 10px);justify-content:center}
   .caja-toolbar .empuja-derecha{margin-left:0}
   .caja-titulo{flex-basis:100%}
@@ -1552,7 +1554,7 @@ body.modo-tablet .caja-layout{flex:1 1 auto;min-height:0;display:grid;grid-templ
 body.modo-tablet .caja-col-productos{display:flex;flex-direction:column;min-height:0;gap:8px}
 body.modo-tablet #cajaCola{flex:0 0 auto;max-height:45%;overflow-y:auto;margin:0;padding:6px 8px}
 /* fichas bajas: número y tiempo a la izquierda, ✓ a la derecha */
-body.modo-tablet .cola-ficha{width:176px;min-width:176px;display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"num ok" "tiempo ok" "etiqueta ok";align-items:center;column-gap:8px;row-gap:0;min-width:0;padding:6px 8px}
+body.modo-tablet .cola-ficha{width:176px;min-width:176px;display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"num ok" "cliente ok" "tiempo ok" "etiqueta ok";align-items:center;column-gap:8px;row-gap:0;min-width:0;padding:6px 8px}
 body.modo-tablet .cola-num{grid-area:num;font-size:22px;min-height:30px;justify-self:start}
 body.modo-tablet .cola-tiempo{grid-area:tiempo;justify-self:start;justify-content:flex-start;text-align:left;min-height:0}
 body.modo-tablet .cola-ficha > .cola-etiqueta{grid-area:etiqueta;justify-self:start}
@@ -1634,3 +1636,22 @@ body:not([data-rol="administrador"]) #configNegocio{display:none!important}
 .cola-muestra.cola-rojo{background:var(--bad-soft);border-color:var(--bad)}
 .cola-muestra-nota{flex-basis:100%;font-size:12.5px;color:var(--text-muted)}
 body:not([data-rol="administrador"]) #configCola{display:none!important}
+
+/* =========================================================
+   CAJA SIN IMPRESORA: "Al cobrar", aviso grande, nombre en la cola
+   ========================================================= */
+.caja-al-cobrar{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:13px;font-weight:600;color:var(--text-muted);white-space:nowrap}
+.caja-al-cobrar select{min-height:40px;font-size:14px;padding:4px 8px;flex:0 1 auto;min-width:0}
+body.modo-tablet .caja-al-cobrar{order:7;flex:0 0 auto}
+body.modo-tablet .caja-al-cobrar select{min-height:48px;font-size:16px}
+body.modo-tablet .caja-toolbar{overflow-x:auto;scrollbar-width:none}
+.caja-aviso-venta{position:fixed;left:50%;top:calc(84px + env(safe-area-inset-top, 0px));transform:translateX(-50%);z-index:250;display:flex;align-items:center;gap:14px;
+  max-width:calc(100vw - 24px);padding:12px 16px;border-radius:18px;background:var(--surface);border:3px solid var(--good);box-shadow:0 12px 36px rgba(0,0,0,.28)}
+.caja-aviso-venta[hidden]{display:none}
+.caja-aviso-venta-cuerpo{display:flex;flex-direction:column;align-items:flex-start;gap:2px;background:none;border:0;padding:0;cursor:pointer;color:var(--text);text-align:left;min-width:0}
+.caja-aviso-venta-num{font-size:44px;font-weight:800;line-height:1.05}
+.caja-aviso-venta-nombre{font-size:30px;font-weight:700;line-height:1.1;max-width:60vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.caja-aviso-venta-sub{font-size:13px;font-weight:700;color:var(--good)}
+.cola-cliente-ficha{grid-area:cliente;font-size:13px;font-weight:700;color:var(--text);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:1.2}
+body.modo-tablet .cola-cliente-ficha{justify-self:start}
+@media (max-width:640px){ .caja-aviso-venta-num{font-size:36px} .caja-aviso-venta-nombre{font-size:24px} }
