@@ -10103,12 +10103,51 @@
     return typeof v === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
   }
 
-  function abrirPapelera(tipo) {
+  // ---- Papelera desde la base ----
+  // Lo que está en la papelera son las filas con deleted_at de cada tabla: se carga desde la base
+  // al entrar (administrador) y cada vez que se abre, así no depende de lo guardado en el
+  // navegador (que se borra al cerrar sesión, ver js/limpieza-local.js). Solo el administrador
+  // la consulta. Los elementos viejos con id que no es uuid (nunca llegaron a la base) se
+  // conservan mientras dure la sesión.
+  const PAPELERA_BASE = {
+    insumos: { tabla: 'insumos', convertir: f => filaSupabaseAInsumo(f), resincronizar: () => sincronizarInsumosDesdeSupabase() },
+    recetas: { tabla: 'recetas', convertir: f => filaSupabaseAReceta(f, [], []), resincronizar: () => sincronizarRecetasDesdeSupabase() },
+    pedidos: { tabla: 'pedidos', convertir: f => filaSupabaseAPedido(f, []), resincronizar: () => sincronizarPedidosDesdeSupabase() },
+    clientes: { tabla: 'clientes', convertir: f => filaSupabaseACliente(f), resincronizar: () => sincronizarClientesDesdeSupabase() },
+    jornadas: { tabla: 'jornadas', convertir: f => filaSupabaseAJornada(f, []), resincronizar: () => sincronizarJornadasDesdeSupabase() },
+    gastos: { tabla: 'gastos', convertir: f => filaSupabaseAGasto(f), resincronizar: () => sincronizarGastosDesdeSupabase() },
+    capitalMovimientos: { tabla: 'capital_movimientos', convertir: f => filaSupabaseACapital(f), resincronizar: () => sincronizarCapitalDesdeSupabase() },
+    donaciones: { tabla: 'donaciones_jornada', convertir: f => filaSupabaseADonacion(f), resincronizar: () => sincronizarDonacionesDesdeSupabase() },
+  };
+  async function cargarPapeleraDesdeBase(tipo) {
+    const b = PAPELERA_BASE[tipo];
+    if (!b || rolActual() !== 'administrador') return;
+    const { data, error } = await conLimite(window.supabaseClient.from(b.tabla).select('*').not('deleted_at', 'is', null).order('deleted_at', { ascending: false }), 10000);
+    if (error) throw error;
+    const soloLocales = (papelera[tipo] || []).filter(e => !esUuid(e.item && e.item.id));
+    papelera[tipo] = (data || []).map(fila => ({ item: b.convertir(fila), eliminadoEn: fila.deleted_at, desdeBase: true })).concat(soloLocales);
+    savePapelera();
+  }
+  async function cargarTodasLasPapeleras() {
+    for (const tipo of Object.keys(PAPELERA_BASE)) {
+      try { await cargarPapeleraDesdeBase(tipo); }
+      catch (err) { console.warn(`No se pudo cargar la papelera de ${tipo} desde la base:`, err.message || err); }
+    }
+  }
+
+  async function abrirPapelera(tipo) {
+    if (rolActual() !== 'administrador') { showToast('Solo el administrador puede abrir la papelera.'); return; }
     papeleraTipoActual = tipo;
     document.getElementById('papeleraModalTitulo').textContent = PAPELERA_CONFIG[tipo].titulo;
     document.getElementById('btnVaciarPapelera').hidden = false;
     renderPapelera();
     openModal('modalPapelera');
+    try { await cargarPapeleraDesdeBase(tipo); }
+    catch (err) {
+      console.warn('No se pudo cargar la papelera desde la base:', err.message || err);
+      showToast(`No se pudo cargar la papelera desde la base (se muestra lo que hay en este equipo): ${err.message || err}`);
+    }
+    if (papeleraTipoActual === tipo) renderPapelera();
   }
 
   function renderPapelera() {
@@ -10152,10 +10191,17 @@
         return;
       }
     }
-    papelera[papeleraTipoActual].splice(idx, 1);
-    cfg.setArr([...cfg.getArr(), entry.item]);
-    cfg.save();
+    const tipo = papeleraTipoActual;
+    papelera[tipo].splice(idx, 1);
     savePapelera();
+    if (entry.desdeBase && PAPELERA_BASE[tipo]) {
+      // vino de la base: se vuelve a leer el módulo completo (con sus ingredientes, ítems o plan)
+      try { await PAPELERA_BASE[tipo].resincronizar(); }
+      catch (err) { console.warn('No se pudo releer el módulo tras restaurar:', err.message || err); }
+    } else {
+      cfg.setArr([...cfg.getArr(), entry.item]);
+      cfg.save();
+    }
     cfg.render();
     renderPapelera();
     showToast('Elemento restaurado');
@@ -10336,6 +10382,7 @@
     });
     refrescarCuentaUsuario(); // email + avatar del header -- no depende de la cadena de arriba, corre en paralelo
     if (rolActual() === 'administrador') actualizarBadgeCarrito(); // insignia del carrito (Compras es solo del administrador)
+    if (rolActual() === 'administrador') cargarTodasLasPapeleras(); // papelera desde la base (no desde el navegador)
   }
   window.iniciarSincronizacionConSupabase = iniciarSincronizacionConSupabase;
 

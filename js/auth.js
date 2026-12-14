@@ -282,13 +282,21 @@
     window.SUPABASE_USER_ID = nuevoUsuarioId;
 
     if (!nuevoUsuarioId) {
+      // sin sesión (cerró sesión o venció): se borran los datos de negocio del navegador
+      // (js/limpieza-local.js). Si había alguien adentro en esta página, se recarga para que
+      // tampoco quede nada en memoria; la recarga muestra el login.
+      const habiaSesion = !!usuarioSincronizadoId;
       usuarioSincronizadoId = null;
       rolCargandoPara = null;
       fijarRol(null);
+      if (window.kmLimpiezaLocal) window.kmLimpiezaLocal.limpiar();
+      if (habiaSesion) { location.reload(); return; }
       mostrarOverlay();
       return;
     }
     if (nuevoUsuarioId === usuarioSincronizadoId) { ocultarOverlay(); return; } // misma sesión (ej. TOKEN_REFRESHED): no re-sincronizar
+    // otra persona entró sin pasar por "Cerrar sesión" (ej. desde otra pestaña): borrar y recargar
+    if (usuarioSincronizadoId && window.kmLimpiezaLocal) { window.kmLimpiezaLocal.limpiar(); location.reload(); return; }
     if (rolCargandoPara === nuevoUsuarioId) return; // ya se está leyendo el rol de este usuario
     rolCargandoPara = nuevoUsuarioId;
     let r;
@@ -303,6 +311,9 @@
       if (mensajeLoginPendiente) mostrarOverlay(); // por si signOut no avisó: igual se muestra el motivo
       return;
     }
+    // cambió el usuario o el rol respecto al último ingreso en este navegador: se borran los
+    // datos guardados y se recarga (la próxima carga ya coincide y entra directo)
+    if (window.kmLimpiezaLocal && window.kmLimpiezaLocal.registrarIngreso(nuevoUsuarioId, r.rol)) { location.reload(); return; }
     fijarRol({ rol: r.rol, nombre: r.nombre });
     ocultarOverlay();
     usuarioSincronizadoId = nuevoUsuarioId;
