@@ -1246,7 +1246,7 @@ body[data-rol="cocina"] .entrega-solo-lectura{display:inline-block}
 .prod-usar-sugerido{display:flex;align-items:flex-end}
 .prod-modal-cuerpo{padding:14px 20px;max-height:70vh;overflow:auto}
 .prod-modal-cuerpo form{padding:0}
-.prod-modal-pie{padding:0 20px 18px}
+.prod-modal-pie{padding:0 20px 18px;flex-wrap:wrap;gap:8px}
 @media (max-width:640px){
   .prod-modal-pie .btn{min-height:44px;flex:1 1 auto;justify-content:center}
   .prod-tabla thead,.prod-items thead{display:none}
@@ -1257,4 +1257,36 @@ body[data-rol="cocina"] .entrega-solo-lectura{display:inline-block}
   .prod-acciones{white-space:normal}
   .prod-acciones .btn{margin:2px 4px 2px 0;min-height:40px}
   .prod-cantidad{width:100%;text-align:left}
+}
+
+/* =========================================================
+   PRODUCCIÓN › PLANES (js/planes.js)
+   ========================================================= */
+.prod-aviso{display:inline-block;font-size:12px;font-weight:700;color:var(--warn)}
+.plan-estado{display:inline-block;padding:3px 9px;border-radius:999px;font-size:12px;font-weight:800;white-space:nowrap}
+.plan-estado-borrador{background:var(--info-soft);color:var(--info)}
+.plan-estado-aprobado{background:var(--good-soft);color:var(--good)}
+.plan-estado-cerrado{background:var(--surface-alt);color:var(--text-muted);border:1px solid var(--border)}
+.plan-estado-banner{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;margin:0 0 10px;padding:10px 12px;border-radius:10px;border:1px solid var(--border);background:var(--surface-alt);font-size:13px}
+.plan-cambio-costos{flex-basis:100%;margin:4px 0 0;padding:8px 10px;border-radius:8px;background:var(--warn-soft);color:var(--warn);font-weight:700}
+.plan-resumen{position:sticky;top:-14px;z-index:3;margin:0 0 12px;box-shadow:var(--shadow);background:var(--surface)}
+.plan-resumen.prod-calculo-bajo{background:var(--bad-soft)}
+.plan-items .prod-cantidad{width:90px}
+.plan-compras{margin:8px 0 12px;border:1px solid var(--border);border-radius:var(--radius);padding:8px 12px;background:var(--surface)}
+.plan-compras summary{cursor:pointer;font-weight:800;padding:4px 0}
+.plan-compras h5{margin:12px 0 6px;font-size:13px;text-transform:uppercase;letter-spacing:.04em;color:var(--text-muted)}
+.plan-compras-tabla{font-size:13px}
+.plan-compras-tabla tfoot td{font-weight:800;border-top:2px solid var(--border)}
+.plan-compras-cat td{font-weight:800;background:var(--surface-alt);font-size:12px;text-transform:uppercase;letter-spacing:.03em}
+.plan-sin-precio td{background:var(--warn-soft)}
+.plan-compras-total{margin:10px 0 2px;font-size:14px}
+.plan-avisos{margin:8px 0;padding-left:18px;display:flex;flex-direction:column;gap:6px}
+@media (max-width:640px){
+  .plan-items .prod-cantidad{width:100%}
+  .plan-compras-tabla thead{display:none}
+  .plan-compras-tabla,.plan-compras-tabla tbody,.plan-compras-tabla tfoot,.plan-compras-tabla tr,.plan-compras-tabla td{display:block;width:100%}
+  .plan-compras-tabla tr{border-bottom:1px solid var(--border);padding:6px 0}
+  .plan-compras-tabla td{border:none;padding:2px 0;text-align:left}
+  .plan-compras-tabla td[data-label]::before{content:attr(data-label) ': ';font-size:11px;font-weight:700;color:var(--text-muted)}
+  .plan-resumen .prod-calculo-grid{grid-template-columns:1fr 1fr}
 }

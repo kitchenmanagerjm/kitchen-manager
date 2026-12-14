@@ -77,7 +77,7 @@
     {
       vista: 'recetas', objetivo: '#btnNuevaReceta',
       titulo: 'Arma tus recetas',
-      texto: 'Cada receta es un plato: eliges sus ingredientes, porciones y otros costos. La app calcula el costo por porción y el precio según tu margen.',
+      texto: 'Cada receta es un plato: eliges sus ingredientes, porciones y otros costos. La app calcula el costo por porción, el precio según el recargo sobre el costo que elijas y el margen sobre el precio.',
     },
     {
       vista: 'compras', objetivo: '#tablaCarritoConsolidado',
@@ -93,6 +93,11 @@
       vista: 'produccion', objetivo: '#subtabsProduccion',
       titulo: 'Arma paquetes y reventa',
       texto: 'En Producción cargas lo que compras para revender o empacar, y armas paquetes (por ejemplo, para un evento) con tus productos y los de reventa. Ves el costo, el margen sobre el precio y un precio sugerido. Solo la ve el administrador.',
+    },
+    {
+      vista: 'produccion', objetivo: '#subtabsProduccion [data-prodview="planes"]',
+      titulo: 'Planifica fechas especiales',
+      texto: 'En Producción › Planes armas lo que vas a producir para una fecha (panetón, desayunos, Día de la Madre): costo, ingreso y margen del plan, y la lista de compras con todos los ingredientes. Cuando lo apruebas, queda guardado tal cual.',
     },
     {
       vista: 'usuarios', objetivo: '#btnNuevoUsuario',

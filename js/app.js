@@ -1315,6 +1315,34 @@
     return { costo: cantidadBase * precioPorBase, ok: true, nombre: insumo.nombre };
   }
 
+  // =========================================================
+  //  MARGEN SOBRE EL PRECIO (Producción y la etiqueta "Margen sobre precio" de Recetas)
+  //  margen = (precio − costo) / precio. Es distinto del "Recargo sobre costo" de las recetas
+  //  (margenReal de calcReceta, que se calcula sobre el costo y es lo que guarda margen_pct).
+  //  Estas constantes y funciones son las únicas: js/produccion.js y js/planes.js las leen de
+  //  window.kmMargenes.
+  // =========================================================
+  const MARGEN_MINIMO = 40;    // % sobre el precio: por debajo, "Margen bajo"
+  const MARGEN_OBJETIVO = 55;  // % sobre el precio: el precio sugerido apunta acá
+  const PASO_REDONDEO_PRECIO = 0.5;
+  function margenSobrePrecio(precio, costo) {
+    return precio > 0 ? ((precio - costo) / precio) * 100 : null;
+  }
+  // precio para llegar al margen objetivo, redondeado hacia arriba a Bs 0,50
+  function precioSugeridoMargen(costo) {
+    if (!(costo > 0)) return null;
+    const pasos = Math.round((costo / (1 - MARGEN_OBJETIVO / 100) / PASO_REDONDEO_PRECIO) * 1e6) / 1e6; // evita 20,0000001 → 21
+    return Math.ceil(pasos) * PASO_REDONDEO_PRECIO;
+  }
+  function nivelMargen(m) {
+    if (m === null || m === undefined || !isFinite(m)) return 'sin';
+    if (m < MARGEN_MINIMO) return 'bajo';
+    if (m < MARGEN_OBJETIVO) return 'medio';
+    return 'bueno';
+  }
+  window.kmMargenes = { MARGEN_MINIMO, MARGEN_OBJETIVO, margenSobrePrecio, precioSugerido: precioSugeridoMargen, nivelMargen };
+  function pctMargenPrecio(c) { const m = margenSobrePrecio(c.precioReferencia, c.costoPorPlato); return m === null ? '—' : pct(m); }
+
   function calcReceta(r) {
     let costoIngredientes = 0;
     const faltantes = [];
@@ -1746,7 +1774,7 @@
     statsRecetas.innerHTML = `
       <div class="stat-card"><div class="stat-value">${recetas.length}</div><div class="stat-label">Recetas</div></div>
       <div class="stat-card"><div class="stat-value">${money(costoProm)}</div><div class="stat-label">Costo prom. / plato</div></div>
-      <div class="stat-card"><div class="stat-value">${pct(margenProm)}</div><div class="stat-label">Margen promedio</div></div>
+      <div class="stat-card"><div class="stat-value">${pct(margenProm)}</div><div class="stat-label">Recargo prom. sobre costo</div></div>
     `;
   }
 
@@ -1787,13 +1815,14 @@
               <h3>${esc(r.nombre)}</h3>
               <div class="recipe-card-cat">${esc(r.categoria) || 'Sin categoría'}${r.subcategoria ? ' · ' + esc(r.subcategoria) : ''} · ${r.porciones} porción(es)</div>
             </div>
-            <span class="badge ${margenBadgeClass(c.margenReal)}">${pct(c.margenReal)}</span>
+            <span class="badge ${margenBadgeClass(c.margenReal)}" title="Recargo sobre costo">${pct(c.margenReal)} recargo</span>
           </div>
           ${c.faltantes.length ? `<div class="summary-warning" style="margin:0">⚠ Ingrediente(s) eliminado(s): ${esc(c.faltantes.join(', '))}</div>` : ''}
           <div class="recipe-card-metrics">
             <div>Costo/plato<b>${money(c.costoPorPlato)}</b></div>
             <div>${c.precioVenta ? 'Precio venta' : 'Precio sugerido'}<b>${money(c.precioReferencia)}</b></div>
             <div>Utilidad/plato<b>${money(c.utilidadPorPlato)}</b></div>
+            <div>Margen s/ precio<b>${pctMargenPrecio(c)}</b></div>
           </div>
           <div class="recipe-card-actions">
             <button class="btn-icon btn-favorito ${r.favorito ? 'activo' : ''}" title="${r.favorito ? 'Quitar de favoritas' : 'Marcar como favorita'}" data-fav-receta="${r.id}">${r.favorito ? '⭐' : '☆'}</button>
@@ -2060,7 +2089,8 @@
       <tr><td>Costo por plato</td><td class="num">${money(c.costoPorPlato)}</td></tr>
       <tr><td>${c.precioVenta ? 'Precio de venta' : 'Precio sugerido'}</td><td class="num">${money(c.precioReferencia)}</td></tr>
       <tr><td>Utilidad por plato</td><td class="num">${money(c.utilidadPorPlato)}</td></tr>
-      <tr class="total"><td>Margen real</td><td class="num">${pct(c.margenReal)}</td></tr>
+      <tr><td>Recargo sobre costo</td><td class="num">${pct(c.margenReal)}</td></tr>
+      <tr class="total"><td>Margen sobre precio</td><td class="num">${pctMargenPrecio(c)}</td></tr>
     </table>
     ${r.preparacion ? `<h3>Preparación</h3><div class="texto">${esc(r.preparacion)}</div>` : ''}
   </div>
@@ -2247,7 +2277,8 @@
       <div class="summary-item highlight"><div class="summary-label">Costo por plato</div><div class="summary-value">${money(c.costoPorPlato)}</div></div>
       <div class="summary-item highlight"><div class="summary-label">Precio sugerido</div><div class="summary-value">${money(c.precioSugerido)}</div></div>
       <div class="summary-item"><div class="summary-label">Utilidad por plato</div><div class="summary-value">${money(c.utilidadPorPlato)}</div></div>
-      <div class="summary-item"><div class="summary-label">Margen real (sobre el costo)</div><div class="summary-value">${pct(c.margenReal)}</div></div>
+      <div class="summary-item"><div class="summary-label">Recargo sobre costo</div><div class="summary-value">${pct(c.margenReal)}</div></div>
+      <div class="summary-item"><div class="summary-label">Margen sobre precio</div><div class="summary-value">${pctMargenPrecio(c)}</div></div>
       ${c.faltantes.length ? `<div class="summary-warning">⚠ Ingrediente(s) eliminado(s) de la base de insumos: ${esc(c.faltantes.join(', '))}</div>` : ''}
     `;
   }
@@ -2625,7 +2656,8 @@
         <div class="summary-item highlight"><div class="summary-label">Costo por plato</div><div class="summary-value">${money(c.costoPorPlato)}</div></div>
         <div class="summary-item highlight"><div class="summary-label">${c.precioVenta ? 'Precio de venta' : 'Precio sugerido'}</div><div class="summary-value">${money(c.precioReferencia)}</div></div>
         <div class="summary-item"><div class="summary-label">Utilidad por plato</div><div class="summary-value">${money(c.utilidadPorPlato)}</div></div>
-        <div class="summary-item"><div class="summary-label">Margen real (sobre el costo)</div><div class="summary-value"><span class="badge ${margenBadgeClass(c.margenReal)}">${pct(c.margenReal)}</span></div></div>
+        <div class="summary-item"><div class="summary-label">Recargo sobre costo</div><div class="summary-value"><span class="badge ${margenBadgeClass(c.margenReal)}">${pct(c.margenReal)}</span></div></div>
+        <div class="summary-item"><div class="summary-label">Margen sobre precio</div><div class="summary-value">${pctMargenPrecio(c)}</div></div>
       </div>`}
     `;
 
@@ -7062,7 +7094,8 @@
         <li>Nombre del plato, categoría, porciones que rinde la receta.</li>
         <li><strong>Ingredientes</strong>: elige el insumo y la cantidad usada — el costo se calcula solo (usando el costo efectivo del insumo, con merma incluida si aplica).</li>
         <li><strong>Otros costos</strong>: mano de obra, gas, empaques, etc. — se suman al costo total antes de dividir entre las porciones.</li>
-        <li><strong>Margen deseado (%)</strong> y/o <strong>Precio de venta real</strong>: define uno o el otro, la app calcula el que falte.</li>
+        <li><strong>Recargo sobre costo deseado (%)</strong> y/o <strong>Precio de venta real</strong>: define uno o el otro, la app calcula el que falte. El recargo se calcula sobre el costo (100 % = el precio duplica el costo).</li>
+        <li><strong>Margen sobre precio</strong>: lo que te queda de cada Bs que cobras, (precio − costo) ÷ precio. Es el mismo margen que usa Producción (mínimo ${MARGEN_MINIMO} %, objetivo ${MARGEN_OBJETIVO} %). Solo se muestra, no se guarda.</li>
         <li>Foto del plato (opcional) — se sube y se guarda en la nube.</li>
       </ul>
       <h4>Favoritas</h4>
@@ -8521,7 +8554,7 @@
     const recetasOrdenadas = recetas.slice().sort((a, b) => a.nombre.localeCompare(b.nombre));
     const ingAOA = [['Receta', 'Insumo', 'Cantidad usada', 'Unidad usada', 'Factor unidad usada→base', 'Costo efectivo insumo (por unidad de compra, ya con merma)', 'Factor unidad insumo→base', 'Costo', 'ID Receta', 'ID Insumo']];
     const costAOA = [['Receta', 'Concepto', 'Cantidad', 'Precio unitario', 'Costo', 'ID Receta']];
-    const recetasAOA = [['Nombre', 'Categoría', 'Porciones', 'Costo ingredientes', 'Otros costos', 'Costo total', 'Costo por plato', 'Margen deseado (%)', 'Precio sugerido', 'Precio de venta (manual)', 'Precio de referencia', 'Utilidad por plato', 'Margen real (%)', 'ID', 'Subcategoría']];
+    const recetasAOA = [['Nombre', 'Categoría', 'Porciones', 'Costo ingredientes', 'Otros costos', 'Costo total', 'Costo por plato', 'Recargo sobre costo deseado (%)', 'Precio sugerido', 'Precio de venta (manual)', 'Precio de referencia', 'Utilidad por plato', 'Recargo sobre costo real (%)', 'ID', 'Subcategoría']];
     const ingFormulas = [];
     const costFormulas = [];
     const recetasFormulas = [];
@@ -9310,9 +9343,10 @@
       return salida;
     },
     pagosLeidos() { return pagosCargados; },
-    // Producción (js/produccion.js): costo por porción de cada receta con la MISMA cuenta de
-    // siempre (calcReceta). incompleto = algún ingrediente sin insumo, con unidad incompatible o
-    // con precio 0, o la receta sin precio de venta.
+    // Producción (js/produccion.js y js/planes.js): costo por porción de cada receta con la MISMA
+    // cuenta de siempre (calcReceta).
+    //  incompleto (costo incompleto) = algún ingrediente sin insumo, con unidad que no corresponde
+    //  o con insumo sin precio. sinPrecioVenta va aparte (es otro aviso).
     recetasParaProduccion() {
       return recetas.map(r => {
         const c = calcReceta(r);
@@ -9320,10 +9354,42 @@
         return {
           id: r.id, nombre: r.nombre, categoria: r.categoria || '',
           costoPorcion: c.costoPorPlato, precioVenta: c.precioVenta,
-          incompleto: c.faltantes.length > 0 || sinPrecioInsumo || !c.precioVenta,
+          incompleto: c.faltantes.length > 0 || sinPrecioInsumo,
+          sinPrecioVenta: !c.precioVenta,
         };
       });
     },
+    // Planes: lo que hace falta de una receta para N porciones. Reutiliza calcularInsumosNecesarios
+    // (escala = porciones ÷ porciones de la receta) y pasa cada cantidad a la unidad de compra del
+    // insumo con la misma conversión de UNITS que el carrito (consolidarInsumosDeCarrito).
+    necesidadesReceta(recetaId, porciones) {
+      const r = recetas.find(x => x.id === recetaId);
+      if (!r) return null;
+      const { items, escala } = calcularInsumosNecesarios(recetaId, porciones);
+      const corta = u => (UNITS[u] ? UNITS[u].label.split(' ')[0] : (u || ''));
+      const ingredientes = items.map(it => {
+        const insumo = insumos.find(i => i.id === it.insumoId);
+        const uUso = UNITS[it.unidad], uNat = insumo ? UNITS[insumo.unidad] : null;
+        const convertible = it.ok && !!insumo && !!uUso && !!uNat;
+        return {
+          insumoId: it.insumoId || null, nombre: it.nombre,
+          categoria: insumo ? (insumo.categoria || '') : '', proveedor: insumo ? (insumo.proveedor || '') : '',
+          unidad: convertible ? insumo.unidad : it.unidad, unidadCorta: corta(convertible ? insumo.unidad : it.unidad),
+          cantidad: convertible ? (it.cantidadNecesaria * uUso.factor) / uNat.factor : it.cantidadNecesaria,
+          costo: it.costo,
+          sinPrecio: !!insumo && !(Number(insumo.precio) > 0),
+          incompatible: !it.ok,
+        };
+      });
+      const otros = (r.costosAdicionales || []).map(c => {
+        const cantidad = (Number(c.cantidad) || 0) * escala;
+        const precioUnitario = Number(c.precioUnitario) || 0;
+        return { concepto: c.concepto || '', cantidad, precioUnitario, costo: cantidad * precioUnitario };
+      });
+      return { nombre: r.nombre, porciones: Math.max(1, r.porciones || 1), ingredientes, otros };
+    },
+    // nombre de una persona a partir de su id (mismo mecanismo que "quién registró" un pago)
+    nombreUsuario(uid) { return nombreQuienRegistro(uid); },
     // "Anuladas" del cierre: pagos y pedidos anulados ese día, por su fecha de anulación
     // (pedido_pagos.anulado_at y pedidos.anulado_at); "quién" sale de anulado_por con el mismo
     // nombre que se usa para los pagos. No consulta el historial: lo ve también el cajero.

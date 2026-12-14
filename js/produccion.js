@@ -1,13 +1,13 @@
 // =========================================================
 //  PRODUCCIÓN (solo administrador: muestra costos)
-//  Sub-pestañas: "Reventa y empaque" (productos_reventa) y "Paquetes" (paquetes + paquete_items,
-//  guardados con la función guardar_paquete_completo). Queda lugar para una tercera sub-pestaña
-//  ("Planes"), oculta por ahora.
+//  Sub-pestañas: "Reventa y empaque" (productos_reventa), "Paquetes" (paquetes + paquete_items,
+//  guardados con la función guardar_paquete_completo) y "Planes" (contenido en js/planes.js, que
+//  usa lo de acá mediante window.kmProduccion).
 //  - Nada se borra: "Enviar a la papelera" pone deleted_at y "Restaurar" lo vuelve a null.
 //  - Costo por porción de las recetas: sale de app.js (window.kmApp.recetasParaProduccion, que usa
 //    calcReceta), no se recalcula acá.
 //  - Margen de Producción: sobre el PRECIO de venta, margen = (precio − costo) / precio.
-//    Todo sale de MARGEN_MINIMO / MARGEN_OBJETIVO y de margenSobrePrecio(), en un solo lugar.
+//    Constantes y fórmulas: window.kmMargenes (definidas una sola vez en app.js).
 // =========================================================
 (function () {
   'use strict';
@@ -15,28 +15,10 @@
   const vista = document.getElementById('view-produccion');
   if (!vista) return;
 
-  // ---------------- márgenes (únicos, en un solo lugar) ----------------
-  const MARGEN_MINIMO = 40;    // % sobre el precio: por debajo, "Margen bajo"
-  const MARGEN_OBJETIVO = 55;  // % sobre el precio: el precio sugerido apunta acá
-  const PASO_REDONDEO = 0.5;   // el precio sugerido se redondea hacia arriba a múltiplos de Bs 0,50
+  // ---------------- márgenes (definidos una sola vez en app.js) ----------------
+  const { MARGEN_MINIMO, MARGEN_OBJETIVO, margenSobrePrecio, precioSugerido, nivelMargen } = window.kmMargenes;
   const TIEMPO_LIMITE_MS = 15000;
   const CATEGORIAS_SUGERIDAS = ['Bebidas', 'Extras', 'Empaque', 'Otros'];
-
-  function margenSobrePrecio(precio, costo) {
-    return precio > 0 ? ((precio - costo) / precio) * 100 : null;
-  }
-  function precioSugerido(costo) {
-    if (!(costo > 0)) return null;
-    const crudo = costo / (1 - MARGEN_OBJETIVO / 100);
-    const pasos = Math.round((crudo / PASO_REDONDEO) * 1e6) / 1e6; // evita 20,0000001 → 21
-    return Math.ceil(pasos) * PASO_REDONDEO;
-  }
-  function nivelMargen(m) {
-    if (m === null || m === undefined || !isFinite(m)) return 'sin';
-    if (m < MARGEN_MINIMO) return 'bajo';
-    if (m < MARGEN_OBJETIVO) return 'medio';
-    return 'bueno';
-  }
 
   // ---------------- utilidades ----------------
   function esc(s) {
@@ -137,8 +119,8 @@
     if (it.recetaId) {
       const r = recetasMap.get(it.recetaId);
       return r
-        ? { nombre: r.nombre, grupo: 'Mis productos', costo: r.costoPorcion || 0, incompleto: r.incompleto }
-        : { nombre: '(receta eliminada)', grupo: 'Mis productos', costo: 0, incompleto: true };
+        ? { nombre: r.nombre, grupo: 'Mis productos', costo: r.costoPorcion || 0, incompleto: r.incompleto, sinPrecioVenta: !!r.sinPrecioVenta }
+        : { nombre: '(receta eliminada)', grupo: 'Mis productos', costo: 0, incompleto: true, sinPrecioVenta: false };
     }
     const p = reventa.find(x => x.id === it.reventaId) || reventaExtra.get(it.reventaId);
     return p
@@ -159,7 +141,7 @@
     <nav class="subtabs" id="subtabsProduccion">
       <button class="subtab-btn active" data-prodview="reventa">🥤 Reventa y empaque</button>
       <button class="subtab-btn" data-prodview="paquetes">🎁 Paquetes</button>
-      <button class="subtab-btn" data-prodview="planes" hidden>🗓 Planes</button>
+      <button class="subtab-btn" data-prodview="planes">🗓 Planes</button>
     </nav>
     <p class="prod-nota">Margen sobre el precio de venta: mínimo ${MARGEN_MINIMO} %, objetivo ${MARGEN_OBJETIVO} %. El precio sugerido apunta al objetivo y se redondea hacia arriba a Bs 0,50.</p>
     <p class="usuarios-error" id="prodError" hidden></p>
@@ -196,7 +178,7 @@
       </div>
     </section>
 
-    <section class="prod-subview" id="prodview-planes" hidden></section>`;
+    <section class="prod-subview" id="prodview-planes"></section>`;
 
   // ---------------- ventanas ----------------
   function crearModal(id, titulo, cuerpo, pie, grande) {
@@ -300,6 +282,7 @@
     err.textContent = errorCarga ? `No se pudieron cargar los datos de Producción: ${errorCarga}` : '';
     renderReventa();
     renderPaquetes();
+    alCargar.forEach(fn => { try { fn(); } catch (e) { console.warn('Producción: error al avisar a Planes', e); } });
   }
 
   // =========================================================
@@ -541,7 +524,8 @@
       const inf = infoItem(it, recetasMap);
       return `<tr>
         <td data-label="Producto">${esc(inf.nombre)} <span class="cell-muted prod-grupo">${inf.grupo === 'Mis productos' ? 'Mi producto' : 'Reventa'}</span>
-          ${inf.incompleto ? '<div class="prod-alerta">Este producto tiene costo incompleto</div>' : ''}</td>
+          ${inf.incompleto ? '<div class="prod-alerta">Este producto tiene costo incompleto</div>' : ''}
+          ${inf.sinPrecioVenta ? '<div class="prod-aviso">Sin precio de venta</div>' : ''}</td>
         <td data-label="Cantidad" class="num"><input type="text" inputmode="decimal" class="prod-cantidad" data-pq-cant="${i}" value="${String(it.cantidad).replace('.', ',')}" aria-label="Cantidad de ${esc(inf.nombre)}"></td>
         <td data-label="Costo unit." class="num">${money(inf.costo)}</td>
         <td data-label="Subtotal" class="num">${money(inf.costo * (Number(it.cantidad) || 0))}</td>
@@ -587,7 +571,7 @@
     const recs = recetasCosto().filter(r => norm(r.nombre).includes(q) || norm(r.categoria).includes(q)).slice(0, 12);
     const rvs = reventa.filter(r => r.activo && (norm(r.nombre).includes(q) || norm(r.categoria).includes(q))).slice(0, 12);
     const grupo = (titulo, items) => items.length ? `<div class="prod-res-grupo">${titulo}</div>` + items.join('') : '';
-    cont.innerHTML = (grupo('Mis productos', recs.map(r => `<button type="button" class="prod-res-item" data-agregar-receta="${esc(r.id)}"><span>${esc(r.nombre)}${r.incompleto ? ' <span class="prod-alerta">costo incompleto</span>' : ''}</span><b>${money(r.costoPorcion)} / porción</b></button>`))
+    cont.innerHTML = (grupo('Mis productos', recs.map(r => `<button type="button" class="prod-res-item" data-agregar-receta="${esc(r.id)}"><span>${esc(r.nombre)}${r.incompleto ? ' <span class="prod-alerta">costo incompleto</span>' : ''}${r.sinPrecioVenta ? ' <span class="prod-aviso">sin precio de venta</span>' : ''}</span><b>${money(r.costoPorcion)} / porción</b></button>`))
       + grupo('Reventa y empaque', rvs.map(r => `<button type="button" class="prod-res-item" data-agregar-reventa="${esc(r.id)}"><span>${esc(r.nombre)}</span><b>${money(r.costo)}</b></button>`)))
       || '<p class="cell-muted prod-res-vacio">No hay productos que coincidan.</p>';
     cont.hidden = false;
@@ -684,6 +668,18 @@
     else if (b.dataset.pqPapelera && confirm(`¿Enviar el paquete “${p.nombre}” a la papelera? Podrás restaurarlo después.`)) cambiarFila('paquetes', p.id, { deleted_at: new Date().toISOString() }, 'Paquete enviado a la papelera');
   });
 
+  // ---------------- lo que usa js/planes.js ----------------
+  const alCargar = [];
+  window.kmProduccion = {
+    esc, money, pct, num, norm, fechaCorta, aviso, esAdmin, ejecutar, badgeMargen, crearModal, abrirModal, cerrarModal,
+    recetasCosto, infoItem, costoPaquete, textoCupo,
+    reventa: () => reventa,
+    paquetes: () => paquetes,
+    cargado: () => cargado,
+    cargar,
+    alCargar: fn => alCargar.push(fn),
+  };
+
   // ---------------- arranque ----------------
   // se carga fresco cada vez que el administrador abre la pestaña (los costos de las recetas
   // pueden haber cambiado); nunca para cajero o cocina
@@ -695,6 +691,7 @@
       if (overlayLogin.hidden) return;
       reventa = []; paquetes = []; reventaExtra = new Map(); cargado = false; editor = null;
       ['prodModalReventa', 'prodModalPaquete', 'prodModalPapelera'].forEach(cerrarModal);
+      document.querySelectorAll('.prod-modal').forEach(m => { m.hidden = true; });
       renderTodo();
     }).observe(overlayLogin, { attributes: true, attributeFilter: ['hidden'] });
   }
