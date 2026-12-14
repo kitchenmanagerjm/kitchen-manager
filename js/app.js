@@ -1171,7 +1171,6 @@
         <td>${money(i.precio)} ${insigniaVigenciaHTML(vigenciaInsumo(i))}</td>
         <td class="cell-muted cell-nowrap">${i.precioFecha ? fechaCorta(i.precioFecha) : 'Sin fecha'}${i.precioHasta ? `<div class="vig-hasta">hasta ${fechaCorta(i.precioHasta)}</div>` : ''}</td>
         <td>${i.mermaPct > 0 ? `${i.mermaPct}% <span class="cell-muted">(efectivo: ${money(costoEfectivoInsumo(i))})</span>` : '<span class="cell-muted">—</span>'}</td>
-        <td class="cell-muted">${fecha(i.actualizado)}</td>
         <td class="col-actions">
           <button class="btn-icon" title="Historial de precios" data-historial-insumo="${i.id}">📈</button>
           <button class="btn-icon" title="Categoría" aria-label="Cambiar categoría de ${esc(i.nombre)}" data-cat-insumo="${i.id}">🏷</button>
