@@ -1519,6 +1519,23 @@
           <span class="config-negocio-estado" id="negocioEstado" role="status" aria-live="polite"></span>
         </div>
       </section>
+      <!-- cola de pedidos (solo administrador): límites del semáforo de la franja "En cola" -->
+      <section class="config-negocio" id="configCola" hidden aria-labelledby="configColaTitulo">
+        <h3 class="config-negocio-titulo" id="configColaTitulo">Cola de pedidos</h3>
+        <p class="field-note">Colores de las fichas de la franja «En cola», según los minutos desde la venta. Valen para todo el equipo.</p>
+        <div class="form-row form-row-split cola-config-campos">
+          <div><label for="colaAmarilloMin">Pasa a amarillo después de (min)</label><input type="number" id="colaAmarilloMin" min="1" max="599" step="1" inputmode="numeric"></div>
+          <div><label for="colaRojoMin">Pasa a rojo después de (min)</label><input type="number" id="colaRojoMin" min="2" max="600" step="1" inputmode="numeric"></div>
+        </div>
+        <div class="form-row"><label for="colaAvisoEncargoMin">Aviso de encargos (minutos antes de la entrega)</label><input type="number" id="colaAvisoEncargoMin" min="1" max="600" step="1" inputmode="numeric"></div>
+        <p class="auth-error" id="colaConfigError" role="alert" hidden></p>
+        <div class="cola-vista-previa" id="colaVistaPrevia" aria-label="Vista previa de los colores"></div>
+        <div class="config-negocio-acciones">
+          <button type="button" class="btn btn-primary" id="colaGuardar">Guardar</button>
+          <button type="button" class="btn btn-ghost" id="colaRestablecer">Restablecer 10 / 20 / 30</button>
+          <span class="config-negocio-estado" id="colaEstado" role="status" aria-live="polite"></span>
+        </div>
+      </section>
       <div class="form-row">
         <label>Apariencia</label>
         <div class="tema-opciones">

@@ -7,7 +7,13 @@
 //  - N.° de ticket: el número de la nota de entrega (numero_nota, el que se imprime); si la
 //    venta todavía no tiene nota, el número de pedido (#numero_pedido).
 //  - "hace N min" desde la hora de la venta (hora_entrega, que la Caja pone a la hora del cobro);
-//    en los encargos, la hora de entrega. Normal < 10 min, ámbar 10–20, rojo desde 20.
+//    en los encargos, la hora de entrega.
+//  - Semáforo con los límites de Configuración › Cola de pedidos (negocio_config, vía
+//    window.kmNegocio; por defecto 10 / 20 / 30):
+//      ventas: verde menos de "amarillo", amarillo de "amarillo" a "rojo", rojo MÁS de "rojo" (⚠);
+//      encargos (solo esta regla): verde si faltan más de "aviso" minutos para la entrega,
+//      amarillo en los últimos "aviso" minutos (incluido el minuto de la entrega), rojo si ya pasó.
+//    Con el paso del tiempo solo se cambian el color y el texto de cada ficha, en su lugar.
 //  - Tocar el número abre el detalle (panel dentro de la página, nunca un bloqueo): se puede
 //    seguir cobrando con el detalle abierto.
 //  - "✓" entrega de un toque, con "Deshacer" durante 3 segundos.
@@ -82,26 +88,77 @@
     if (esEncargo(p)) return n < 0 ? `entrega ${p.horaEntrega} (en ${-n} min)` : `entrega ${p.horaEntrega} · hace ${n} min`;
     return n < 1 ? 'recién' : `hace ${n} min`;
   }
+  // límites del semáforo (Configuración › Cola de pedidos); si no llegaron, los valores por defecto
+  const LIMITES_POR_DEFECTO = { amarillo: 10, rojo: 20, avisoEncargo: 30 };
+  function limites() {
+    try { return (window.kmNegocio && window.kmNegocio.limitesCola()) || LIMITES_POR_DEFECTO; } catch (e) { return LIMITES_POR_DEFECTO; }
+  }
   function nivel(p) {
     const n = minutos(p);
-    if (n === null || n < 10) return 'normal';
-    return n < 20 ? 'ambar' : 'rojo';
+    if (n === null) return 'verde';
+    const L = limites();
+    if (esEncargo(p)) {
+      if (n > 0) return 'rojo';                              // ya pasó la hora de entrega
+      return -n <= L.avisoEncargo ? 'amarillo' : 'verde';     // últimos "aviso" minutos antes de entregar
+    }
+    if (n > L.rojo) return 'rojo';
+    return n >= L.amarillo ? 'amarillo' : 'verde';
+  }
+  const NIVELES = ['verde', 'amarillo', 'rojo'];
+  // texto del tiempo de la ficha: en rojo, además del color, un ⚠ (no depende solo del color)
+  function tiempoHTML(p) {
+    return esc(textoTiempo(p)) + (nivel(p) === 'rojo' ? ' <span class="cola-alerta" title="Demorado" aria-label="demorado">⚠</span>' : '');
   }
   const ordenar = (a, b) => ((a.horaEntrega || '99:99').localeCompare(b.horaEntrega || '99:99')) || ((a.numeroPedido || 0) - (b.numeroPedido || 0));
 
   // ---------------- dibujo ----------------
   let ultimoHTML = '';
+  let ultimaEstructura = '';
+  // Con el paso del tiempo solo cambian el color y el "hace N min": eso se actualiza en cada
+  // ficha, en su lugar (sin redibujar la franja ni mover botones). Si cambió algo más (fichas,
+  // estados, detalle...), se redibuja toda.
   function pintar() {
     const cont = contenedor();
     if (!cont) return;
+    const estructura = armarHTML(false);
+    if (estructura === ultimaEstructura && cont.querySelector('.cola-cabecera')) { actualizarTiempos(cont); return; }
+    const html = armarHTML(true);
+    ultimaEstructura = estructura;
+    if (html === ultimoHTML) return;
+    const foco = document.activeElement && cont.contains(document.activeElement) ? selectorDe(document.activeElement) : null;
+    cont.innerHTML = html;
+    ultimoHTML = html;
+    if (foco) { const el = cont.querySelector(foco); if (el) el.focus(); }
+  }
+  function actualizarTiempos(cont) {
+    pedidosDeHoy().forEach(p => {
+      const ficha = cont.querySelector(`[data-cola-ficha="${CSS.escape(p.id)}"]`);
+      if (ficha) {
+        const n = nivel(p);
+        NIVELES.forEach(x => ficha.classList.toggle('cola-' + x, x === n));
+        const t = ficha.querySelector('.cola-tiempo');
+        const h = tiempoHTML(p);
+        if (t && t.innerHTML !== h) t.innerHTML = h;
+      }
+      if (p.id === detalleId) {
+        const d = cont.querySelector('#colaDetalle .cola-detalle-hace');
+        const n = minutos(p);
+        const txt = n !== null && n >= 0 ? ` · hace ${n} min` : '';
+        if (d && d.textContent !== txt) d.textContent = txt;
+      }
+    });
+    ultimoHTML = cont.innerHTML;
+  }
+  // conTiempo = false: sin colores ni minutos (para saber si cambió algo más que el tiempo)
+  function armarHTML(conTiempo) {
     const todos = pedidosDeHoy();
     const enCola = todos.filter(p => p.estadoPreparacion !== 'entregado').sort(ordenar);
     const entregadas = todos.filter(p => p.estadoPreparacion === 'entregado').sort(ordenar).reverse();
     const operar = puedeOperar();
     const fichas = enCola.map(p => `
-      <div class="cola-ficha cola-${nivel(p)}${p.estadoPreparacion === 'preparando' ? ' cola-preparando' : ''}${p.id === detalleId ? ' cola-abierta' : ''}" data-cola-ficha="${esc(p.id)}">
+      <div class="cola-ficha ${conTiempo ? 'cola-' + nivel(p) : ''}${p.estadoPreparacion === 'preparando' ? ' cola-preparando' : ''}${p.id === detalleId ? ' cola-abierta' : ''}" data-cola-ficha="${esc(p.id)}">
         <button type="button" class="cola-num" data-cola-abrir="${esc(p.id)}" aria-label="Ver el ticket ${esc(numeroTicket(p))}">${esc(numeroTicket(p))}</button>
-        <span class="cola-tiempo">${esc(textoTiempo(p))}</span>
+        <span class="cola-tiempo">${conTiempo ? tiempoHTML(p) : ''}</span>
         ${esEncargo(p) ? '<span class="cola-etiqueta">Encargo</span>' : ''}
         ${p.estadoPreparacion === 'preparando' ? '<span class="cola-estado" title="Preparando">🍳</span>' : p.estadoPreparacion === 'terminado' ? '<span class="cola-estado" title="Listo">🔔</span>' : ''}
         ${operar ? `<button type="button" class="cola-ok" data-cola-entregar="${esc(p.id)}" title="Finalizar y entregar" aria-label="Finalizar y entregar el ticket ${esc(numeroTicket(p))}"${ocupados.has(p.id) ? ' disabled' : ''}>✓</button>` : ''}
@@ -115,13 +172,8 @@
       ${deshacer ? `<div class="cola-deshacer" role="status">Ticket ${esc(deshacer.numero)} entregado <button type="button" class="btn btn-ghost btn-sm" data-cola-deshacer>Deshacer</button></div>` : ''}
       ${enCola.length ? `<div class="cola-fichas">${fichas}</div>` : '<p class="cola-vacia">Sin pedidos en cola</p>'}
       ${verEntregadas ? entregadasHTML(entregadas) : ''}
-      ${detalleHTML(todos.find(p => p.id === detalleId))}`;
-    // sin parpadeo: solo se redibuja si algo cambió, y se conserva el foco
-    if (html === ultimoHTML) return;
-    const foco = document.activeElement && cont.contains(document.activeElement) ? selectorDe(document.activeElement) : null;
-    cont.innerHTML = html;
-    ultimoHTML = html;
-    if (foco) { const el = cont.querySelector(foco); if (el) el.focus(); }
+      ${detalleHTML(todos.find(p => p.id === detalleId), conTiempo)}`;
+    return html;
   }
   function selectorDe(el) {
     for (const a of ['data-cola-abrir', 'data-cola-entregar', 'data-cola-accion', 'data-cola-volver']) {
@@ -148,7 +200,7 @@
   function notasVisibles(notas) {
     return String(notas || '').split('\n').filter(l => !/^Caja · Pago:/.test(l.trim())).join('\n').trim();
   }
-  function detalleHTML(p) {
+  function detalleHTML(p, conTiempo) {
     if (!p) return '';
     const n = minutos(p);
     const entregado = p.estadoPreparacion === 'entregado';
@@ -160,7 +212,7 @@
       <div class="cola-detalle" id="colaDetalle" role="region" aria-label="Detalle del ticket ${esc(numeroTicket(p))}">
         <div class="cola-detalle-cabecera">
           <h3>Ticket ${esc(numeroTicket(p))}${esEncargo(p) ? ' <span class="cola-etiqueta">Encargo</span>' : ''}</h3>
-          <span class="cola-detalle-hora">${esc(p.horaEntrega || '')}${n !== null && n >= 0 ? ` · hace ${n} min` : ''} · ${esc(PREP_LABEL[p.estadoPreparacion] || p.estadoPreparacion)}</span>
+          <span class="cola-detalle-hora">${esc(p.horaEntrega || '')}<span class="cola-detalle-hace">${conTiempo !== false && n !== null && n >= 0 ? ` · hace ${n} min` : ''}</span> · ${esc(PREP_LABEL[p.estadoPreparacion] || p.estadoPreparacion)}</span>
         </div>
         ${p.cliente ? `<p class="cola-cliente">👤 ${esc(p.cliente)}</p>` : ''}
         <ul class="cola-items">${p.items.map(itemHTML).join('')}</ul>
