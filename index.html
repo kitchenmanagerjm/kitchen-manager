@@ -181,6 +181,7 @@
       <button type="button" class="btn btn-ghost btn-sm" id="btnMasivoConfirmar">Confirmar precio vigente</button>
       <label class="vig-masivo-fecha">Vigente hasta <input type="date" id="insumosMasivoFecha"></label>
       <button type="button" class="btn btn-ghost btn-sm" id="btnMasivoHasta">Poner vigente hasta</button>
+      <button type="button" class="btn btn-ghost btn-sm" id="btnMasivoCategoria">🏷 Cambiar categoría</button>
       <button type="button" class="btn btn-ghost btn-sm" id="btnMasivoLimpiar">Quitar selección</button>
     </div>
     <div class="stats-row" id="statsInsumos"></div>
@@ -219,6 +220,10 @@
 
     <div class="stats-row" id="statsRecetas"></div>
 
+    <div class="vig-masivo recetas-masivo" id="recetasMasivo" hidden>
+      <button type="button" class="btn btn-ghost btn-sm" id="btnRecetasCambiarCategoria">🏷 Cambiar categoría de 0 recetas</button>
+      <button type="button" class="btn btn-ghost btn-sm" id="btnRecetasQuitarSeleccion">Quitar selección</button>
+    </div>
     <div class="cards-grid" id="cardsRecetas"></div>
     <p class="empty-state" id="emptyRecetas" hidden>No hay recetas creadas todavía. Crea la primera con "+ Nueva receta".</p>
   </section>
@@ -992,6 +997,30 @@
       <div class="modal-footer">
         <button type="button" class="btn btn-ghost" data-close-modal="modalAnular">Volver</button>
         <button type="submit" class="btn btn-peligro" id="btnConfirmarAnular">Anular</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- ================= MODAL CATEGORÍA (recetas, insumos y reventa, sin abrir el formulario) ================= -->
+<div class="modal-backdrop" id="modalCategoria" hidden>
+  <div class="modal">
+    <div class="modal-header"><h2 id="catModalTitulo">Categoría</h2></div>
+    <form id="formCategoria" novalidate>
+      <div class="form-row">
+        <label for="catModalCat">Categoría</label>
+        <select id="catModalCat"></select>
+        <input type="text" id="catModalCatNueva" maxlength="60" placeholder="Nombre de la categoría nueva" hidden>
+      </div>
+      <div class="form-row" id="catModalSubFila">
+        <label for="catModalSub">Subcategoría (opcional)</label>
+        <select id="catModalSub"></select>
+        <input type="text" id="catModalSubNueva" maxlength="60" placeholder="Nombre de la subcategoría nueva" hidden>
+      </div>
+      <p class="auth-error" id="catModalError" role="alert" hidden></p>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-ghost" data-close-modal="modalCategoria">Cancelar</button>
+        <button type="submit" class="btn btn-primary" id="catModalGuardar">Guardar</button>
       </div>
     </form>
   </div>

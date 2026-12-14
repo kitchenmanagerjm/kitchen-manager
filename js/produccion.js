@@ -349,6 +349,7 @@
           <span class="caja-switch-pista" aria-hidden="true"></span><span class="prod-switch-texto">Mostrar en la Caja</span></label></td>
         <td class="col-actions prod-acciones">
           <button type="button" class="btn btn-ghost btn-sm" data-rv-editar="${esc(r.id)}">Editar</button>
+          <button type="button" class="btn btn-ghost btn-sm" data-rv-categoria="${esc(r.id)}" title="Cambiar categoría" aria-label="Cambiar categoría de ${esc(r.nombre)}">🏷</button>
           <button type="button" class="btn btn-ghost btn-sm" data-rv-activo="${esc(r.id)}">${r.activo ? 'Desactivar' : 'Activar'}</button>
           <button type="button" class="btn btn-ghost btn-sm" data-rv-papelera="${esc(r.id)}" title="Enviar a la papelera">🗑</button>
         </td></tr>`;
@@ -474,6 +475,19 @@
     const b = e.target.closest('button');
     if (!b) return;
     if (b.dataset.rvEditar) abrirReventa(b.dataset.rvEditar);
+    else if (b.dataset.rvCategoria) {
+      // solo la categoría, con un update directo (sin abrir el formulario)
+      const r = reventa.find(x => x.id === b.dataset.rvCategoria);
+      if (r && window.kmApp && window.kmApp.abrirModalCategoria) window.kmApp.abrirModalCategoria({
+        titulo: `Categoría de «${r.nombre}»`, categorias: categoriasReventa(), categoria: r.categoria || '', conSubcategoria: false,
+        guardar: async categoria => {
+          await ejecutar(sb().from('productos_reventa').update({ categoria: categoria || null }).eq('id', r.id));
+          r.categoria = categoria;
+          renderReventa();
+          aviso(`Categoría de «${r.nombre}» actualizada`);
+        },
+      });
+    }
     else if (b.dataset.rvActivo) {
       const r = reventa.find(x => x.id === b.dataset.rvActivo);
       if (r) cambiarFila('productos_reventa', r.id, { activo: !r.activo }, r.activo ? `“${r.nombre}” quedó inactivo` : `“${r.nombre}” quedó activo`);

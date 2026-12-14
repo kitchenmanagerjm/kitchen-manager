@@ -1337,3 +1337,11 @@ body[data-rol="cocina"] #cardsRecetas .vig-receta{display:none!important}
 /* cocina: sin montos en Pedidos y eventos (total, tarjetas en Bs, panel del evento y deudores) */
 body[data-rol="cocina"] #tablaPedidos th[data-sort="total"], body[data-rol="cocina"] #tbodyPedidos td.col-total,
 body[data-rol="cocina"] #view-pedidos .stat-monto, body[data-rol="cocina"] .panel-evento-deudores{display:none!important}
+
+/* =========================================================
+   CAMBIAR CATEGORÍA (recetas, insumos y reventa) Y AJUSTES DE COCINA
+   ========================================================= */
+.receta-sel{margin:0 6px 0 0;vertical-align:middle;width:16px;height:16px}
+#formCategoria input[type="text"]{margin-top:6px}
+.recetas-masivo{margin-top:0}
+body[data-rol="cocina"] .receta-sel, body[data-rol="cocina"] #recetasMasivo{display:none!important}

@@ -1174,6 +1174,7 @@
         <td class="cell-muted">${fecha(i.actualizado)}</td>
         <td class="col-actions">
           <button class="btn-icon" title="Historial de precios" data-historial-insumo="${i.id}">📈</button>
+          <button class="btn-icon" title="Categoría" aria-label="Cambiar categoría de ${esc(i.nombre)}" data-cat-insumo="${i.id}">🏷</button>
           <button class="btn-icon" title="Editar" data-edit-insumo="${i.id}">✎</button>
           <button class="btn-icon danger" title="Eliminar" data-del-insumo="${i.id}">🗑</button>
         </td>
@@ -1183,6 +1184,7 @@
     emptyInsumos.hidden = insumos.length !== 0;
     renderStatsInsumos();
     renderVigenciaInsumos();
+    tbodyInsumos.querySelectorAll('[data-cat-insumo]').forEach(b => b.addEventListener('click', () => abrirCategoriaInsumos([b.dataset.catInsumo])));
     tbodyInsumos.querySelectorAll('[data-sel-insumo]').forEach(c => c.addEventListener('change', () => {
       if (c.checked) seleccionInsumos.add(c.dataset.selInsumo); else seleccionInsumos.delete(c.dataset.selInsumo);
       renderVigenciaInsumos();
@@ -1988,7 +1990,7 @@
           ${r.foto ? `<div class="foto-receta-placeholder recipe-card-photo" data-foto-receta="${r.id}" data-foto-clase="recipe-card-photo"></div>` : ''}
           <div class="recipe-card-head">
             <div>
-              <h3>${esc(r.nombre)}</h3>
+              <h3><input type="checkbox" class="receta-sel" data-sel-receta="${r.id}" ${seleccionRecetas.has(r.id) ? 'checked' : ''} aria-label="Seleccionar ${esc(r.nombre)}">${esc(r.nombre)}</h3>
               <div class="recipe-card-cat">${esc(r.categoria) || 'Sin categoría'}${r.subcategoria ? ' · ' + esc(r.subcategoria) : ''} · ${r.porciones} porción(es)</div>
             </div>
             <span class="badge ${margenBadgeClass(c.margenReal)}" title="Recargo sobre costo">${pct(c.margenReal)} recargo</span>
@@ -2005,6 +2007,7 @@
             <button class="btn-icon btn-favorito ${r.favorito ? 'activo' : ''}" title="${r.favorito ? 'Quitar de favoritas' : 'Marcar como favorita'}" data-fav-receta="${r.id}">${r.favorito ? '⭐' : '☆'}</button>
             <button class="btn-icon" title="Editar" data-edit-receta="${r.id}">✎</button>
             <button class="btn-icon" title="Duplicar" data-dup-receta="${r.id}">🗐</button>
+            <button class="btn-icon" title="Categoría" aria-label="Cambiar categoría de ${esc(r.nombre)}" data-cat-receta="${r.id}">🏷</button>
             <button class="btn-icon" title="Descargar PDF" data-pdf-receta="${r.id}">🖨</button>
             <button class="btn-icon" title="Calcular compra" data-calc-compra="${r.id}">🧮</button>
             <button class="btn-icon danger" title="Eliminar" data-del-receta="${r.id}">🗑</button>
@@ -2019,7 +2022,7 @@
 
     cardsRecetas.querySelectorAll('[data-open-receta]').forEach(card =>
       card.addEventListener('click', e => {
-        if (e.target.closest('[data-edit-receta],[data-del-receta],[data-dup-receta],[data-pdf-receta],[data-fav-receta],[data-calc-compra]')) return;
+        if (e.target.closest('[data-edit-receta],[data-del-receta],[data-dup-receta],[data-pdf-receta],[data-fav-receta],[data-calc-compra],[data-cat-receta],.receta-sel')) return;
         openDetalleReceta(card.getAttribute('data-open-receta'));
       }));
     cardsRecetas.querySelectorAll('[data-fav-receta]').forEach(b =>
@@ -2034,7 +2037,151 @@
       b.addEventListener('click', () => abrirCalcularCompra(b.getAttribute('data-calc-compra'))));
     cardsRecetas.querySelectorAll('[data-del-receta]').forEach(b =>
       b.addEventListener('click', () => deleteReceta(b.getAttribute('data-del-receta'))));
+    cardsRecetas.querySelectorAll('[data-cat-receta]').forEach(b =>
+      b.addEventListener('click', () => abrirCategoriaRecetas([b.getAttribute('data-cat-receta')])));
+    cardsRecetas.querySelectorAll('[data-sel-receta]').forEach(c => c.addEventListener('change', () => {
+      if (c.checked) seleccionRecetas.add(c.dataset.selReceta); else seleccionRecetas.delete(c.dataset.selReceta);
+      renderSeleccionRecetas();
+    }));
+    renderSeleccionRecetas();
   }
+
+  // =========================================================
+  //  CAMBIAR CATEGORÍA SIN ABRIR EL FORMULARIO (Recetas, Insumos y Reventa)
+  //  Solo actualiza categoria (y subcategoria en recetas) con un update directo a la tabla; nunca
+  //  pasa por guardar_receta_completa (que borra y reinserta ingredientes).
+  //  op = { titulo, categorias: [..], categoria, conSubcategoria, subcategoriasDe(cat): [..],
+  //         subcategoria, guardar: async (categoria, subcategoria) => {} }
+  // =========================================================
+  const NUEVA_OPCION = '__nueva__';
+  let opCategoria = null;
+  function opcionesCategoriaHTML(lista, actual, textoNueva, textoVacia) {
+    const todas = [...new Set([...lista, ...(actual ? [actual] : [])])].filter(Boolean).sort((a, b) => a.localeCompare(b));
+    return `<option value="">${textoVacia}</option>` + todas.map(c => `<option value="${esc(c)}" ${c === actual ? 'selected' : ''}>${esc(c)}</option>`).join('') + `<option value="${NUEVA_OPCION}">${textoNueva}</option>`;
+  }
+  function pintarSubcategorias(actual) {
+    const sel = document.getElementById('catModalSub');
+    const cat = valorCategoriaModal();
+    sel.innerHTML = opcionesCategoriaHTML(opCategoria && opCategoria.subcategoriasDe ? opCategoria.subcategoriasDe(cat) : [], actual || '', 'Nueva subcategoría…', 'Sin subcategoría');
+    document.getElementById('catModalSubNueva').hidden = true;
+  }
+  function valorCategoriaModal() {
+    const sel = document.getElementById('catModalCat');
+    return sel.value === NUEVA_OPCION ? document.getElementById('catModalCatNueva').value.trim() : sel.value;
+  }
+  function abrirModalCategoria(op) {
+    opCategoria = op;
+    document.getElementById('catModalTitulo').textContent = op.titulo;
+    document.getElementById('catModalCat').innerHTML = opcionesCategoriaHTML(op.categorias, op.categoria || '', 'Nueva categoría…', 'Sin categoría');
+    document.getElementById('catModalCatNueva').hidden = true;
+    document.getElementById('catModalCatNueva').value = '';
+    document.getElementById('catModalSubNueva').value = '';
+    document.getElementById('catModalSubFila').hidden = !op.conSubcategoria;
+    if (op.conSubcategoria) pintarSubcategorias(op.subcategoria || '');
+    const err = document.getElementById('catModalError'); err.hidden = true; err.textContent = '';
+    openModal('modalCategoria');
+  }
+  document.getElementById('catModalCat').addEventListener('change', e => {
+    const nueva = e.target.value === NUEVA_OPCION;
+    document.getElementById('catModalCatNueva').hidden = !nueva;
+    if (nueva) document.getElementById('catModalCatNueva').focus();
+    if (opCategoria && opCategoria.conSubcategoria) pintarSubcategorias('');
+  });
+  document.getElementById('catModalCatNueva').addEventListener('input', () => { if (opCategoria && opCategoria.conSubcategoria) pintarSubcategorias(''); });
+  document.getElementById('catModalSub').addEventListener('change', e => {
+    const nueva = e.target.value === NUEVA_OPCION;
+    document.getElementById('catModalSubNueva').hidden = !nueva;
+    if (nueva) document.getElementById('catModalSubNueva').focus();
+  });
+  const LIMITE_CATEGORIA_MS = 8000;
+  function conLimiteCat(promesa) {
+    let t;
+    const limite = new Promise((_, rechazar) => { t = setTimeout(() => rechazar(new Error('La base no respondió a tiempo. Revisa tu conexión e intenta de nuevo.')), LIMITE_CATEGORIA_MS); });
+    return Promise.race([Promise.resolve(promesa), limite]).finally(() => clearTimeout(t));
+  }
+  document.getElementById('formCategoria').addEventListener('submit', async e => {
+    e.preventDefault();
+    if (!opCategoria) return;
+    const err = document.getElementById('catModalError');
+    err.hidden = true;
+    const selCat = document.getElementById('catModalCat');
+    if (selCat.value === NUEVA_OPCION && !document.getElementById('catModalCatNueva').value.trim()) { err.textContent = 'Escribe el nombre de la categoría nueva.'; err.hidden = false; return; }
+    const categoria = valorCategoriaModal();
+    let subcategoria = null;
+    if (opCategoria.conSubcategoria) {
+      const selSub = document.getElementById('catModalSub');
+      if (selSub.value === NUEVA_OPCION && !document.getElementById('catModalSubNueva').value.trim()) { err.textContent = 'Escribe el nombre de la subcategoría nueva.'; err.hidden = false; return; }
+      subcategoria = selSub.value === NUEVA_OPCION ? document.getElementById('catModalSubNueva').value.trim() : selSub.value;
+    }
+    const btn = document.getElementById('catModalGuardar');
+    btn.disabled = true;
+    try {
+      await conLimiteCat(opCategoria.guardar(categoria, subcategoria));
+      closeModal('modalCategoria');
+    } catch (ex) {
+      console.warn('No se pudo cambiar la categoría', ex);
+      err.textContent = `No se pudo guardar: ${ex.message || ex}`;
+      err.hidden = false;
+    } finally {
+      btn.disabled = false;
+    }
+  });
+  // update directo de categoria (+ subcategoria en recetas) para uno o varios ids
+  async function actualizarCategoriaEn(tabla, ids, campos) {
+    const q = window.supabaseClient.from(tabla).update(campos);
+    const { error } = await (ids.length === 1 ? q.eq('id', ids[0]) : q.in('id', ids));
+    if (error) throw error;
+  }
+  const seleccionRecetas = new Set();
+  function subcategoriasRecetasDe(cat) {
+    return [...new Set(recetas.filter(r => (r.categoria || '') === (cat || '')).map(r => r.subcategoria).filter(Boolean))];
+  }
+  function abrirCategoriaRecetas(ids) {
+    const lista = ids.map(id => recetas.find(r => r.id === id)).filter(Boolean);
+    if (!lista.length) return;
+    const una = lista.length === 1 ? lista[0] : null;
+    abrirModalCategoria({
+      titulo: una ? `Categoría de «${una.nombre}»` : `Cambiar categoría de ${lista.length} recetas`,
+      categorias: categoriasRecetas, categoria: una ? (una.categoria || '') : '',
+      conSubcategoria: true, subcategoriasDe: subcategoriasRecetasDe, subcategoria: una ? (una.subcategoria || '') : '',
+      guardar: async (categoria, subcategoria) => {
+        await actualizarCategoriaEn('recetas', lista.map(r => r.id), { categoria, subcategoria: subcategoria || '' });
+        lista.forEach(r => { r.categoria = categoria; r.subcategoria = subcategoria || ''; });
+        if (categoria && !categoriasRecetas.includes(categoria)) { categoriasRecetas.push(categoria); categoriasRecetas.sort((a, b) => a.localeCompare(b)); saveCategoriasRecetas(); }
+        seleccionRecetas.clear();
+        saveRecetas();
+        renderRecetas();
+        showToast(una ? `Categoría de «${una.nombre}» actualizada` : `Categoría actualizada en ${lista.length} recetas`);
+      },
+    });
+  }
+  function abrirCategoriaInsumos(ids) {
+    const lista = ids.map(id => insumos.find(i => i.id === id)).filter(Boolean);
+    if (!lista.length) return;
+    const uno = lista.length === 1 ? lista[0] : null;
+    abrirModalCategoria({
+      titulo: uno ? `Categoría de «${uno.nombre}»` : `Cambiar categoría de ${lista.length} insumos`,
+      categorias: categoriasInsumos, categoria: uno ? (uno.categoria || '') : '', conSubcategoria: false,
+      guardar: async categoria => {
+        await actualizarCategoriaEn('insumos', lista.map(i => i.id), { categoria });
+        lista.forEach(i => { i.categoria = categoria; });
+        if (categoria && !categoriasInsumos.includes(categoria)) { categoriasInsumos.push(categoria); categoriasInsumos.sort((a, b) => a.localeCompare(b)); saveCategoriasInsumos(); }
+        seleccionInsumos.clear();
+        saveInsumos();
+        renderInsumos();
+        showToast(uno ? `Categoría de «${uno.nombre}» actualizada` : `Categoría actualizada en ${lista.length} insumos`);
+      },
+    });
+  }
+  function renderSeleccionRecetas() {
+    [...seleccionRecetas].forEach(id => { if (!recetas.some(r => r.id === id)) seleccionRecetas.delete(id); });
+    const barra = document.getElementById('recetasMasivo');
+    barra.hidden = seleccionRecetas.size === 0;
+    document.getElementById('btnRecetasCambiarCategoria').textContent = `🏷 Cambiar categoría de ${seleccionRecetas.size} receta${seleccionRecetas.size === 1 ? '' : 's'}`;
+  }
+  document.getElementById('btnRecetasCambiarCategoria').addEventListener('click', () => abrirCategoriaRecetas([...seleccionRecetas]));
+  document.getElementById('btnRecetasQuitarSeleccion').addEventListener('click', () => { seleccionRecetas.clear(); renderRecetas(); });
+  document.getElementById('btnMasivoCategoria').addEventListener('click', () => abrirCategoriaInsumos([...seleccionInsumos]));
 
   async function duplicarReceta(id) {
     const original = recetas.find(x => x.id === id);
@@ -2457,7 +2604,8 @@
       const ins = marcar ? insumos.find(x => x.id === d.insumoId) : null;
       if (ins) celda.innerHTML = `${money(d.costo)} ${insigniaVigenciaHTML(vigenciaInsumo(ins))}`;
     });
-    document.getElementById('recetaAvisoVigencia').innerHTML = avisoVigenciaHTML(revisar, 'Hay ingredientes con precios por revisar');
+    document.getElementById('recetaAvisoVigencia').innerHTML = avisoVigenciaHTML(revisar, 'Hay ingredientes con precios por revisar')
+      + (!r.ingredientes.length && (r.costosAdicionales || []).length ? '<div class="vig-aviso receta-sin-ingredientes" role="status">ℹ Esta receta no tiene ingredientes cargados: su costo sale solo de Otros costos.</div>' : '');
 
     const resumen = document.getElementById('resumenReceta');
     resumen.innerHTML = `
@@ -2728,7 +2876,8 @@
     e.preventDefault();
     const id = document.getElementById('recetaId').value;
     const data = currentFormReceta();
-    if (!data.ingredientes.length) { showToast('Agrega al menos un ingrediente.'); return; }
+    // sin ingredientes se puede guardar si tiene al menos un "Otro costo" (recetas solo de otros costos)
+    if (!data.ingredientes.length && !(data.costosAdicionales || []).length) { showToast('Agrega al menos un ingrediente.'); return; }
     if (id && !confirm(`¿Guardar los cambios en "${data.nombre}"? Se sobrescribirán los datos actuales de esta receta.`)) return;
 
     const btnGuardar = document.querySelector('#formReceta button[type="submit"]');
@@ -9847,6 +9996,8 @@
       });
       return { nombre: r.nombre, porciones: Math.max(1, r.porciones || 1), ingredientes, otros };
     },
+    // ventana "Categoría" (la usa Reventa y empaque)
+    abrirModalCategoria(op) { abrirModalCategoria(op); },
     // nombre de una persona a partir de su id (mismo mecanismo que "quién registró" un pago)
     nombreUsuario(uid) { return nombreQuienRegistro(uid); },
     // "Anuladas" del cierre: pagos y pedidos anulados ese día, por su fecha de anulación
