@@ -32,6 +32,11 @@
       texto: 'Toca un producto para sumarlo; clic derecho (o mantenlo presionado en tablet) para restar uno. Después cobra con un botón; al cobrar sale la nota de entrega numerada para imprimir. Con «Elegir productos» decides qué se vende hoy y con «Consultar precios» buscas un precio sin salir de la venta.',
     },
     {
+      vista: 'caja', objetivo: '#cajaBtnElegir',
+      titulo: 'Vende agua, sodas y paquetes',
+      texto: 'Además de tus recetas, en «Elegir productos» activas la reventa y los extras (agua, sodas, leche extra, empaque) para venderlos en la Caja. Los paquetes (por ejemplo, un desayuno para un evento) se venden desde Pedidos, y la app te avisa si superas su cupo.',
+    },
+    {
       vista: 'pedidos', objetivo: '#btnNuevoPedido',
       titulo: 'Registra tus pedidos',
       texto: 'Anota cada pedido o encargo para un evento con cliente, fecha de entrega y platos. Si te dejan un adelanto, anótalo como pago inicial.',

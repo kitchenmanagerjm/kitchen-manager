@@ -26,7 +26,9 @@
   };
   const BILLETES = [10, 20, 50, 100, 200];
 
-  let productos = [];          // { id, nombre, categoria, precio (número o null), disponible }
+  // { id, nombre, categoria, precio (número o null), disponible, tipo, tabla, dbId }
+  // recetas: id = id de la receta (como siempre); reventa y extras: id = "v:" + id del producto
+  let productos = [];
   let cargando = false;
   let errorCarga = '';
   let pedido = [];             // { id, nombre, precio, cantidad }
@@ -245,8 +247,23 @@
         precio: f.precio_venta === null || f.precio_venta === undefined ? null : Number(f.precio_venta),
         disponible: !!f.disponible_caja,
         confirmado: !!f.disponible_caja, // último valor que la base confirmó (para revertir)
+        tipo: 'receta', tabla: 'recetas', dbId: f.id,
       }));
-      // si un producto del pedido en curso dejó de estar en la caja, se avisa (no se quita solo)
+      // reventa y extras (agua, sodas, extras, empaque): activos y no eliminados. Si falla, la
+      // Caja sigue funcionando con las recetas.
+      try {
+        const rv = await window.supabaseClient.from('productos_reventa')
+          .select('id,nombre,categoria,precio_venta,activo,deleted_at,disponible_caja').is('deleted_at', null).order('nombre');
+        if (rv.error) throw rv.error;
+        productos = productos.concat((rv.data || []).filter(f => f.activo !== false).map(f => ({
+          id: 'v:' + f.id, dbId: f.id, tipo: 'reventa', tabla: 'productos_reventa',
+          nombre: f.nombre || '', categoria: (f.categoria || '').trim() || 'Otros', subcategoria: '',
+          precio: f.precio_venta === null || f.precio_venta === undefined ? null : Number(f.precio_venta),
+          disponible: !!f.disponible_caja, confirmado: !!f.disponible_caja,
+        })));
+      } catch (errRv) {
+        console.warn('Caja: no se pudieron cargar los productos de reventa', errRv);
+      }
     } catch (err) {
       console.error('Caja: no se pudieron cargar los productos', err);
       errorCarga = err.message || String(err);
@@ -617,6 +634,8 @@
 
     let ok = false;
     try {
+      // si hay reventa, se refresca el catálogo del formulario (por si se activó hace un momento)
+      if (items.some(it => String(it.id).startsWith('v:')) && api().recargarCatalogo) await api().recargarCatalogo();
       api().abrirVentaLocal(); // abre el formulario de venta del local (fecha y hora de ahora)
       if (modalPedido.hidden) throw new Error('No se pudo abrir el formulario de venta (¿hay recetas cargadas?).');
       tbody.querySelectorAll('.pedido-item-row').forEach(tr => tr.remove());
@@ -626,8 +645,9 @@
         const tr = filas[filas.length - 1];
         if (!tr) throw new Error('No se pudo agregar un producto al pedido.');
         const sel = tr.querySelector('.item-receta');
-        sel.value = it.id;
-        if (sel.value !== it.id) throw new Error(`"${it.nombre}" todavía no está cargado en esta pantalla. Recarga la página e intenta de nuevo.`);
+        const valor = String(it.id).startsWith('v:') ? it.id : 'r:' + it.id;
+        sel.value = valor;
+        if (sel.value !== valor) throw new Error(`"${it.nombre}" todavía no está cargado en esta pantalla. Recarga la página e intenta de nuevo.`);
         sel.dispatchEvent(new Event('change', { bubbles: true }));
         const cant = tr.querySelector('.item-cantidad');
         cant.value = String(it.cantidad);
@@ -912,7 +932,7 @@
       numero: d.numeroPedido ? '#' + d.numeroPedido : '',
       cliente: d.cliente || (d.esMostrador ? 'Venta del local' : ''),
       entrega: fechaLarga(d.fechaEntrega, d.horaEntrega),
-      items: d.items.map(it => ({ nombre: it.nombre, cantidad: it.cantidad })),
+      items: d.items.map(it => ({ nombre: it.nombre, cantidad: it.cantidad, tipo: it.tipo, contenido: it.contenido || [] })),
       notas: notasParaCocina(d.notas),
     };
   }
@@ -922,18 +942,19 @@
       numero: '',
       cliente: inputCliente.value.trim().toUpperCase() || 'Venta del local',
       entrega: `Ahora (${p(d.getHours())}:${p(d.getMinutes())})`,
-      items: pedido.map(it => ({ nombre: it.nombre, cantidad: it.cantidad })),
+      items: pedido.map(it => ({ nombre: it.nombre, cantidad: it.cantidad, tipo: String(it.id).startsWith('v:') ? 'reventa' : 'receta', contenido: [] })),
       notas: '',
       enCurso: true,
     };
   }
+  const cantidadComanda = n => Number(n || 0).toLocaleString('es-CO', { maximumFractionDigits: 3 });
   function comandaHTML(c) {
     return `
       <div class="comanda">
         <div class="cm-cab"><span class="cm-tit">COMANDA</span><span class="cm-num">${c.numero ? esc(c.numero) : 'SIN COBRAR'}</span></div>
         <div class="cm-dato"><span>Cliente</span><b>${esc(c.cliente || '—')}</b></div>
         <div class="cm-dato"><span>Entrega</span><b>${esc(c.entrega || '—')}</b></div>
-        <ul class="cm-platos">${c.items.map(it => `<li><b>${it.cantidad} ×</b> ${esc(it.nombre)}</li>`).join('')}</ul>
+        <ul class="cm-platos">${c.items.map(it => `<li><b>${it.cantidad} ×</b> ${esc(it.nombre)}${it.tipo === 'reventa' ? ' <span class="cm-reventa">(Reventa)</span>' : ''}${it.tipo === 'paquete' && it.contenido && it.contenido.length ? `<ul class="cm-paquete">${it.contenido.map(c2 => `<li>${cantidadComanda(c2.cantidad * it.cantidad)} × ${esc(c2.nombre)}${c2.tipo === 'reventa' ? ' (Reventa)' : ''}</li>`).join('')}</ul>` : ''}</li>`).join('')}</ul>
         ${c.notas ? `<div class="cm-notas"><b>NOTAS:</b> ${esc(c.notas)}</div>` : ''}
         <div class="cm-pie">Impreso ${fechaHora(new Date())}</div>
       </div>`;
@@ -944,6 +965,7 @@
     .cm-dato{display:flex;justify-content:space-between;gap:10px;margin:3px 0}
     .cm-platos{list-style:none;margin:10px 0;padding:8px 0;border-top:2px solid #000;border-bottom:2px solid #000}
     .cm-platos li{margin:4px 0;line-height:1.2;break-inside:avoid}
+    .cm-paquete{list-style:none;margin:2px 0 4px 1em;padding:0;font-size:.8em} .cm-reventa{font-size:.7em}
     .cm-notas{border:2px dashed #000;padding:6px;margin-top:8px;white-space:pre-wrap}
     .cm-pie{margin-top:8px;font-size:.75em;text-align:right}`;
   const CSS_COMANDA_A4 = `@page{size:A4;margin:15mm}
@@ -1190,28 +1212,39 @@
   const contElegir = document.getElementById('cajaListaElegir');
   function renderElegir() {
     const q = norm(inputBuscarElegir.value);
-    const lista = productos.filter(p => coincide(p, q));
-    if (!lista.length) { contElegir.innerHTML = `<p class="empty-state">${productos.length ? 'No hay recetas que coincidan.' : 'No hay recetas todavía.'}</p>`; return; }
+    const todos = productos.filter(p => coincide(p, q));
+    const lista = todos.filter(p => p.tipo !== 'reventa');
+    const reventa = todos.filter(p => p.tipo === 'reventa');
+    if (!todos.length) { contElegir.innerHTML = `<p class="empty-state">${productos.length ? 'No hay productos que coincidan.' : 'No hay recetas todavía.'}</p>`; return; }
+    const interruptor = (p, sinPrecio) => {
+      const conPrecio = precioValido(p.precio);
+      return `<li class="caja-elegir-item${conPrecio ? '' : ' sin-precio'}">
+          <label class="caja-switch">
+            <input type="checkbox" role="switch" data-elegir="${esc(p.id)}" ${p.disponible ? 'checked' : ''} ${conPrecio ? '' : 'disabled'}>
+            <span class="caja-switch-pista" aria-hidden="true"></span>
+            <span class="caja-elegir-texto"><span class="caja-elegir-nombre">${esc(p.nombre)}</span>
+              <span class="caja-elegir-precio">${conPrecio ? money(p.precio) : sinPrecio}</span></span>
+          </label>
+        </li>`;
+    };
     let html = '';
     agruparPorCategoria(lista).forEach((items, cat) => {
       html += `<h4 class="caja-grupo-titulo">${esc(cat)}</h4>`;
       agruparPorSubcategoria(items).forEach(([sub, l]) => {
       if (sub) html += `<h5 class="caja-subgrupo-titulo">${esc(sub)}</h5>`;
       html += '<ul class="caja-elegir-lista">';
-      l.forEach(p => {
-        const conPrecio = precioValido(p.precio);
-        html += `<li class="caja-elegir-item${conPrecio ? '' : ' sin-precio'}">
-          <label class="caja-switch">
-            <input type="checkbox" role="switch" data-elegir="${esc(p.id)}" ${p.disponible ? 'checked' : ''} ${conPrecio ? '' : 'disabled'}>
-            <span class="caja-switch-pista" aria-hidden="true"></span>
-            <span class="caja-elegir-texto"><span class="caja-elegir-nombre">${esc(p.nombre)}</span>
-              <span class="caja-elegir-precio">${conPrecio ? money(p.precio) : 'Sin precio de venta: defínelo en la receta'}</span></span>
-          </label>
-        </li>`;
-      });
+      l.forEach(p => { html += interruptor(p, 'Sin precio de venta: defínelo en la receta'); });
       html += '</ul>';
       });
     });
+    if (reventa.length) {
+      html += '<h3 class="caja-elegir-seccion" id="cajaElegirReventa">🥤 Reventa y extras</h3>';
+      agruparPorCategoria(reventa).forEach((items, cat) => {
+        html += `<h4 class="caja-grupo-titulo">${esc(cat)}</h4><ul class="caja-elegir-lista">`;
+        items.forEach(p => { html += interruptor(p, 'Sin precio de venta: defínelo en Producción'); });
+        html += '</ul>';
+      });
+    }
     contElegir.innerHTML = html;
   }
   inputBuscarElegir.addEventListener('input', renderElegir);
@@ -1239,7 +1272,7 @@
   async function releerDisponible(p) {
     try {
       const { data, error } = await conTiempoLimite(
-        window.supabaseClient.from('recetas').select('disponible_caja').eq('id', p.id).maybeSingle(), TIEMPO_LIMITE_MS);
+        window.supabaseClient.from(p.tabla || 'recetas').select('disponible_caja').eq('id', p.dbId || p.id).maybeSingle(), TIEMPO_LIMITE_MS);
       if (error || !data) return false;
       p.disponible = p.confirmado = !!data.disponible_caja;
       return true;
@@ -1258,7 +1291,7 @@
     repintarCaja();
     try {
       const { error } = await conTiempoLimite(
-        window.supabaseClient.from('recetas').update({ disponible_caja: nuevo }).eq('id', p.id), TIEMPO_LIMITE_MS);
+        window.supabaseClient.from(p.tabla || 'recetas').update({ disponible_caja: nuevo }).eq('id', p.dbId || p.id), TIEMPO_LIMITE_MS);
       if (error) throw error;
       p.confirmado = nuevo;
       if (esElUltimo()) aviso(nuevo ? `“${p.nombre}” ahora está en la caja` : `“${p.nombre}” ya no está en la caja`);
