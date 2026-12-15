@@ -5471,7 +5471,7 @@
       const sigueValida = seleccionActual && jornadas.some(j => j.id === seleccionActual && j.tipo === 'evento' && j.fecha === nuevaFecha);
       selectJornada.innerHTML = jornadaOptionsHTMLEventosDelDia(nuevaFecha, sigueValida ? seleccionActual : null);
     } else {
-      const hoy = new Date().toISOString().slice(0, 10);
+      const hoy = hoyLocalISO();
       const sigueValida = seleccionActual && jornadas.some(j => j.id === seleccionActual && j.tipo === 'evento' && (j.fecha >= hoy || j.fecha === nuevaFecha));
       selectJornada.innerHTML = jornadaOptionsHTMLEventosVigentes(nuevaFecha, sigueValida ? seleccionActual : null);
     }
@@ -5696,7 +5696,7 @@
   //  EXPORTAR PEDIDOS A PDF (por rango de fechas)
   // =========================================================
   document.getElementById('btnExportarPedidosPDF').addEventListener('click', () => {
-    const hoy = new Date().toISOString().slice(0, 10);
+    const hoy = hoyLocalISO();
     document.getElementById('pdfDesde').value = hoy;
     document.getElementById('pdfHasta').value = hoy;
     openModal('modalExportarPedidos');
@@ -6556,7 +6556,7 @@
   // formulario en ese momento; se recalcula cada vez que cambia "Fecha de entrega" (ver el
   // listener de pedidoFecha más abajo).
   function jornadaOptionsHTMLEventosVigentes(fechaFormulario, selectedId) {
-    const hoy = new Date().toISOString().slice(0, 10);
+    const hoy = hoyLocalISO();
     const eventos = jornadas
       .filter(j => j.tipo === 'evento' && (j.fecha >= hoy || j.fecha === fechaFormulario))
       .sort((a, b) => (b.fecha || '').localeCompare(a.fecha || ''));
@@ -6977,7 +6977,7 @@
     } else {
       document.getElementById('modalDonacionTitulo').textContent = 'Nueva donación';
       document.getElementById('donacionId').value = '';
-      document.getElementById('donacionFecha').value = new Date().toISOString().slice(0, 10);
+      document.getElementById('donacionFecha').value = hoyLocalISO();
     }
     document.getElementById('modalDetalleJornada').hidden = true;
     openModal('modalDonacion');
@@ -7337,7 +7337,7 @@
     } else {
       document.getElementById('modalGastoTitulo').textContent = 'Nuevo gasto';
       document.getElementById('gastoId').value = '';
-      document.getElementById('gastoFecha').value = new Date().toISOString().slice(0, 10);
+      document.getElementById('gastoFecha').value = hoyLocalISO();
       // "+ Agregar gasto" desde el detalle de una Jornada: la deja preseleccionada y bloqueada --
       // si quiere vincularlo a otra Jornada, que lo haga desde la pestaña Gastos normal.
       if (gastoDesdeJornadaId) {
@@ -7467,7 +7467,7 @@
     } else {
       document.getElementById('modalCapitalTitulo').textContent = 'Nuevo movimiento de capital';
       document.getElementById('capitalId').value = '';
-      document.getElementById('capitalFecha').value = new Date().toISOString().slice(0, 10);
+      document.getElementById('capitalFecha').value = hoyLocalISO();
     }
     openModal('modalCapital');
   }
@@ -9576,7 +9576,7 @@
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `kitchencost-${new Date().toISOString().slice(0, 10)}.json`;
+    a.download = `kitchencost-${hoyLocalISO()}.json`;
     a.click();
     URL.revokeObjectURL(url);
     showToast('Datos exportados');
@@ -9882,14 +9882,14 @@
       h.formulas.forEach(({ r, c, f }) => setFormula(ws, r, c, f));
       XLSX.utils.book_append_sheet(wb, ws, h.nombre);
     });
-    XLSX.writeFile(wb, `kitchencost-datos-${new Date().toISOString().slice(0, 10)}.xlsx`);
+    XLSX.writeFile(wb, `kitchencost-datos-${hoyLocalISO()}.xlsx`);
     showToast('Excel descargado');
   });
 
   document.getElementById('btnExportCSV').addEventListener('click', async () => {
     if (typeof XLSX === 'undefined') { showToast('No se pudo cargar el motor de exportación. Revisa que el archivo js/vendor/xlsx.full.min.js exista.'); return; }
     const hojas = await construirDatosParaExportar();
-    const fechaStr = new Date().toISOString().slice(0, 10);
+    const fechaStr = hoyLocalISO();
     hojas.forEach((h, idx) => {
       const ws = XLSX.utils.aoa_to_sheet(h.aoa);
       const csv = XLSX.utils.sheet_to_csv(ws);
