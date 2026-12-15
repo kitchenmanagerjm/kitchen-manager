@@ -381,12 +381,16 @@
 
   function posicionar() {
     if (!abierto) return;
+    // todo en px de CSS: con el tamaño de la interfaz (js/tamano.js, zoom) getBoundingClientRect e
+    // innerHeight dan px de pantalla; se dividen por la escala (a 100 %, por 1)
+    const z = window.kmTamano ? window.kmTamano.escala() : 1;
+    const enCss = q => ({ left: q.left / z, top: q.top / z, right: q.right / z, bottom: q.bottom / z, width: q.width / z, height: q.height / z });
     const vw = document.documentElement.clientWidth;
-    const vh = window.innerHeight;
+    const vh = window.innerHeight / z;
     const el = objetivoActual();
 
     // --- recuadro iluminado (siempre con tamaño, recortado a la ventana) ---
-    let r = el ? el.getBoundingClientRect() : null;
+    let r = el ? enCss(el.getBoundingClientRect()) : null;
     let x1, y1, x2, y2;
     if (r && r.width > 0 && r.height > 0) {
       x1 = Math.max(4, r.left - RELLENO_FOCO);
@@ -406,7 +410,7 @@
     // --- cuadrito: abajo, arriba, a un costado o, si nada entra, sobre el recuadro ---
     globo.style.maxWidth = Math.min(360, vw - MARGEN * 2) + 'px';
     globo.style.maxHeight = (vh - MARGEN * 2) + 'px';
-    const g = globo.getBoundingClientRect();
+    const g = enCss(globo.getBoundingClientRect());
     const gw = g.width, gh = g.height;
     const sep = 12;
     let left, top;

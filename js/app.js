@@ -223,8 +223,12 @@
     const MIN_PX = 36;
     const ths = Array.from(table.querySelectorAll('thead th'));
 
+    // ancho en px de CSS: getBoundingClientRect da px de pantalla, que con el tamaño de la interfaz
+    // (js/tamano.js, zoom) no son iguales; se divide por la escala (a 100 %, por 1)
+    const escalaUI = () => (window.kmTamano ? window.kmTamano.escala() : 1);
+    const anchoCss = el => el.getBoundingClientRect().width / escalaUI();
     function sumaPx() {
-      return ths.reduce((s, th) => s + th.getBoundingClientRect().width, 0);
+      return ths.reduce((s, th) => s + anchoCss(th), 0);
     }
 
     function aplicarAnchosGuardados() {
@@ -240,8 +244,8 @@
       const totalPx = sumaPx();
       if (!totalPx) return;
       const anchos = modo === 'pixel'
-        ? ths.map(th => Math.round(th.getBoundingClientRect().width))
-        : ths.map(th => +(th.getBoundingClientRect().width / totalPx * 100).toFixed(2));
+        ? ths.map(th => Math.round(anchoCss(th)))
+        : ths.map(th => +(anchoCss(th) / totalPx * 100).toFixed(2));
       localStorage.setItem(storageKey, JSON.stringify(anchos));
     }
 
@@ -267,12 +271,12 @@
       handle.addEventListener('mousedown', (e) => {
         e.preventDefault();
         e.stopPropagation();
-        tableWidthPx = table.getBoundingClientRect().width;
+        tableWidthPx = anchoCss(table);
         if (!tableWidthPx) return;
         startX = e.clientX;
-        startWidthA = th.getBoundingClientRect().width / (modo === 'pixel' ? 1 : tableWidthPx / 100);
+        startWidthA = anchoCss(th) / (modo === 'pixel' ? 1 : tableWidthPx / 100);
         if (modo === 'percent') {
-          startWidthB = thNext.getBoundingClientRect().width / tableWidthPx * 100;
+          startWidthB = anchoCss(thNext) / tableWidthPx * 100;
           minPercent = MIN_PX / tableWidthPx * 100;
         } else {
           startTableWidthPx = sumaPx();
@@ -280,7 +284,7 @@
         document.body.classList.add('resizing-cols');
 
         function onMove(ev) {
-          const deltaPx = ev.clientX - startX;
+          const deltaPx = (ev.clientX - startX) / escalaUI();
           if (modo === 'pixel') {
             const newWidthPx = Math.max(MIN_PX, startWidthA + deltaPx);
             th.style.width = newWidthPx + 'px';
@@ -2875,7 +2879,9 @@
   // 100% era "CUBRIR" (llenar el marco recortando lo que sobra), por eso arrancaba
   // recortado — ahora arranca mostrando todo, y el recorte es una decisión, no el punto de partida.
   function aplicarEstiloMarcoAjuste() {
-    const rect = marcoAjustarFoto.getBoundingClientRect();
+    // en px de CSS (con el tamaño de la interfaz, getBoundingClientRect da px de pantalla)
+    const escalaUI = window.kmTamano ? window.kmTamano.escala() : 1;
+    const rect = { width: marcoAjustarFoto.getBoundingClientRect().width / escalaUI, height: marcoAjustarFoto.getBoundingClientRect().height / escalaUI };
     const escalaContener = Math.min(rect.width / ajusteFotoNaturalW, rect.height / ajusteFotoNaturalH);
     const escala = escalaContener * (ajusteFotoZoom / 100);
     const anchoPx = ajusteFotoNaturalW * escala;

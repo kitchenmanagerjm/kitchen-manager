@@ -63,7 +63,7 @@ body{
   font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
   background-color:var(--bg);
   color:var(--text);
-  min-height:100vh;
+  min-height:calc(100vh / var(--km-zoom,1));
   position:relative;
 }
 #fondoCapa{
@@ -595,7 +595,7 @@ body.resizing-cols *{cursor:col-resize !important}
 }
 .modal-header h2{margin:0;font-size:16.5px}
 .modal form{padding:18px 20px}
-.ayuda-contenido{padding:4px 20px 18px;max-height:65vh;overflow-y:auto;font-size:13.5px;line-height:1.6;color:var(--text)}
+.ayuda-contenido{padding:4px 20px 18px;max-height:calc(65vh / var(--km-zoom,1));overflow-y:auto;font-size:13.5px;line-height:1.6;color:var(--text)}
 .ayuda-contenido h4{margin:16px 0 4px;font-size:13.5px;color:var(--accent)}
 .ayuda-contenido h4:first-child{margin-top:0}
 .ayuda-contenido p{margin:0 0 8px}
@@ -691,7 +691,7 @@ body.resizing-cols *{cursor:col-resize !important}
    ========================================================= */
 .ayuda-menu-wrap{position:relative}
 .ayuda-menu{
-  position:absolute;top:calc(100% + 6px);right:0;z-index:30;width:270px;max-width:calc(100vw - 32px);
+  position:absolute;top:calc(100% + 6px);right:0;z-index:30;width:270px;max-width:calc(100vw / var(--km-zoom,1) - 32px);
   background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);
   box-shadow:0 10px 30px rgba(0,0,0,.18);padding:6px;display:flex;flex-direction:column;gap:4px;
 }
@@ -711,7 +711,7 @@ body.resizing-cols *{cursor:col-resize !important}
   transition:left .25s ease,top .25s ease,width .25s ease,height .25s ease;
 }
 .tour-globo{
-  position:fixed;left:12px;top:12px;width:360px;max-width:calc(100vw - 24px);overflow:auto;
+  position:fixed;left:12px;top:12px;width:360px;max-width:calc(100vw / var(--km-zoom,1) - 24px);overflow:auto;
   background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:12px;
   box-shadow:0 18px 50px rgba(0,0,0,.35);padding:16px 16px 14px;
   transition:opacity .15s ease;
@@ -767,7 +767,7 @@ body.resizing-cols *{cursor:col-resize !important}
 .caja-pedido{
   position:sticky;top:calc(130px + env(safe-area-inset-top, 0px));background:var(--surface);border:1px solid var(--border);border-radius:14px;
   box-shadow:var(--shadow);padding:16px;display:flex;flex-direction:column;gap:10px;
-  max-height:max(360px, calc(100vh - 290px));overflow:auto;
+  max-height:max(360px, calc(100vh / var(--km-zoom,1) - 290px));overflow:auto;
 }
 .caja-pedido-cabecera{display:flex;justify-content:space-between;align-items:center}
 .caja-pedido-cabecera h3{margin:0;font-size:16px}
@@ -807,7 +807,7 @@ body.resizing-cols *{cursor:col-resize !important}
 
 /* ventanas de la caja */
 .caja-modal .modal-header{gap:10px}
-.caja-modal-cuerpo{padding:14px 20px;display:flex;flex-direction:column;gap:10px;max-height:65vh;overflow:auto}
+.caja-modal-cuerpo{padding:14px 20px;display:flex;flex-direction:column;gap:10px;max-height:calc(65vh / var(--km-zoom,1));overflow:auto}
 .caja-modal-pie{padding:0 20px 18px;flex-wrap:wrap}
 .caja-lista-precios{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
 .caja-lista-precios li{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 4px;border-bottom:1px solid var(--border);font-size:15px}
@@ -1265,7 +1265,7 @@ body[data-rol="cocina"] .entrega-solo-lectura{display:inline-block}
 .prod-res-vacio{padding:10px;margin:0}
 .prod-cantidad{width:80px;text-align:right}
 .prod-usar-sugerido{display:flex;align-items:flex-end}
-.prod-modal-cuerpo{padding:14px 20px;max-height:70vh;overflow:auto}
+.prod-modal-cuerpo{padding:14px 20px;max-height:calc(70vh / var(--km-zoom,1));overflow:auto}
 .prod-modal-cuerpo form{padding:0}
 .prod-modal-pie{padding:0 20px 18px;flex-wrap:wrap;gap:8px}
 @media (max-width:640px){
@@ -1388,7 +1388,7 @@ body[data-rol="cocina"] #tablaPedidos th[data-sort="pago"], body[data-rol="cocin
 .cot-resumen-totales div{display:flex;flex-direction:column;gap:2px;padding:10px 12px;border:1px solid var(--border);border-radius:10px;background:var(--surface)}
 .cot-resumen-totales span{font-size:11.5px;text-transform:uppercase;letter-spacing:.03em;color:var(--text-muted)}
 .cot-resumen-totales b{font-size:16px}
-.finalizar-lista{list-style:none;margin:8px 0;padding:0;display:flex;flex-direction:column;gap:6px;max-height:50vh;overflow:auto}
+.finalizar-lista{list-style:none;margin:8px 0;padding:0;display:flex;flex-direction:column;gap:6px;max-height:calc(50vh / var(--km-zoom,1));overflow:auto}
 .finalizar-fila{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:var(--surface-alt);font-size:13px}
 .finalizar-fila label{display:flex;align-items:center;gap:6px;font-weight:700}
 .ultimos-precios-wrap{margin:4px 0 12px;padding:8px 12px;border:1px solid var(--border);border-radius:10px;background:var(--surface-alt);font-size:13px}
@@ -1511,7 +1511,7 @@ body[data-rol="cocina"] #colaPedidos{display:block}
 .btn-modo-tablet{white-space:nowrap}
 .auth-link.btn-modo-tablet{margin-top:6px;align-self:center;background:none;border:0;color:var(--text-muted);font-size:13px;font-weight:600;cursor:pointer;padding:8px;min-height:44px}
 .tablet-pregunta{position:fixed;left:50%;bottom:calc(16px + env(safe-area-inset-bottom, 0px));transform:translateX(-50%);z-index:700;display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:center;
-  max-width:calc(100vw - 24px);padding:10px 14px;border-radius:14px;background:var(--surface);border:1px solid var(--border);box-shadow:var(--shadow);font-size:14px;font-weight:600;color:var(--text)}
+  max-width:calc(100vw / var(--km-zoom,1) - 24px);padding:10px 14px;border-radius:14px;background:var(--surface);border:1px solid var(--border);box-shadow:var(--shadow);font-size:14px;font-weight:600;color:var(--text)}
 .tablet-pregunta .btn{min-height:44px;min-width:64px;justify-content:center}
 
 body.modo-tablet{--km-barra:56px;-webkit-text-size-adjust:100%}
@@ -1528,7 +1528,7 @@ body.modo-tablet .topbar-brand h1{font-size:15px;white-space:nowrap}
 body.modo-tablet #topbarSubtitulo,body.modo-tablet #btnConfiguracion{display:none}
 body.modo-tablet .topbar-right{flex:0 0 auto}
 body.modo-tablet .topbar-actions{gap:6px;flex-wrap:nowrap}
-body.modo-tablet .topbar-actions > :not(.cuenta-icono-wrap):not(.btn-modo-tablet):not(.btn-actualizar):not(.btn-recargar-app):not(.btn-respaldo-tablet){display:none!important}
+body.modo-tablet .topbar-actions > :not(.cuenta-icono-wrap):not(.btn-modo-tablet):not(.btn-actualizar):not(.btn-recargar-app):not(.btn-respaldo-tablet):not(.btn-tamano-tablet){display:none!important}
 body.modo-tablet .avatar-etiqueta{display:none}
 body.modo-tablet .btn-modo-tablet{min-height:44px;padding:0 10px;font-size:13px}
 body.modo-tablet .btn-avatar{width:44px;height:44px}
@@ -1543,10 +1543,10 @@ body.modo-tablet .tab-btn{min-height:48px;height:100%;padding:0 12px;font-size:1
 body.modo-tablet main{padding:8px 10px 0}
 
 /* ---- Caja: dos columnas fijas que ocupan el alto disponible, sin scroll de la página ---- */
-body.modo-tablet:has(#view-caja.active){overflow:hidden;height:var(--km-alto,100dvh)}
+body.modo-tablet:has(#view-caja.active){overflow:hidden;height:calc(var(--km-alto,100dvh) / var(--km-zoom,1))}
 body.modo-tablet:has(#view-caja.active) main{margin-bottom:0}
 body.modo-tablet #view-caja.active{display:flex;flex-direction:column;gap:8px;padding-bottom:0;
-  height:calc(var(--km-alto,100dvh) - var(--km-barra) - 9px - env(safe-area-inset-top, 0px));overflow:hidden}
+  height:calc(calc(var(--km-alto,100dvh) / var(--km-zoom,1)) - var(--km-barra) - 9px - env(safe-area-inset-top, 0px));overflow:hidden}
 body.modo-tablet .caja-toolbar{flex:0 0 auto;margin:0;gap:8px;flex-wrap:nowrap}
 body.modo-tablet .caja-titulo{display:none}
 body.modo-tablet .caja-toolbar .caja-btn-tactil{min-height:48px;padding:0 14px;flex:0 0 auto}
@@ -1600,7 +1600,7 @@ body.modo-tablet .caja-barra{display:none!important}
   body.modo-tablet .caja-barra-total strong{font-size:24px}
   body.modo-tablet #cajaBarraCobrar{display:none}
   body.modo-tablet .caja-ver-pedido{display:inline-flex;width:auto;padding:0 24px;min-height:56px}
-  body.modo-tablet .caja-pedido{position:fixed;left:0;right:0;bottom:0;top:auto;z-index:40;height:min(86%, calc(var(--km-alto,100dvh) - 70px));
+  body.modo-tablet .caja-pedido{position:fixed;left:0;right:0;bottom:0;top:auto;z-index:40;height:min(86%, calc(calc(var(--km-alto,100dvh) / var(--km-zoom,1)) - 70px));
     border-radius:18px 18px 0 0;padding-bottom:calc(10px + env(safe-area-inset-bottom, 0px));box-shadow:0 -10px 30px rgba(0,0,0,.25);
     transform:translateY(105%);transition:transform .22s ease;visibility:hidden}
   body.modo-tablet .caja-pedido.panel-abierto{transform:none;visibility:visible}
@@ -1646,11 +1646,11 @@ body.modo-tablet .caja-al-cobrar{order:7;flex:0 0 auto}
 body.modo-tablet .caja-al-cobrar select{min-height:48px;font-size:16px}
 body.modo-tablet .caja-toolbar{overflow-x:auto;scrollbar-width:none}
 .caja-aviso-venta{position:fixed;left:50%;top:calc(84px + env(safe-area-inset-top, 0px));transform:translateX(-50%);z-index:250;display:flex;align-items:center;gap:14px;
-  max-width:calc(100vw - 24px);padding:12px 16px;border-radius:18px;background:var(--surface);border:3px solid var(--good);box-shadow:0 12px 36px rgba(0,0,0,.28)}
+  max-width:calc(100vw / var(--km-zoom,1) - 24px);padding:12px 16px;border-radius:18px;background:var(--surface);border:3px solid var(--good);box-shadow:0 12px 36px rgba(0,0,0,.28)}
 .caja-aviso-venta[hidden]{display:none}
 .caja-aviso-venta-cuerpo{display:flex;flex-direction:column;align-items:flex-start;gap:2px;background:none;border:0;padding:0;cursor:pointer;color:var(--text);text-align:left;min-width:0}
 .caja-aviso-venta-num{font-size:44px;font-weight:800;line-height:1.05}
-.caja-aviso-venta-nombre{font-size:30px;font-weight:700;line-height:1.1;max-width:60vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.caja-aviso-venta-nombre{font-size:30px;font-weight:700;line-height:1.1;max-width:calc(60vw / var(--km-zoom,1));overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .caja-aviso-venta-sub{font-size:13px;font-weight:700;color:var(--good)}
 .cola-cliente-ficha{grid-area:cliente;font-size:13px;font-weight:700;color:var(--text);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:1.2}
 body.modo-tablet .cola-cliente-ficha{justify-self:start}
@@ -1718,8 +1718,11 @@ body:not(.modo-tablet) #btnRespaldoTablet,#btnRespaldoTablet[hidden]{display:non
 body.modo-tablet .btn-respaldo-tablet{min-height:44px;min-width:44px;padding:0 8px;justify-content:center}
 
 /* =========================================================
-   CAJA: TAMAÑO DE LOS PRODUCTOS (js/caja.js, preferencia del dispositivo)
-   --km-escala-caja (0,8 a 1,3) vive en #cajaProductos: solo escala la grilla de productos.
+   TAMAÑO DE LA INTERFAZ (js/tamano.js, preferencia del dispositivo)
+   El control pone zoom en <html> y --km-zoom (0,8 a 1,3). Sin zoom (100 %) --km-zoom no existe y
+   todo vale 1. Las medidas de pantalla (vh, dvh, vw, --km-alto) se dividen por --km-zoom en sus
+   reglas, para que la app siga encajando en el alto y ancho reales.
+   (--km-escala-caja queda en 1: el tamaño de las tarjetas ahora lo da el zoom de toda la app.)
    ========================================================= */
 #cajaProductos{--km-caja-base:150px}
 .caja-grid{grid-template-columns:repeat(auto-fill,minmax(calc(var(--km-caja-base) * var(--km-escala-caja,1)),1fr));gap:calc(10px * var(--km-escala-caja,1))}
@@ -1728,35 +1731,60 @@ body.modo-tablet .btn-respaldo-tablet{min-height:44px;min-width:44px;padding:0 8
 .caja-producto-nombre{align-self:stretch;font-size:calc(15px * var(--km-escala-caja,1));word-break:normal;overflow-wrap:normal;-webkit-hyphens:none;hyphens:none}
 .caja-producto-nombre.nombre-partido{overflow-wrap:anywhere} /* último recurso: ni con la letra mínima cabe */
 .caja-producto-precio{font-size:calc(15px * var(--km-escala-caja,1))}
-/* el control */
-.caja-tamano{margin-left:auto;display:flex;align-items:center;gap:8px;min-height:48px;padding:0 6px 0 12px;
-  border:1px solid var(--border);border-radius:12px;background:var(--surface);flex:0 0 auto}
-.caja-tamano-titulo{font-size:13px;font-weight:700;color:var(--text-muted)}
-.caja-tamano-etq{font-weight:800;font-size:13px;color:var(--text);line-height:1}
-.caja-tamano-etq-grande{font-size:19px}
-#cajaTamanoRango{width:150px;min-height:44px;margin:0;accent-color:var(--accent);cursor:pointer;touch-action:pan-y}
-.caja-tamano-valor{min-width:42px;font-size:13px;font-weight:700;font-variant-numeric:tabular-nums;text-align:right;color:var(--text-muted)}
-.caja-tamano-restablecer{min-height:44px;padding:0 12px;font-size:13.5px}
+/* el control (mismo aspecto en la Caja, en Configuración y en el "Aa" del modo tablet) */
+[data-km-tamano]{display:flex;align-items:center;gap:8px}
+.km-tamano-titulo{font-size:13px;font-weight:700;color:var(--text-muted)}
+.km-tamano-etq{font-weight:800;font-size:13px;color:var(--text);line-height:1}
+.km-tamano-etq-grande{font-size:19px}
+.km-tamano-rango{width:150px;min-height:44px;margin:0;accent-color:var(--accent);cursor:pointer;touch-action:pan-y}
+.km-tamano-valor{min-width:42px;font-size:13px;font-weight:700;font-variant-numeric:tabular-nums;text-align:right;color:var(--text-muted)}
+.km-tamano-restablecer{min-height:44px;padding:0 12px;font-size:13.5px}
+/* en la fila de la Caja */
+.caja-tamano{margin-left:auto;min-height:48px;padding:0 6px 0 12px;border:1px solid var(--border);border-radius:12px;background:var(--surface);flex:0 0 auto}
 .caja-tamano-aa{display:none;margin-left:auto;font-weight:800;min-width:56px;justify-content:center}
 /* sin lugar en la fila: botón "Aa" que despliega el control en una segunda línea */
 .caja-toolbar.tamano-compacto .caja-tamano-aa{display:inline-flex}
 .caja-toolbar.tamano-compacto .caja-tamano{display:none}
 .caja-toolbar.tamano-compacto.tamano-abierto{flex-wrap:wrap}
 .caja-toolbar.tamano-compacto.tamano-abierto .caja-tamano{display:flex;flex:1 1 100%;order:99;margin-left:0}
-.caja-toolbar.tamano-compacto.tamano-abierto #cajaTamanoRango{flex:1 1 auto;width:auto;min-width:120px}
+.caja-toolbar.tamano-compacto.tamano-abierto .km-tamano-rango{flex:1 1 auto;width:auto;min-width:120px}
 .caja-toolbar.tamano-abierto .caja-tamano-aa{background:var(--accent-soft);border-color:var(--accent)}
+/* en Configuración */
+.config-tamano{flex-wrap:wrap;min-height:48px}
+.config-tamano .km-tamano-rango{flex:1 1 160px;max-width:260px}
+/* modo tablet: "Aa" en la barra compacta y el control en una ventanita debajo */
+.btn-tamano-tablet{font-weight:800}
+body:not(.modo-tablet) #btnTamanoTablet,body:not(.modo-tablet) #tamanoPopover{display:none!important}
+body.modo-tablet .btn-tamano-tablet{min-height:44px;min-width:48px;padding:0 8px;justify-content:center}
+body.modo-tablet .btn-tamano-tablet[aria-expanded="true"]{background:var(--accent-soft);border-color:var(--accent)}
+.tamano-popover{position:fixed;top:calc(var(--km-barra,56px) + 6px + env(safe-area-inset-top, 0px));right:10px;z-index:120;
+  max-width:calc(100vw / var(--km-zoom,1) - 20px);flex-wrap:wrap;padding:8px 10px 8px 14px;border-radius:14px;
+  background:var(--surface);border:1px solid var(--border);box-shadow:0 12px 32px rgba(0,0,0,.22)}
+.tamano-popover[hidden]{display:none}
+.tamano-popover .km-tamano-rango{width:190px;min-height:48px}
 @media (max-width:1000px){ #cajaProductos{--km-caja-base:130px} }
 /* celular (modo normal): el control en su propia línea; a 100 % siguen siendo 2 columnas */
 @media (max-width:760px){
   .caja-tamano{flex:1 1 100%;margin-left:0;min-width:0;gap:6px;padding:0 4px 0 10px}
-  #cajaTamanoRango{flex:1 1 auto;width:auto;min-width:60px}
-  .caja-tamano-restablecer{padding:0 10px}
-  .caja-tamano-titulo{display:none}
+  .caja-tamano .km-tamano-rango{flex:1 1 auto;width:auto;min-width:60px}
+  .caja-tamano .km-tamano-restablecer{padding:0 10px}
+  .caja-tamano .km-tamano-titulo{display:none}
   .caja-grid{grid-template-columns:repeat(auto-fill,minmax(calc((100% - 12px) / 2 * var(--km-escala-caja,1)),1fr))}
 }
 /* modo tablet: columnas automáticas según el tamaño, botones de 48 px */
 body.modo-tablet .caja-tamano{min-height:48px}
-body.modo-tablet #cajaTamanoRango{width:170px;min-height:48px}
-body.modo-tablet .caja-tamano-restablecer{min-height:44px}
+body.modo-tablet .caja-tamano .km-tamano-rango{width:170px;min-height:48px}
 body.modo-tablet .caja-grid{grid-template-columns:repeat(auto-fill,minmax(calc(140px * var(--km-escala-caja,1)),1fr));gap:calc(10px * var(--km-escala-caja,1))}
 body.modo-tablet .caja-producto{min-height:max(48px, calc(88px * var(--km-escala-caja,1)))}
+/* con la interfaz achicada, lo táctil no baja de 44 px reales (modo tablet o pantalla táctil) */
+html.km-zoom-reducido body.modo-tablet :is(button,.btn,select,.tab-btn,.caja-producto,.km-tamano-rango,input:not([type=checkbox]):not([type=radio]):not([type=color]):not([type=file])){min-height:calc(44px / var(--km-zoom,1))}
+@media (pointer:coarse){
+  html.km-zoom-reducido :is(button,.btn,select,.tab-btn,.caja-producto,.km-tamano-rango,input:not([type=checkbox]):not([type=radio]):not([type=color]):not([type=file])){min-height:calc(44px / var(--km-zoom,1))}
+}
+/* modo tablet agrandado y sin lugar para las pestañas: barra compacta (js/tamano.js pone la clase) */
+html.km-barra-apretada body.modo-tablet .topbar-brand h1{display:none}
+html.km-barra-apretada body.modo-tablet .actualizar-palabra,html.km-barra-apretada body.modo-tablet .actualizar-estado:not(.sin-conexion){display:none}
+html.km-barra-apretada body.modo-tablet .btn-actualizar{min-width:44px}
+html.km-barra-apretada body.modo-tablet .btn-modo-tablet{font-size:0;min-width:44px;padding:0 8px}
+html.km-barra-apretada body.modo-tablet .btn-modo-tablet::before{content:"📱";font-size:18px}
+@media print{ html{zoom:1!important} }
