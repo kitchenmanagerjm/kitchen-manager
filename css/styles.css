@@ -1528,7 +1528,7 @@ body.modo-tablet .topbar-brand h1{font-size:15px;white-space:nowrap}
 body.modo-tablet #topbarSubtitulo,body.modo-tablet #btnConfiguracion{display:none}
 body.modo-tablet .topbar-right{flex:0 0 auto}
 body.modo-tablet .topbar-actions{gap:6px;flex-wrap:nowrap}
-body.modo-tablet .topbar-actions > :not(.cuenta-icono-wrap):not(.btn-modo-tablet):not(.btn-actualizar):not(.btn-recargar-app){display:none!important}
+body.modo-tablet .topbar-actions > :not(.cuenta-icono-wrap):not(.btn-modo-tablet):not(.btn-actualizar):not(.btn-recargar-app):not(.btn-respaldo-tablet){display:none!important}
 body.modo-tablet .avatar-etiqueta{display:none}
 body.modo-tablet .btn-modo-tablet{min-height:44px;padding:0 10px;font-size:13px}
 body.modo-tablet .btn-avatar{width:44px;height:44px}
@@ -1673,3 +1673,46 @@ body.modo-tablet .recargar-texto{display:none}
   body:not(.modo-tablet) .actualizar-palabra,body:not(.modo-tablet) .actualizar-estado:not(.sin-conexion){display:none}
   body:not(.modo-tablet) .btn-actualizar{min-width:44px}
 }
+
+/* =========================================================
+   RESPALDO COMPLETO, AVISO Y ALMACENAMIENTO (js/respaldo.js; solo administrador)
+   ========================================================= */
+.respaldo-seccion{display:flex;flex-direction:column;gap:12px}
+.respaldo-caja{border:2px solid var(--accent);border-radius:12px;padding:12px;background:var(--surface-alt);display:flex;flex-direction:column;gap:8px}
+.respaldo-boton{width:100%;justify-content:center;min-height:48px;font-size:16px}
+.respaldo-check{display:flex;align-items:center;gap:8px;font-size:13.5px;color:var(--text);cursor:pointer}
+.respaldo-check input{width:auto;margin:0}
+.respaldo-ultimo{margin:0;font-size:13px;color:var(--text-muted)}
+.respaldo-ultimo.respaldo-pendiente{color:var(--warn);font-weight:700}
+.respaldo-resultado{font-size:13px;border-radius:10px;padding:8px 10px}
+.respaldo-resultado p{margin:0 0 6px}
+.respaldo-resultado.ok{background:var(--good-soft);color:var(--text)}
+.respaldo-resultado.error{background:var(--bad-soft);color:var(--bad);font-weight:700}
+.respaldo-tabla{width:100%;border-collapse:collapse;margin-top:6px;font-size:12.5px}
+.respaldo-tabla td{padding:2px 4px;border-bottom:1px dotted var(--border)}
+.respaldo-tabla .num,.almacen-tablas .num{text-align:right}
+.respaldo-otros{margin:6px 0 0;font-size:13px;color:var(--text-muted);text-transform:uppercase;letter-spacing:.04em}
+.almacen{border:1px solid var(--border);border-radius:12px;padding:10px 12px}
+.almacen-cabecera{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.almacen-cabecera h3{margin:0;font-size:15px}
+.almacen-uso{margin:10px 0}
+.almacen-fila{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:13px}
+.almacen-barra{height:10px;border-radius:6px;background:var(--surface-alt);border:1px solid var(--border);overflow:hidden;margin-top:4px}
+.almacen-barra span{display:block;height:100%}
+.almacen-verde .almacen-barra span{background:var(--good)}
+.almacen-amarillo .almacen-barra span{background:var(--warn)}
+.almacen-rojo .almacen-barra span{background:var(--bad)}
+.almacen-amarillo .almacen-pct{color:var(--warn)}
+.almacen-rojo .almacen-pct{color:var(--bad)}
+.almacen-tablas{font-size:12.5px;margin-top:6px}
+.respaldo-aviso{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:8px 10px;border-radius:10px;background:var(--warn-soft);border:1px solid var(--warn);color:var(--text);font-size:13px;font-weight:700}
+.respaldo-aviso[hidden]{display:none}
+.aviso-respaldo-hacer{background:var(--warn);color:#1b1a18;border-color:var(--warn);font-weight:700;white-space:nowrap}
+/* encabezado: Data en ámbar con un punto (sin cambiar su tamaño) */
+#btnAbrirDatos{position:relative}
+#btnAbrirDatos.respaldo-pendiente{border-color:var(--warn);background:var(--warn-soft)}
+#btnAbrirDatos.respaldo-pendiente::after{content:'';position:absolute;top:4px;right:4px;width:9px;height:9px;border-radius:50%;background:var(--warn)}
+/* modo tablet: "💾" chico en la barra compacta, solo si falta respaldo */
+.btn-respaldo-tablet{border-color:var(--warn);background:var(--warn-soft)}
+body:not(.modo-tablet) #btnRespaldoTablet,#btnRespaldoTablet[hidden]{display:none!important}
+body.modo-tablet .btn-respaldo-tablet{min-height:44px;min-width:44px;padding:0 8px;justify-content:center}
