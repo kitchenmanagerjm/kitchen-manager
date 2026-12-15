@@ -129,6 +129,16 @@
       <button type="button" class="btn btn-ghost caja-btn-tactil" id="cajaBtnPrecios">🔍 Consultar precios</button>
       <button type="button" class="btn btn-ghost caja-btn-tactil" id="cajaBtnElegir">✅ Elegir productos</button>
       <button type="button" class="btn btn-ghost caja-btn-tactil" id="cajaBtnCierre">📊 Cierre del día</button>
+      <!-- tamaño de los productos (preferencia de este dispositivo). Si no cabe en la fila, queda el botón "Aa" que lo despliega -->
+      <button type="button" class="btn btn-ghost caja-btn-tactil caja-tamano-aa" id="cajaTamanoAa" aria-expanded="false" aria-controls="cajaTamano" title="Tamaño de los productos">Aa</button>
+      <div class="caja-tamano" id="cajaTamano" role="group" aria-label="Tamaño de los productos">
+        <span class="caja-tamano-titulo">Tamaño</span>
+        <span class="caja-tamano-etq" aria-hidden="true">A−</span>
+        <input type="range" id="cajaTamanoRango" min="80" max="130" step="5" value="100" aria-label="Tamaño de los productos" aria-valuetext="100 %">
+        <span class="caja-tamano-etq caja-tamano-etq-grande" aria-hidden="true">A+</span>
+        <span class="caja-tamano-valor" id="cajaTamanoValor" aria-hidden="true">100 %</span>
+        <button type="button" class="btn btn-ghost caja-tamano-restablecer" id="cajaTamanoRestablecer">Restablecer</button>
+      </div>
     </div>
     <div class="caja-layout">
       <div class="caja-col-productos">
@@ -355,6 +365,91 @@
 
   // ---------------- productos (botones) ----------------
   const contProductos = document.getElementById('cajaProductos');
+
+  // ---------------- tamaño de los productos (preferencia de este dispositivo) ----------------
+  //  Una escala (80 % a 130 %) en la variable CSS --km-escala-caja de la grilla de productos: solo
+  //  cambia las tarjetas (tamaño, letra, precio y espacio); el pedido en curso y la cola no cambian.
+  //  Se guarda en km_tamano_caja (la conserva js/limpieza-local.js). Sin localStorage, vale mientras
+  //  la página siga abierta.
+  const CLAVE_TAMANO = 'km_tamano_caja';
+  const TAMANO_MIN = 80, TAMANO_MAX = 130, TAMANO_PASO = 5, TAMANO_NORMAL = 100;
+  const NOMBRE_LETRA_MIN = 11; // px: la letra más chica a la que se baja un nombre para que una palabra no se corte
+  const toolbarCaja = vista.querySelector('.caja-toolbar');
+  const rangoTamano = document.getElementById('cajaTamanoRango');
+  const valorTamano = document.getElementById('cajaTamanoValor');
+  const btnTamanoAa = document.getElementById('cajaTamanoAa');
+  function normalizarTamano(v) {
+    const n = Math.round(Number(v) / TAMANO_PASO) * TAMANO_PASO;
+    return Number.isFinite(n) && n >= TAMANO_MIN && n <= TAMANO_MAX ? n : TAMANO_NORMAL;
+  }
+  let tamano = (() => { try { const v = localStorage.getItem(CLAVE_TAMANO); return v === null ? TAMANO_NORMAL : normalizarTamano(v); } catch (e) { return TAMANO_NORMAL; } })();
+  function aplicarTamano(v, guardar) {
+    tamano = normalizarTamano(v);
+    contProductos.style.setProperty('--km-escala-caja', String(tamano / 100));
+    rangoTamano.value = String(tamano);
+    rangoTamano.setAttribute('aria-valuetext', `${tamano} %`);
+    valorTamano.textContent = `${tamano} %`;
+    if (guardar) { try { localStorage.setItem(CLAVE_TAMANO, String(tamano)); } catch (e) { /* sin localStorage: no se guarda */ } }
+    ajustarNombres();
+  }
+  rangoTamano.addEventListener('input', () => aplicarTamano(rangoTamano.value, true));
+  rangoTamano.addEventListener('change', () => aplicarTamano(rangoTamano.value, true));
+  document.getElementById('cajaTamanoRestablecer').addEventListener('click', () => aplicarTamano(TAMANO_NORMAL, true));
+  btnTamanoAa.addEventListener('click', () => {
+    const abierto = !toolbarCaja.classList.contains('tamano-abierto');
+    toolbarCaja.classList.toggle('tamano-abierto', abierto);
+    btnTamanoAa.setAttribute('aria-expanded', String(abierto));
+  });
+  // si el control no cabe en la fila de botones, queda el botón "Aa" que lo despliega (así no empuja
+  // el panel del pedido ni tapa el Total). Solo en el celular (modo normal) baja a su propia línea.
+  function revisarBarraTamano() {
+    if (!toolbarCaja.clientWidth) return; // la Caja no está a la vista
+    toolbarCaja.classList.remove('tamano-compacto');
+    const desborda = getComputedStyle(toolbarCaja).flexWrap === 'nowrap' && toolbarCaja.scrollWidth > toolbarCaja.clientWidth + 1;
+    const otraLinea = document.getElementById('cajaTamano').getBoundingClientRect().top > document.getElementById('cajaBtnCierre').getBoundingClientRect().bottom - 4;
+    const celular = !document.body.classList.contains('modo-tablet') && window.matchMedia('(max-width:760px)').matches;
+    const compacto = desborda || (otraLinea && !celular);
+    toolbarCaja.classList.toggle('tamano-compacto', compacto);
+    if (!compacto && toolbarCaja.classList.contains('tamano-abierto')) {
+      toolbarCaja.classList.remove('tamano-abierto');
+      btnTamanoAa.setAttribute('aria-expanded', 'false');
+    }
+  }
+  // Nombres sin cortar: una palabra nunca se parte. Si la palabra más larga no cabe en la tarjeta,
+  // se baja la letra de esa tarjeta hasta NOMBRE_LETRA_MIN; solo si aun así no cabe, se permite cortarla.
+  const medidor = document.createElement('canvas').getContext('2d');
+  function ajustarNombres() {
+    const nombres = [...contProductos.querySelectorAll('.caja-producto-nombre')];
+    if (!nombres.length || !contProductos.clientWidth) return;
+    nombres.forEach(el => { el.style.fontSize = ''; el.classList.remove('nombre-partido'); });
+    const medidas = nombres.map(el => {
+      const cs = getComputedStyle(el);
+      return { el, cs, disponible: el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - 1, letra: parseFloat(cs.fontSize) };
+    });
+    medidas.forEach(({ el, cs, disponible, letra }) => {
+      if (disponible <= 0) return;
+      const palabras = el.textContent.split(/\s+/).filter(Boolean);
+      const anchoMayor = px => {
+        medidor.font = `${cs.fontStyle} ${cs.fontWeight} ${px}px ${cs.fontFamily}`;
+        return Math.max(0, ...palabras.map(p => medidor.measureText(p).width));
+      };
+      if (anchoMayor(letra) <= disponible) return;
+      let px = letra;
+      while (px > NOMBRE_LETRA_MIN && anchoMayor(px) > disponible) px = Math.max(NOMBRE_LETRA_MIN, px - 0.5);
+      el.style.fontSize = `${px}px`;
+      if (anchoMayor(px) > disponible) el.classList.add('nombre-partido');
+    });
+  }
+  let marcoTamano = 0;
+  const alCambiarTamanoPantalla = () => {
+    cancelAnimationFrame(marcoTamano);
+    marcoTamano = requestAnimationFrame(() => { revisarBarraTamano(); ajustarNombres(); });
+  };
+  if (window.ResizeObserver) { const ro = new ResizeObserver(alCambiarTamanoPantalla); ro.observe(contProductos); ro.observe(toolbarCaja); }
+  window.addEventListener('resize', alCambiarTamanoPantalla);
+  new MutationObserver(alCambiarTamanoPantalla).observe(document.body, { attributes: true, attributeFilter: ['class'] });
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(ajustarNombres);
+  aplicarTamano(tamano, false);
   function renderProductos() {
     if (cargando && !productos.length) { contProductos.innerHTML = '<p class="empty-state">Cargando productos...</p>'; return; }
     if (errorCarga) {
@@ -388,6 +483,7 @@
       html += '</section>';
     });
     contProductos.innerHTML = html;
+    ajustarNombres();
     // chips para saltar a una categoría (modo tablet); solo se redibujan si cambian
     const chips = cats.map((c, i) => `<button type="button" class="caja-cat" data-ir-cat="${i}">${esc(c)}</button>`).join('');
     const nav = document.getElementById('cajaCats');

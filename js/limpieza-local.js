@@ -26,6 +26,7 @@
     SEMBRADO,
     'km_modo_tablet', // modo tablet: preferencia del dispositivo, no de la persona
     'km_al_cobrar',   // Caja: qué hacer con la nota al cobrar (preferencia del dispositivo)
+    'km_tamano_caja', // Caja: tamaño de las tarjetas de producto (preferencia del dispositivo)
     'km_ultimo_respaldo', // fecha del último respaldo completo descargado en este dispositivo
     'km_negocio_v1',  // datos del local (nombre, teléfono, dirección, mensaje): para que la nota salga bien sin red
   ]);

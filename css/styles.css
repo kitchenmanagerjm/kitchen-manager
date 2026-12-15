@@ -1716,3 +1716,47 @@ body.modo-tablet .recargar-texto{display:none}
 .btn-respaldo-tablet{border-color:var(--warn);background:var(--warn-soft)}
 body:not(.modo-tablet) #btnRespaldoTablet,#btnRespaldoTablet[hidden]{display:none!important}
 body.modo-tablet .btn-respaldo-tablet{min-height:44px;min-width:44px;padding:0 8px;justify-content:center}
+
+/* =========================================================
+   CAJA: TAMAÑO DE LOS PRODUCTOS (js/caja.js, preferencia del dispositivo)
+   --km-escala-caja (0,8 a 1,3) vive en #cajaProductos: solo escala la grilla de productos.
+   ========================================================= */
+#cajaProductos{--km-caja-base:150px}
+.caja-grid{grid-template-columns:repeat(auto-fill,minmax(calc(var(--km-caja-base) * var(--km-escala-caja,1)),1fr));gap:calc(10px * var(--km-escala-caja,1))}
+.caja-producto{min-height:max(48px, calc(96px * var(--km-escala-caja,1)));padding:calc(14px * var(--km-escala-caja,1)) calc(12px * var(--km-escala-caja,1));gap:calc(8px * var(--km-escala-caja,1))}
+/* una palabra nunca se parte a la mitad; si no cabe, js/caja.js baja la letra de esa tarjeta */
+.caja-producto-nombre{align-self:stretch;font-size:calc(15px * var(--km-escala-caja,1));word-break:normal;overflow-wrap:normal;-webkit-hyphens:none;hyphens:none}
+.caja-producto-nombre.nombre-partido{overflow-wrap:anywhere} /* último recurso: ni con la letra mínima cabe */
+.caja-producto-precio{font-size:calc(15px * var(--km-escala-caja,1))}
+/* el control */
+.caja-tamano{margin-left:auto;display:flex;align-items:center;gap:8px;min-height:48px;padding:0 6px 0 12px;
+  border:1px solid var(--border);border-radius:12px;background:var(--surface);flex:0 0 auto}
+.caja-tamano-titulo{font-size:13px;font-weight:700;color:var(--text-muted)}
+.caja-tamano-etq{font-weight:800;font-size:13px;color:var(--text);line-height:1}
+.caja-tamano-etq-grande{font-size:19px}
+#cajaTamanoRango{width:150px;min-height:44px;margin:0;accent-color:var(--accent);cursor:pointer;touch-action:pan-y}
+.caja-tamano-valor{min-width:42px;font-size:13px;font-weight:700;font-variant-numeric:tabular-nums;text-align:right;color:var(--text-muted)}
+.caja-tamano-restablecer{min-height:44px;padding:0 12px;font-size:13.5px}
+.caja-tamano-aa{display:none;margin-left:auto;font-weight:800;min-width:56px;justify-content:center}
+/* sin lugar en la fila: botón "Aa" que despliega el control en una segunda línea */
+.caja-toolbar.tamano-compacto .caja-tamano-aa{display:inline-flex}
+.caja-toolbar.tamano-compacto .caja-tamano{display:none}
+.caja-toolbar.tamano-compacto.tamano-abierto{flex-wrap:wrap}
+.caja-toolbar.tamano-compacto.tamano-abierto .caja-tamano{display:flex;flex:1 1 100%;order:99;margin-left:0}
+.caja-toolbar.tamano-compacto.tamano-abierto #cajaTamanoRango{flex:1 1 auto;width:auto;min-width:120px}
+.caja-toolbar.tamano-abierto .caja-tamano-aa{background:var(--accent-soft);border-color:var(--accent)}
+@media (max-width:1000px){ #cajaProductos{--km-caja-base:130px} }
+/* celular (modo normal): el control en su propia línea; a 100 % siguen siendo 2 columnas */
+@media (max-width:760px){
+  .caja-tamano{flex:1 1 100%;margin-left:0;min-width:0;gap:6px;padding:0 4px 0 10px}
+  #cajaTamanoRango{flex:1 1 auto;width:auto;min-width:60px}
+  .caja-tamano-restablecer{padding:0 10px}
+  .caja-tamano-titulo{display:none}
+  .caja-grid{grid-template-columns:repeat(auto-fill,minmax(calc((100% - 12px) / 2 * var(--km-escala-caja,1)),1fr))}
+}
+/* modo tablet: columnas automáticas según el tamaño, botones de 48 px */
+body.modo-tablet .caja-tamano{min-height:48px}
+body.modo-tablet #cajaTamanoRango{width:170px;min-height:48px}
+body.modo-tablet .caja-tamano-restablecer{min-height:44px}
+body.modo-tablet .caja-grid{grid-template-columns:repeat(auto-fill,minmax(calc(140px * var(--km-escala-caja,1)),1fr));gap:calc(10px * var(--km-escala-caja,1))}
+body.modo-tablet .caja-producto{min-height:max(48px, calc(88px * var(--km-escala-caja,1)))}
