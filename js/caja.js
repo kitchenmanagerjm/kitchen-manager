@@ -129,12 +129,8 @@
       <button type="button" class="btn btn-ghost caja-btn-tactil" id="cajaBtnPrecios">🔍 Consultar precios</button>
       <button type="button" class="btn btn-ghost caja-btn-tactil" id="cajaBtnElegir">✅ Elegir productos</button>
       <button type="button" class="btn btn-ghost caja-btn-tactil" id="cajaBtnCierre">📊 Cierre del día</button>
-      <!-- tamaño de toda la interfaz (js/tamano.js, preferencia de este dispositivo). Si no cabe en la fila, queda el botón "Aa" que lo despliega -->
-      <button type="button" class="btn btn-ghost caja-btn-tactil caja-tamano-aa" id="cajaTamanoAa" aria-expanded="false" aria-controls="cajaTamano" title="Tamaño de la interfaz">Aa</button>
-      <div class="caja-tamano" id="cajaTamano" role="group" aria-label="Tamaño de la interfaz" data-km-tamano>
-        <span class="km-tamano-titulo">Tamaño</span>
-        ${window.kmTamano ? window.kmTamano.controlHTML('cajaTamanoRango') : ''}
-      </div>
+      <!-- tamaño de toda la interfaz: "Aa" abre el panel flotante de js/tamano.js (que no se escala) -->
+      <button type="button" class="btn btn-ghost caja-btn-tactil caja-tamano-aa" id="cajaTamanoAa" data-tamano-abrir aria-expanded="false" aria-controls="tamanoPanel" title="Tamaño de la interfaz">Aa</button>
     </div>
     <div class="caja-layout">
       <div class="caja-col-productos">
@@ -362,32 +358,10 @@
   // ---------------- productos (botones) ----------------
   const contProductos = document.getElementById('cajaProductos');
 
-  // ---------------- control de tamaño en la fila de la Caja ----------------
-  //  El tamaño es de TODA la interfaz y lo maneja js/tamano.js (window.kmTamano). Aquí solo: el
-  //  botón "Aa" cuando el control no cabe en la fila, y que los nombres de producto no se corten.
+  // ---------------- nombres de producto sin cortar ----------------
+  //  El tamaño es de TODA la interfaz (js/tamano.js; "Aa" abre su panel). Aquí solo se cuida que
+  //  los nombres de producto no se corten a cualquier tamaño.
   const NOMBRE_LETRA_MIN = 11; // px: la letra más chica a la que se baja un nombre para que una palabra no se corte
-  const toolbarCaja = vista.querySelector('.caja-toolbar');
-  const btnTamanoAa = document.getElementById('cajaTamanoAa');
-  btnTamanoAa.addEventListener('click', () => {
-    const abierto = !toolbarCaja.classList.contains('tamano-abierto');
-    toolbarCaja.classList.toggle('tamano-abierto', abierto);
-    btnTamanoAa.setAttribute('aria-expanded', String(abierto));
-  });
-  // si el control no cabe en la fila de botones, queda el botón "Aa" que lo despliega (así no empuja
-  // el panel del pedido ni tapa el Total). Solo en el celular (modo normal) baja a su propia línea.
-  function revisarBarraTamano() {
-    if (!toolbarCaja.clientWidth) return; // la Caja no está a la vista
-    toolbarCaja.classList.remove('tamano-compacto');
-    const desborda = getComputedStyle(toolbarCaja).flexWrap === 'nowrap' && toolbarCaja.scrollWidth > toolbarCaja.clientWidth + 1;
-    const otraLinea = document.getElementById('cajaTamano').getBoundingClientRect().top > document.getElementById('cajaBtnCierre').getBoundingClientRect().bottom - 4;
-    const celular = !document.body.classList.contains('modo-tablet') && window.matchMedia('(max-width:760px)').matches;
-    const compacto = desborda || (otraLinea && !celular);
-    toolbarCaja.classList.toggle('tamano-compacto', compacto);
-    if (!compacto && toolbarCaja.classList.contains('tamano-abierto')) {
-      toolbarCaja.classList.remove('tamano-abierto');
-      btnTamanoAa.setAttribute('aria-expanded', 'false');
-    }
-  }
   // Nombres sin cortar: una palabra nunca se parte. Si la palabra más larga no cabe en la tarjeta,
   // se baja la letra de esa tarjeta hasta NOMBRE_LETRA_MIN; solo si aun así no cabe, se permite cortarla.
   const medidor = document.createElement('canvas').getContext('2d');
@@ -416,9 +390,9 @@
   let marcoTamano = 0;
   const alCambiarTamanoPantalla = () => {
     cancelAnimationFrame(marcoTamano);
-    marcoTamano = requestAnimationFrame(() => { revisarBarraTamano(); ajustarNombres(); });
+    marcoTamano = requestAnimationFrame(ajustarNombres);
   };
-  if (window.ResizeObserver) { const ro = new ResizeObserver(alCambiarTamanoPantalla); ro.observe(contProductos); ro.observe(toolbarCaja); }
+  if (window.ResizeObserver) { const ro = new ResizeObserver(alCambiarTamanoPantalla); ro.observe(contProductos); }
   window.addEventListener('resize', alCambiarTamanoPantalla);
   new MutationObserver(alCambiarTamanoPantalla).observe(document.body, { attributes: true, attributeFilter: ['class'] });
   document.addEventListener('km:tamano', alCambiarTamanoPantalla);

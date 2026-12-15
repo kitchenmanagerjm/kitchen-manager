@@ -26,7 +26,7 @@
     // tamaño de la interfaz guardado (js/tamano.js): también antes de pintar, sin saltos
     try {
       var z = Math.round(Number(localStorage.getItem('km_tamano_caja')) / 5) * 5;
-      if (z >= 80 && z <= 130 && z !== 100) {
+      if (z >= 50 && z <= 130 && z !== 100) {
         document.documentElement.style.zoom = String(z / 100);
         document.documentElement.style.setProperty('--km-zoom', String(z / 100));
         if (z < 100) document.documentElement.className += ' km-zoom-reducido';
@@ -1553,9 +1553,9 @@
         <p class="field-note">«Preguntar» muestra la nota con el botón «Sin recibo». «No mostrar» registra la venta sin abrir la nota y muestra un aviso con el número y el nombre del cliente.</p>
       </div>
       <div class="form-row">
-        <label for="configTamanoRango">Tamaño de la interfaz (en este dispositivo)</label>
-        <div class="config-tamano" id="configTamano" role="group" aria-label="Tamaño de la interfaz" data-km-tamano></div>
-        <p class="field-note">Agranda o achica toda la app: letras, botones, Caja, ventanas y tablas (de 80 % a 130 %).</p>
+        <label for="configTamanoAbrir">Tamaño de la interfaz (en este dispositivo)</label>
+        <div data-km-tamano><button type="button" class="btn btn-ghost config-tamano-abrir" id="configTamanoAbrir" data-tamano-abrir aria-expanded="false" aria-controls="tamanoPanel">Aa Ajustar tamaño · <span class="km-tamano-valor">100 %</span></button></div>
+        <p class="field-note">Agranda o achica toda la app: letras, botones, Caja, ventanas y tablas (de 50 % a 130 %).</p>
       </div>
       <div class="form-row">
         <label>Versión de la app</label>

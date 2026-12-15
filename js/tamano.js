@@ -1,6 +1,6 @@
 // =========================================================
 //  TAMAÑO DE LA INTERFAZ (preferencia de este dispositivo) — window.kmTamano
-//  Una escala de 80 % a 130 % que agranda o achica TODA la app con `zoom` sobre <html>: barra,
+//  Una escala de 50 % a 130 % que agranda o achica TODA la app con `zoom` sobre <html>: barra,
 //  pestañas, botones, Caja, ventanas y tablas. Se eligió zoom y no rem porque los estilos están en
 //  px (cambiar todo a rem sería reescribir la hoja entera); zoom escala todo por igual, incluso lo
 //  que no tiene estilos propios. Lo que zoom no resuelve solo, se compensa:
@@ -11,12 +11,18 @@
 //  A 100 % no se pone zoom: la app queda exactamente igual que antes.
 //  Se guarda en km_tamano_caja (la misma clave de antes: el valor guardado sigue valiendo; la
 //  conserva js/limpieza-local.js). Sin localStorage, funciona igual sin guardar.
-//  Controles: cualquier elemento con [data-km-tamano] que tenga .km-tamano-rango, .km-tamano-valor
-//  y .km-tamano-restablecer (fila de la Caja, Configuración y el "Aa" de la barra del modo tablet).
+//
+//  EL CONTROL es un panel flotante (#tamanoPanel, position:fixed, colgado del <body>) que NO se
+//  escala: lleva el zoom inverso (1 / escala), así mide y queda siempre igual en pantalla mientras
+//  se arrastra la barra; solo cambia lo de atrás. Se abre con cualquier botón [data-tamano-abrir]
+//  ("Aa" de la Caja, "Aa" de la barra del modo tablet y Configuración) y se cierra con "Listo",
+//  tocando afuera o con Esc. Mientras se arrastra, el porcentaje cambia en vivo y el zoom se aplica
+//  con un pequeño retardo (y al soltar).
 // =========================================================
 (function () {
   const CLAVE = 'km_tamano_caja';
-  const MIN = 80, MAX = 130, PASO = 5, NORMAL = 100;
+  const MIN = 50, MAX = 130, PASO = 5, NORMAL = 100; // los valores guardados de antes (80–130) siguen valiendo
+  const RETARDO_ZOOM_MS = 100;
   const raiz = document.documentElement;
 
   function normalizar(v) {
@@ -25,14 +31,6 @@
   }
   let valor = (() => { try { const v = localStorage.getItem(CLAVE); return v === null ? NORMAL : normalizar(v); } catch (e) { return NORMAL; } })();
 
-  function pintarControles() {
-    document.querySelectorAll('[data-km-tamano]').forEach(c => {
-      const r = c.querySelector('.km-tamano-rango');
-      if (r) { r.value = String(valor); r.setAttribute('aria-valuetext', `${valor} %`); }
-      const t = c.querySelector('.km-tamano-valor');
-      if (t) t.textContent = `${valor} %`;
-    });
-  }
   // Cuánto mide en pantalla 1 px de CSS. Se mide en el navegador en vez de suponerlo: Chrome (zoom
   // estándar) da getBoundingClientRect en px de pantalla; otros motores pueden darlo sin el zoom.
   let factor = 1;
@@ -45,6 +43,39 @@
     d.remove();
     factor = f > 0.5 && f < 2 ? f : 1;
   }
+
+  // ---- el panel flotante (uno solo para toda la app) ----
+  const panel = document.createElement('div');
+  panel.id = 'tamanoPanel';
+  panel.className = 'tamano-panel';
+  panel.setAttribute('role', 'dialog');
+  panel.setAttribute('aria-label', 'Tamaño de la interfaz');
+  panel.setAttribute('data-km-tamano', '');
+  panel.hidden = true;
+  panel.innerHTML = `
+    <div class="tamano-panel-cab"><b>Tamaño de la interfaz</b><span class="km-tamano-valor" aria-live="polite">${valor} %</span></div>
+    <div class="tamano-panel-barra">
+      <span class="km-tamano-etq" aria-hidden="true">A−</span>
+      <input type="range" class="km-tamano-rango" id="tamanoRango" min="${MIN}" max="${MAX}" step="${PASO}" value="${valor}" aria-label="Tamaño de la interfaz" aria-valuetext="${valor} %">
+      <span class="km-tamano-etq km-tamano-etq-grande" aria-hidden="true">A+</span>
+    </div>
+    <div class="tamano-panel-pie">
+      <button type="button" class="btn btn-ghost km-tamano-restablecer">Restablecer</button>
+      <button type="button" class="btn btn-primary" data-tamano-listo>Listo</button>
+    </div>`;
+  document.body.appendChild(panel);
+  const rango = panel.querySelector('.km-tamano-rango');
+
+  // muestra un valor en todos los controles (el porcentaje cambia en vivo mientras se arrastra)
+  function mostrar(v) {
+    document.querySelectorAll('[data-km-tamano]').forEach(c => {
+      c.querySelectorAll('.km-tamano-rango').forEach(r => {
+        if (r.value !== String(v)) r.value = String(v);
+        r.setAttribute('aria-valuetext', `${v} %`);
+      });
+      c.querySelectorAll('.km-tamano-valor').forEach(t => { t.textContent = `${v} %`; });
+    });
+  }
   function aplicar(v, guardar) {
     const nuevo = normalizar(v);
     const cambio = nuevo !== valor;
@@ -52,39 +83,70 @@
     if (valor === NORMAL) {
       raiz.style.removeProperty('zoom');
       raiz.style.removeProperty('--km-zoom');
+      panel.style.removeProperty('zoom');
     } else {
       raiz.style.zoom = String(valor / 100);
       raiz.style.setProperty('--km-zoom', String(valor / 100));
+      panel.style.zoom = String(100 / valor); // el panel no se escala: queda igual en pantalla
     }
     raiz.classList.toggle('km-zoom-reducido', valor < NORMAL);
     medirFactor();
     if (guardar) { try { localStorage.setItem(CLAVE, String(valor)); } catch (e) { /* sin localStorage: no se guarda */ } }
-    pintarControles();
+    mostrar(valor);
     revisarBarraLuego();
     if (cambio || guardar) document.dispatchEvent(new CustomEvent('km:tamano', { detail: { valor } }));
   }
 
-  document.addEventListener('input', e => {
-    const r = e.target.closest && e.target.closest('[data-km-tamano] .km-tamano-rango');
-    if (r) aplicar(r.value, true);
-  });
-  document.addEventListener('change', e => {
-    const r = e.target.closest && e.target.closest('[data-km-tamano] .km-tamano-rango');
-    if (r) aplicar(r.value, true);
-  });
-  document.addEventListener('click', e => {
-    const b = e.target.closest && e.target.closest('[data-km-tamano] .km-tamano-restablecer');
-    if (b) aplicar(NORMAL, true);
-  });
-
-  // HTML del control (los textos y la barra; el contenedor lo pone quien lo usa)
-  function controlHTML(id) {
-    return `<span class="km-tamano-etq" aria-hidden="true">A−</span>
-      <input type="range" class="km-tamano-rango"${id ? ` id="${id}"` : ''} min="${MIN}" max="${MAX}" step="${PASO}" value="${valor}" aria-label="Tamaño de la interfaz" aria-valuetext="${valor} %">
-      <span class="km-tamano-etq km-tamano-etq-grande" aria-hidden="true">A+</span>
-      <span class="km-tamano-valor" aria-hidden="true">${valor} %</span>
-      <button type="button" class="btn btn-ghost km-tamano-restablecer">Restablecer</button>`;
+  // arrastrar: el valor se ve en vivo; el zoom, con un pequeño retardo y al soltar
+  let pendiente = null;
+  function aplicarLuego(v) {
+    clearTimeout(pendiente);
+    pendiente = setTimeout(() => { pendiente = null; aplicar(v, true); }, RETARDO_ZOOM_MS);
   }
+  function aplicarYa(v) { clearTimeout(pendiente); pendiente = null; aplicar(v, true); }
+  rango.addEventListener('input', () => { const v = normalizar(rango.value); mostrar(v); aplicarLuego(v); });
+  rango.addEventListener('change', () => aplicarYa(rango.value));
+  panel.querySelector('.km-tamano-restablecer').addEventListener('click', () => aplicarYa(NORMAL));
+
+  // abrir y cerrar
+  let abridor = null;
+  function abrir(desde) {
+    abridor = desde || null;
+    // queda debajo de la barra de arriba (medido al abrir: después no se mueve)
+    const barra = document.querySelector('.topbar');
+    const abajo = barra ? barra.getBoundingClientRect().bottom : 0;
+    panel.style.top = `${Math.max(8, Math.round(abajo) + 8)}px`;
+    panel.hidden = false;
+    document.querySelectorAll('[data-tamano-abrir]').forEach(b => b.setAttribute('aria-expanded', 'true'));
+    mostrar(valor);
+    rango.focus({ preventScroll: true });
+  }
+  function cerrar() {
+    if (panel.hidden) return;
+    if (pendiente) aplicarYa(rango.value);
+    panel.hidden = true;
+    document.querySelectorAll('[data-tamano-abrir]').forEach(b => b.setAttribute('aria-expanded', 'false'));
+    if (abridor && abridor.isConnected && abridor.offsetParent) abridor.focus({ preventScroll: true });
+    abridor = null;
+  }
+  document.addEventListener('click', e => {
+    const b = e.target.closest && e.target.closest('[data-tamano-abrir]');
+    if (b) { e.preventDefault(); if (panel.hidden) abrir(b); else cerrar(); return; }
+    if (e.target.closest && e.target.closest('[data-tamano-listo]')) cerrar();
+  });
+  // tocar afuera cierra; ese toque no llega a lo de atrás (no cobra ni abre nada por accidente)
+  let tragarClic = 0;
+  document.addEventListener('pointerdown', e => {
+    if (panel.hidden || panel.contains(e.target)) return;
+    if (e.target.closest && e.target.closest('[data-tamano-abrir]')) return;
+    cerrar();
+    tragarClic = Date.now();
+  }, true);
+  document.addEventListener('click', e => {
+    if (tragarClic && Date.now() - tragarClic < 800) { e.preventDefault(); e.stopPropagation(); }
+    tragarClic = 0;
+  }, true);
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !panel.hidden) cerrar(); });
 
   // ---- modo tablet: "Aa" en la barra compacta, para usarlo desde cualquier pestaña ----
   const acciones = document.querySelector('.topbar-actions');
@@ -97,29 +159,11 @@
     b.title = 'Tamaño de la interfaz';
     b.setAttribute('aria-label', 'Tamaño de la interfaz');
     b.setAttribute('aria-expanded', 'false');
-    b.setAttribute('aria-controls', 'tamanoPopover');
+    b.setAttribute('aria-controls', 'tamanoPanel');
+    b.setAttribute('data-tamano-abrir', '');
     acciones.insertBefore(b, document.getElementById('btnModoTablet') || null);
-    const pop = document.createElement('div');
-    pop.id = 'tamanoPopover';
-    pop.className = 'tamano-popover';
-    pop.setAttribute('role', 'group');
-    pop.setAttribute('aria-label', 'Tamaño de la interfaz');
-    pop.setAttribute('data-km-tamano', '');
-    pop.hidden = true;
-    pop.innerHTML = `<span class="km-tamano-titulo">Tamaño</span>${controlHTML('tamanoPopoverRango')}`;
-    document.body.appendChild(pop);
-    const cerrar = () => { pop.hidden = true; b.setAttribute('aria-expanded', 'false'); };
-    b.addEventListener('click', e => {
-      e.stopPropagation();
-      pop.hidden = !pop.hidden;
-      b.setAttribute('aria-expanded', String(!pop.hidden));
-    });
-    document.addEventListener('pointerdown', e => { if (!pop.hidden && !pop.contains(e.target) && e.target !== b) cerrar(); });
-    document.addEventListener('keydown', e => { if (e.key === 'Escape' && !pop.hidden) cerrar(); });
-    // si se sale del modo tablet, se cierra
-    new MutationObserver(() => { if (!document.body.classList.contains('modo-tablet')) cerrar(); })
-      .observe(document.body, { attributes: true, attributeFilter: ['class'] });
   }
+
   // ---- modo tablet con la interfaz agrandada: si las pestañas casi no tienen lugar en la barra, la
   //      barra se compacta (sin el nombre de la app; "↻" y "📱" solos). A 100 % nunca cambia.
   const PESTANAS_MIN = 240; // px de CSS que deberían quedar para las pestañas
@@ -134,18 +178,13 @@
   window.addEventListener('resize', revisarBarraLuego);
   new MutationObserver(revisarBarraLuego).observe(document.body, { attributes: true, attributeFilter: ['class'] });
 
-  // ---- Configuración ----
-  const conf = document.getElementById('configTamano');
-  if (conf) conf.innerHTML = controlHTML('configTamanoRango');
-
   aplicar(valor, false);
-  pintarControles();
 
   window.kmTamano = {
     MIN, MAX, PASO, NORMAL,
     valor: () => valor,
     escala: () => factor,  // para pasar medidas de getBoundingClientRect (en pantalla) a px de CSS
-    aplicar: v => aplicar(v, true),
-    controlHTML,
+    aplicar: v => aplicarYa(v),
+    abrir, cerrar,
   };
 })();
