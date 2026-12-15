@@ -99,6 +99,14 @@
     const d = new Date(), p = n => String(n).padStart(2, '0');
     return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
   }
+  // fecha local (AAAA-MM-DD) de un instante con hora (updated_at, en UTC). Cortar el texto daría
+  // la fecha UTC: desde las 20:00 de Bolivia, el día siguiente. Una fecha pura se deja tal cual.
+  function fechaLocalDe(v) {
+    const s = String(v);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+    const d = new Date(s), p = n => String(n).padStart(2, '0');
+    return isNaN(d) ? s.slice(0, 10) : `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+  }
   function fechaLarga(iso, hora) {
     if (!iso) return '—';
     const [y, m, d] = iso.split('-');
@@ -1637,7 +1645,7 @@
                 <dt>Categoría</dt><dd>${esc(i.categoria || '—')}</dd>
                 <dt>Proveedor</dt><dd>${esc(i.proveedor || '—')}</dd>
                 <dt>Merma</dt><dd>${Number(i.mermaPct) || 0}%</dd>
-                <dt>Actualizado</dt><dd>${i.actualizado ? esc(String(i.actualizado).slice(0, 10)) : '—'}</dd>
+                <dt>Actualizado</dt><dd>${i.actualizado ? esc(fechaLocalDe(i.actualizado)) : '—'}</dd>
               </dl>
               <button type="button" class="btn ${elegido ? 'btn-primary' : 'btn-ghost'} caja-btn-tactil" data-dup-grupo="${gi}" data-dup-id="${esc(i.id)}">${elegido ? '✓ Me quedo con este' : 'Quedarme con este'}</button>
             </article>`;
