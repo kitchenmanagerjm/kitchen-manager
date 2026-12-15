@@ -361,30 +361,44 @@
   // ---------------- nombres de producto sin cortar ----------------
   //  El tamaño es de TODA la interfaz (js/tamano.js; "Aa" abre su panel). Aquí solo se cuida que
   //  los nombres de producto no se corten a cualquier tamaño.
-  const NOMBRE_LETRA_MIN = 11; // px: la letra más chica a la que se baja un nombre para que una palabra no se corte
-  // Nombres sin cortar: una palabra nunca se parte. Si la palabra más larga no cabe en la tarjeta,
-  // se baja la letra de esa tarjeta hasta NOMBRE_LETRA_MIN; solo si aun así no cabe, se permite cortarla.
+  // Nombres sin cortar: una palabra nunca se parte. Si la palabra más larga no cabe, se baja la letra
+  // de esa tarjeta lo justo para que entre (sin mínimo de letra). El cálculo usa el ancho MÍNIMO de
+  // una tarjeta de la grilla (el mínimo de sus columnas en px de CSS), no el ancho de esa tarjeta:
+  // así la letra de cada nombre es la misma a cualquier tamaño de la interfaz (a 50 % entran más
+  // columnas y las tarjetas cambian de ancho) y todo el texto se achica o agranda en proporción.
+  // Ninguna tarjeta es más angosta que ese mínimo, así que la palabra entra siempre.
   const medidor = document.createElement('canvas').getContext('2d');
+  function anchoMinimoTarjeta() {
+    if (document.body.classList.contains('modo-tablet')) return 140;          // minmax(140px, 1fr)
+    if (window.matchMedia('(max-width:760px)').matches) return null;           // celular: 2 columnas, se usa el ancho real
+    return parseFloat(getComputedStyle(contProductos).getPropertyValue('--km-caja-base')) || 150;
+  }
   function ajustarNombres() {
     const nombres = [...contProductos.querySelectorAll('.caja-producto-nombre')];
     if (!nombres.length || !contProductos.clientWidth) return;
-    nombres.forEach(el => { el.style.fontSize = ''; el.classList.remove('nombre-partido'); });
+    nombres.forEach(el => { el.style.fontSize = ''; });
+    const minimo = anchoMinimoTarjeta();
     const medidas = nombres.map(el => {
       const cs = getComputedStyle(el);
-      return { el, cs, disponible: el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - 1, letra: parseFloat(cs.fontSize) };
+      const tarjeta = el.closest('.caja-producto');
+      const ct = getComputedStyle(tarjeta);
+      const relleno = parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight);
+      let disponible = el.clientWidth - relleno - 1;
+      if (minimo) {
+        const marco = (tarjeta.offsetWidth - tarjeta.clientWidth) + parseFloat(ct.paddingLeft) + parseFloat(ct.paddingRight);
+        disponible = Math.min(disponible, minimo - marco - relleno - 1);
+      }
+      return { el, cs, disponible, letra: parseFloat(cs.fontSize) };
     });
     medidas.forEach(({ el, cs, disponible, letra }) => {
       if (disponible <= 0) return;
       const palabras = el.textContent.split(/\s+/).filter(Boolean);
-      const anchoMayor = px => {
-        medidor.font = `${cs.fontStyle} ${cs.fontWeight} ${px}px ${cs.fontFamily}`;
-        return Math.max(0, ...palabras.map(p => medidor.measureText(p).width));
-      };
-      if (anchoMayor(letra) <= disponible) return;
-      let px = letra;
-      while (px > NOMBRE_LETRA_MIN && anchoMayor(px) > disponible) px = Math.max(NOMBRE_LETRA_MIN, px - 0.5);
+      medidor.font = `${cs.fontStyle} ${cs.fontWeight} ${letra}px ${cs.fontFamily}`;
+      const mayor = Math.max(0, ...palabras.map(p => medidor.measureText(p).width));
+      if (mayor <= disponible) return;
+      // el ancho del texto es proporcional a la letra: se calcula la letra exacta que entra
+      const px = Math.floor(letra * disponible / mayor * 10) / 10;
       el.style.fontSize = `${px}px`;
-      if (anchoMayor(px) > disponible) el.classList.add('nombre-partido');
     });
   }
   let marcoTamano = 0;

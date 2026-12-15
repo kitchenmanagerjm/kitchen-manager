@@ -1729,7 +1729,6 @@ body.modo-tablet .btn-respaldo-tablet{min-height:44px;min-width:44px;padding:0 8
 .caja-producto{min-height:max(48px, calc(96px * var(--km-escala-caja,1)));padding:calc(14px * var(--km-escala-caja,1)) calc(12px * var(--km-escala-caja,1));gap:calc(8px * var(--km-escala-caja,1))}
 /* una palabra nunca se parte a la mitad; si no cabe, js/caja.js baja la letra de esa tarjeta */
 .caja-producto-nombre{align-self:stretch;font-size:calc(15px * var(--km-escala-caja,1));word-break:normal;overflow-wrap:normal;-webkit-hyphens:none;hyphens:none}
-.caja-producto-nombre.nombre-partido{overflow-wrap:anywhere} /* último recurso: ni con la letra mínima cabe */
 .caja-producto-precio{font-size:calc(15px * var(--km-escala-caja,1))}
 /* el control: un panel flotante (js/tamano.js) que NO se escala (lleva el zoom inverso), así
    queda quieto bajo el dedo mientras se arrastra y mide lo mismo a cualquier tamaño */
@@ -1775,4 +1774,7 @@ html.km-barra-apretada body.modo-tablet .actualizar-palabra,html.km-barra-apreta
 html.km-barra-apretada body.modo-tablet .btn-actualizar{min-width:44px}
 html.km-barra-apretada body.modo-tablet .btn-modo-tablet{font-size:0;min-width:44px;padding:0 8px}
 html.km-barra-apretada body.modo-tablet .btn-modo-tablet::before{content:"📱";font-size:18px}
+/* iOS no agranda la letra por su cuenta ("text autosizing"): al achicar la interfaz el diseño queda más
+   ancho y Safari inflaba algunos bloques de texto, que dejaban de acompañar la escala */
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 @media print{ html{zoom:1!important} }
