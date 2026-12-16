@@ -1903,7 +1903,7 @@ body.modo-tablet .caja-historial-tabla .acciones .btn{min-height:48px}
 .caja-historial-motivo{display:block;margin-top:2px;font-size:12.5px;color:var(--bad)}
 .cola-anular{color:var(--bad)}
 .cola-tabla .col-actions{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end}
-/* Entregadas hoy: Ticket · Entregó a las · Entregó · (Total) · ↩ ⋯ en una sola línea */
+/* Entregadas hoy: Ticket · Entregó a las · Entregó · (Total) · 👁 ⋯ en una sola línea */
 .cola-entregadas{container-type:inline-size}
 .cola-tabla-entregadas td{vertical-align:middle}
 .cola-tabla-entregadas th{white-space:nowrap}
@@ -1911,10 +1911,18 @@ body.modo-tablet .caja-historial-tabla .acciones .btn{min-height:48px}
 .cola-e-quien{overflow-wrap:anywhere}
 .cola-e-total{white-space:nowrap;font-variant-numeric:tabular-nums}
 .cola-e-acciones{width:1%;text-align:right}
-.cola-e-botones{display:flex;flex-wrap:nowrap;gap:6px;justify-content:flex-end;align-items:center}
 .cola-prometida{font-size:11.5px;color:var(--text-muted);white-space:nowrap}
-.cola-accion-icono{min-width:40px;min-height:40px;padding:0 8px;border-radius:9px;border:1px solid var(--border);background:var(--surface);color:var(--text);font-size:18px;font-weight:800;line-height:1;cursor:pointer}
-.cola-accion-icono:hover,.cola-accion-icono[aria-expanded="true"]{border-color:var(--accent);color:var(--accent)}
+/* 👁 y ⋯ de cada fila (js/acciones-fila.js): Entregadas hoy y Historial de la Caja */
+.fila-botones{display:flex;flex-wrap:nowrap;gap:6px;justify-content:flex-end;align-items:center}
+.fila-icono{min-width:40px;min-height:40px;padding:0 8px;border-radius:9px;border:1px solid var(--border);background:var(--surface);color:var(--text);font-size:18px;font-weight:800;line-height:1;cursor:pointer}
+.fila-icono:hover,.fila-icono[aria-expanded="true"]{border-color:var(--accent);color:var(--accent)}
+body.modo-tablet .fila-icono{min-width:44px;min-height:44px}
+.fila-menu{position:relative;display:inline-flex}
+.fila-menu-lista{position:absolute;right:0;top:calc(100% + 4px);z-index:20;display:flex;flex-direction:column;gap:4px;min-width:200px;padding:6px;border:1px solid var(--border);border-radius:10px;background:var(--surface);box-shadow:var(--shadow);text-align:left}
+.fila-menu-lista.arriba{top:auto;bottom:calc(100% + 4px)}
+.fila-menu-lista[hidden]{display:none}
+.fila-menu-lista .btn{min-height:40px;justify-content:flex-start;text-align:left;white-space:nowrap}
+.fila-detalle-anulada{font-size:13.5px;color:var(--bad)}
 .cola-e-fila{cursor:pointer;-webkit-tap-highlight-color:transparent}
 .cola-e-fila:hover td{background:var(--surface-alt)}
 .cola-e-fila:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
@@ -1932,5 +1940,37 @@ body.modo-tablet .caja-historial-tabla .acciones .btn{min-height:48px}
   .cola-tabla-entregadas .cola-e-total{margin-left:auto}
   .cola-tabla-entregadas .cola-e-acciones{flex-basis:100%;width:auto}
   .cola-tabla-entregadas .cola-e-acciones:empty{display:none}
-  .cola-tabla-entregadas .cola-e-botones{justify-content:flex-start}
+  .cola-tabla-entregadas .fila-botones{justify-content:flex-start}
+  .cola-tabla-entregadas .fila-menu-lista{left:0;right:auto}
+}
+/* Historial de la Caja: ventana ancha (sin pasar la pantalla, con el Tamaño elegido), filas con 👁 y ⋯ */
+#cajaModalHistorial .modal{max-width:min(1100px, calc(96vw / var(--km-zoom, 1)))}
+#cajaHistorialLista{container-type:inline-size}
+.caja-historial-tabla td.hist-acciones{width:1%;vertical-align:middle}
+.hist-fila{cursor:pointer;-webkit-tap-highlight-color:transparent}
+.hist-fila:hover td{background:var(--surface-alt)}
+.hist-fila:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.hist-fila.hist-abierta td{background:var(--accent-soft)}
+.hist-entrega{display:block;margin-top:2px;font-size:12.5px;color:var(--text-muted)}
+.hist-hora{white-space:nowrap}
+.hist-cliente{overflow-wrap:anywhere}
+.caja-historial-tabla tr.hist-detalle > td{padding:0 0 10px;border-bottom:1px solid var(--border)}
+.caja-historial-tabla tr.hist-detalle .fila-detalle{margin-top:6px}
+/* angosta (celular o Tamaño grande): cada venta como tarjeta; ticket, hora y estado arriba, 👁 ⋯ abajo */
+@container (max-width:620px){
+  .caja-historial-tabla thead{display:none}
+  .caja-historial-tabla,.caja-historial-tabla tbody{display:block}
+  .caja-historial-tabla tr.hist-fila{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;padding:10px 4px;border-bottom:1px solid var(--border)}
+  .caja-historial-tabla tr.hist-fila td{padding:0;border:0}
+  .caja-historial-tabla .hist-ticket{order:1}
+  .caja-historial-tabla .hist-hora{order:2}
+  .caja-historial-tabla .hist-estado{order:3;margin-left:auto;text-align:right}
+  .caja-historial-tabla tr.hist-fila::after{content:"";order:4;flex-basis:100%;height:0}
+  .caja-historial-tabla .hist-cliente{order:5}
+  .caja-historial-tabla .hist-total{order:6;margin-left:auto}
+  .caja-historial-tabla .hist-pago{order:7;color:var(--text-muted)}
+  .caja-historial-tabla td.hist-acciones{order:8;flex-basis:100%;width:auto}
+  .caja-historial-tabla .hist-acciones .fila-botones{justify-content:flex-start}
+  .caja-historial-tabla .hist-acciones .fila-menu-lista{left:0;right:auto}
+  .caja-historial-tabla tr.hist-detalle,.caja-historial-tabla tr.hist-detalle > td{display:block}
 }

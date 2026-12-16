@@ -1463,6 +1463,7 @@
   const inputHistHasta = document.getElementById('cajaHistHasta');
   const modalHistorial = document.getElementById('cajaModalHistorial');
   let periodoHist = 'hoy';
+  let verHist = null; // venta con el detalle (👁) abierto
   function diaISO(desplazamiento) {
     const d = new Date();
     d.setDate(d.getDate() + desplazamiento);
@@ -1502,25 +1503,60 @@
       (montos ? `<span>Efectivo: <b>${money(tot.efectivo)}</b></span><span>QR: <b>${money(tot.qr)}</b></span>${tot.pendiente > 0.004 ? `<span>Pendiente: <b>${money(tot.pendiente)}</b></span>` : ''}<span>Total vendido: <b>${money(tot.total)}</b></span>` : '');
     const lista = document.getElementById('cajaHistorialLista');
     if (!ventas.length) { lista.innerHTML = '<p class="empty-state">No hay ventas del local en este período.</p>'; return; }
-    const anular = tienePermisoCaja('anular'), reactivar = tienePermisoCaja('reactivar');
-    lista.innerHTML = `<table class="caja-historial-tabla"><thead><tr><th>Ticket</th><th>${variosDias ? 'Fecha y hora' : 'Hora'}</th><th>Cliente</th>${montos ? '<th class="num">Total</th><th>Pago</th>' : ''}<th>Estado</th><th></th></tr></thead><tbody>
-      ${ventas.map(v => `<tr class="${v.cancelado ? 'anulada' : ''}" data-hist-venta="${esc(v.id)}">
-        <td class="tachar"><b>${esc(ticketDe(v))}</b></td>
-        <td class="tachar">${esc((variosDias ? fechaLarga(v.fechaEntrega) + ' ' : '') + String(v.horaEntrega || '').slice(0, 5))}</td>
-        <td class="tachar">${esc(v.cliente || '—')}</td>
-        ${montos ? `<td class="num tachar">${money(v.total)}</td><td class="tachar">${esc(pagoDe(v))}</td>` : ''}
-        <td>${v.cancelado
+    // cada fila: 👁 (detalle de solo lectura, también tocando la fila) y ⋯ con las acciones según su
+    // estado y los permisos (js/acciones-fila.js, el mismo diseño que Cola › Entregadas hoy).
+    // "Volver a la cola" solo en las de hoy: la cola muestra los pedidos del día.
+    const columnas = montos ? 7 : 5;
+    const hoy = hoyISO();
+    if (verHist && !ventas.some(v => v.id === verHist)) verHist = null;
+    lista.innerHTML = `<table class="caja-historial-tabla"><thead><tr><th>Ticket</th><th>${variosDias ? 'Fecha y hora' : 'Hora'}</th><th>Cliente</th>${montos ? '<th class="num">Total</th><th>Pago</th>' : ''}<th>Estado</th><th aria-label="Acciones"></th></tr></thead><tbody>
+      ${ventas.map(v => {
+        const abierta = verHist === v.id;
+        const fila = `<tr class="hist-fila${v.cancelado ? ' anulada' : ''}${abierta ? ' hist-abierta' : ''}" data-hist-venta="${esc(v.id)}" tabindex="0" aria-label="Ver la venta ${esc(ticketDe(v))}">
+        <td class="tachar hist-ticket"><b>${esc(ticketDe(v))}</b></td>
+        <td class="tachar hist-hora">${esc((variosDias ? fechaLarga(v.fechaEntrega) + ' ' : '') + String(v.horaEntrega || '').slice(0, 5))}</td>
+        <td class="tachar hist-cliente">${esc(v.cliente || '—')}</td>
+        ${montos ? `<td class="num tachar hist-total">${money(v.total)}</td><td class="tachar hist-pago">${esc(pagoDe(v))}</td>` : ''}
+        <td class="hist-estado">${v.cancelado
           ? `<b class="etiqueta-anulado">ANULADA</b><span class="caja-historial-motivo">Motivo: ${esc(v.motivoAnulacion || '—')}${v.anuladoPor ? ' · Anuló: ' + esc(v.anuladoPor) : ''}</span>`
-          : esc(v.estadoPreparacion === 'entregado' ? 'Entregada' : 'En cola')}</td>
-        <td><div class="acciones">
-          ${montos ? `<button type="button" class="btn btn-ghost btn-sm" data-hist-accion="nota" data-id="${esc(v.id)}">🧾 Ver nota</button>` : ''}
-          ${!v.cancelado && anular ? `<button type="button" class="btn btn-ghost btn-sm cola-anular" data-hist-accion="anular" data-id="${esc(v.id)}">🚫 Anular</button><button type="button" class="btn btn-ghost btn-sm" data-hist-accion="rehacer" data-id="${esc(v.id)}">↺ Anular y rehacer</button>` : ''}
-          ${v.cancelado && reactivar ? `<button type="button" class="btn btn-ghost btn-sm" data-hist-accion="reactivar" data-id="${esc(v.id)}">↺ Reactivar</button>` : ''}
-        </div></td></tr>`).join('')}
+          : v.estadoPreparacion === 'entregado'
+            ? `Entregada<span class="hist-entrega">por ${esc(v.entregoNombre || '—')} a las ${esc(window.kmFila.horaLaPaz(v.entregadoAt))}</span>`
+            : 'En cola'}</td>
+        <td class="hist-acciones">${window.kmFila.botonesHTML(v, { verTexto: `Ver la venta ${ticketDe(v)}`, abierto: abierta, lista: window.kmFila.acciones(v, { volver: v.fechaEntrega === hoy }) })}</td></tr>`;
+        return fila + (abierta ? `<tr class="hist-detalle"><td colspan="${columnas}">${window.kmFila.detalleHTML(v, { montos })}</td></tr>` : '');
+      }).join('')}
     </tbody></table>`;
+  }
+  function alternarVerHist(id, foco) {
+    verHist = verHist === id ? null : id;
+    renderHistorial();
+    if (foco) { const f = modalHistorial.querySelector(`[${foco}="${CSS.escape(id)}"]`); if (f) f.focus(); }
+    const d = verHist && modalHistorial.querySelector('.hist-detalle');
+    if (d && d.scrollIntoView) d.scrollIntoView({ block: 'nearest' });
+  }
+  // ⋯ del historial: cierra el detalle, hace la acción y repinta (permisos como siempre)
+  async function accionHistorial(accion, id) {
+    verHist = null;
+    renderHistorial();
+    if (accion === 'nota') { cerrarModal('cajaModalHistorial'); abrirNotaPedido(id); }
+    else if (accion === 'anular' && tienePermisoCaja('anular')) api().anularPedido(id);
+    else if (accion === 'rehacer' && tienePermisoCaja('anular')) anularYRehacer(id);
+    else if (accion === 'reactivar' && tienePermisoCaja('reactivar')) api().reactivarPedido(id);
+    else if (accion === 'volver' && (tienePermisoCaja('preparar') || tienePermisoCaja('entregar'))) {
+      const v = api().pedido(id);
+      try {
+        await api().cambiarPreparacion(id, 'terminado');
+        aviso(`Ticket ${v ? ticketDe(v) : ''} volvió a la cola`);
+      } catch (err) {
+        aviso(`No se pudo guardar el cambio: ${window.kmTextoError ? window.kmTextoError(err) : (err && err.message) || err}`);
+      }
+      if (window.kmCola) window.kmCola.pintar();
+      if (!modalHistorial.hidden) renderHistorial();
+    }
   }
   document.getElementById('cajaBtnHistorial').addEventListener('click', async () => {
     periodoHist = 'hoy';
+    verHist = null;
     renderHistorial();
     abrirModal('cajaModalHistorial');
     // lectura liviana para traer lo último (otras cajas, anulaciones desde Pedidos)
@@ -1529,18 +1565,29 @@
   });
   modalHistorial.addEventListener('click', e => {
     const b = e.target.closest('button');
-    if (!b) return;
+    if (!b) {
+      // tocar la fila (no el menú ni el detalle) abre o cierra su detalle
+      const tr = !e.target.closest('.fila-menu') && e.target.closest('tr[data-hist-venta]');
+      if (tr) alternarVerHist(tr.dataset.histVenta);
+      return;
+    }
+    if (b.dataset.filaVer) { alternarVerHist(b.dataset.filaVer, 'data-fila-ver'); return; }
+    if (b.hasAttribute('data-fila-cerrar')) { verHist = null; renderHistorial(); return; }
+    if (b.dataset.filaAccion) { accionHistorial(b.dataset.filaAccion, b.dataset.id); return; }
     if (b.dataset.histPeriodo) {
+      verHist = null;
       periodoHist = b.dataset.histPeriodo;
       if (periodoHist === 'rango' && !inputHistDesde.value) { inputHistDesde.value = diaISO(-6); inputHistHasta.value = hoyISO(); }
       renderHistorial();
       return;
     }
-    const id = b.dataset.id, accion = b.dataset.histAccion;
-    if (accion === 'nota') { cerrarModal('cajaModalHistorial'); abrirNotaPedido(id); }
-    else if (accion === 'anular') api().anularPedido(id);
-    else if (accion === 'rehacer') anularYRehacer(id);
-    else if (accion === 'reactivar') api().reactivarPedido(id);
+  });
+  // Enter o Espacio sobre una fila: abre o cierra su detalle
+  modalHistorial.addEventListener('keydown', e => {
+    if ((e.key === 'Enter' || e.key === ' ') && e.target.matches && e.target.matches('tr[data-hist-venta]')) {
+      e.preventDefault();
+      alternarVerHist(e.target.dataset.histVenta, 'data-hist-venta');
+    }
   });
   [inputHistDesde, inputHistHasta].forEach(i => i.addEventListener('change', renderHistorial));
   document.addEventListener('km:pedidos', () => { if (!modalHistorial.hidden) renderHistorial(); });
