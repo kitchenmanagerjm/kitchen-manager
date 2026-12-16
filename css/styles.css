@@ -1783,6 +1783,27 @@ html.km-barra-apretada body.modo-tablet .actualizar-palabra,html.km-barra-apreta
 html.km-barra-apretada body.modo-tablet .btn-actualizar{min-width:44px}
 html.km-barra-apretada body.modo-tablet .btn-modo-tablet{font-size:0;min-width:44px;padding:0 8px}
 html.km-barra-apretada body.modo-tablet .btn-modo-tablet::before{content:"📱";font-size:18px}
+/* =========================================================
+   VENTANAS (modales): siempre caben en el área visible real
+   El alto sale de --km-alto (alto visible medido con visualViewport en js/tablet.js: en el iPad, sin la
+   barra de Safari ni el teclado), descontando el zoom del control de Tamaño, con respaldo 100vh,
+   -webkit-fill-available y 100dvh. Cada ventana es una sola zona que se desplaza, con el encabezado
+   (y su ✕) y el pie (Cerrar / Listo / Guardar) fijos; el fondo no se mueve mientras está abierta.
+   ========================================================= */
+.modal-backdrop{
+  bottom:auto;height:100vh;height:-webkit-fill-available;height:100dvh;
+  height:calc(var(--km-alto, 100dvh) / var(--km-zoom, 1));
+  overflow:hidden;overscroll-behavior:contain;padding:24px 32px;align-items:center;
+}
+.modal{max-height:100%;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain}
+.modal > .modal-header{position:sticky;top:0;z-index:2;background:var(--surface);border-radius:14px 14px 0 0}
+.modal .modal-footer,.modal .caja-modal-pie{position:sticky;bottom:0;z-index:2;background:var(--surface)}
+.modal form .modal-footer{margin:0 -20px -18px;padding:12px 20px 18px;border-top:1px solid var(--border)}
+.modal .caja-modal-pie{padding-top:12px;border-top:1px solid var(--border);border-radius:0 0 14px 14px}
+/* una sola zona que se desplaza (la ventana): sin desplazamientos anidados */
+.modal .caja-modal-cuerpo,.modal .prod-modal-cuerpo,.modal .ayuda-contenido{max-height:none;overflow:visible}
+html:has(.modal-backdrop:not([hidden])),html:has(.modal-backdrop:not([hidden])) body{overflow:hidden}
+@media (max-width:760px){ .modal-backdrop{padding:12px} }
 /* iOS no agranda la letra por su cuenta ("text autosizing"): al achicar la interfaz el diseño queda más
    ancho y Safari inflaba algunos bloques de texto, que dejaban de acompañar la escala */
 html{-webkit-text-size-adjust:100%;text-size-adjust:100%}

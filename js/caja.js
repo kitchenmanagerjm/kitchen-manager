@@ -198,6 +198,8 @@
       </div>`;
     document.body.appendChild(m);
     m.querySelectorAll('[data-caja-cerrar]').forEach(b => b.addEventListener('click', () => cerrarModal(id)));
+    // tocar fuera de la ventana la cierra (menos la de cliente nuevo, que tiene datos a medio escribir)
+    if (id !== 'cajaModalCliente') m.addEventListener('click', e => { if (e.target === m) cerrarModal(id); });
     return m;
   }
   function abrirModal(id) { document.getElementById(id).hidden = false; }
