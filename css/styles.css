@@ -1900,3 +1900,33 @@ body.modo-tablet .caja-historial-tabla .acciones .btn{min-height:48px}
 .caja-historial-motivo{display:block;margin-top:2px;font-size:12.5px;color:var(--bad)}
 .cola-anular{color:var(--bad)}
 .cola-tabla .col-actions{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end}
+/* Entregadas hoy: Ticket · Entregó a las · Entregó · (Total) · ↩ ⋯ en una sola línea */
+.cola-entregadas{container-type:inline-size}
+.cola-tabla-entregadas td{vertical-align:middle}
+.cola-tabla-entregadas th{white-space:nowrap;position:sticky;top:0;z-index:1;background:var(--surface)}
+.cola-e-hora{white-space:nowrap;font-weight:700;font-variant-numeric:tabular-nums}
+.cola-e-quien{overflow-wrap:anywhere}
+.cola-e-total{white-space:nowrap;font-variant-numeric:tabular-nums}
+.cola-e-acciones{width:1%;text-align:right}
+.cola-e-botones{display:flex;flex-wrap:nowrap;gap:6px;justify-content:flex-end;align-items:center}
+.cola-prometida{font-size:11.5px;color:var(--text-muted);white-space:nowrap}
+.cola-accion-icono{min-width:40px;min-height:40px;padding:0 8px;border-radius:9px;border:1px solid var(--border);background:var(--surface);color:var(--text);font-size:18px;font-weight:800;line-height:1;cursor:pointer}
+.cola-accion-icono:hover,.cola-accion-icono[aria-expanded="true"]{border-color:var(--accent);color:var(--accent)}
+.cola-menu{position:relative;display:inline-flex}
+.cola-menu-lista{position:absolute;right:0;top:calc(100% + 4px);z-index:20;display:flex;flex-direction:column;gap:4px;min-width:200px;padding:6px;border:1px solid var(--border);border-radius:10px;background:var(--surface);box-shadow:var(--shadow)}
+.cola-menu-lista[hidden]{display:none}
+.cola-menu-lista .btn{min-height:40px;justify-content:flex-start;text-align:left;white-space:nowrap}
+/* pantalla angosta (o Tamaño grande): cada entrega como tarjeta, acciones abajo en una línea */
+@container (max-width:440px){
+  .cola-tabla-entregadas thead{display:none}
+  .cola-tabla-entregadas,.cola-tabla-entregadas tbody{display:block}
+  .cola-tabla-entregadas tr{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;padding:8px 4px;border-bottom:1px solid var(--border)}
+  .cola-tabla-entregadas td{padding:0;border:0}
+  .cola-tabla-entregadas .cola-e-hora::before{content:"a las ";font-weight:400;color:var(--text-muted)}
+  .cola-tabla-entregadas .cola-e-quien::before{content:"por ";color:var(--text-muted)}
+  .cola-tabla-entregadas .cola-e-total{margin-left:auto}
+  .cola-tabla-entregadas .cola-e-acciones{flex-basis:100%;width:auto}
+  .cola-tabla-entregadas .cola-e-acciones:empty{display:none}
+  .cola-tabla-entregadas .cola-e-botones{justify-content:flex-start}
+  .cola-tabla-entregadas .cola-menu-lista{left:0;right:auto}
+}

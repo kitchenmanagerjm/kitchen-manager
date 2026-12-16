@@ -3940,6 +3940,9 @@
       anuladoPor: fila.anulado_por || null,
       jornadaId: fila.jornada_id || null,
       esMostrador: !!fila.es_mostrador,
+      // quién y cuándo se entregó (los llena la base al pasar a "entregado"; null en los viejos)
+      entregadoPor: fila.entregado_por || null,
+      entregadoAt: fila.entregado_at || null,
       items: filasItems
         .filter(it => it.pedido_id === fila.id)
         .sort((a, b) => a.posicion - b.posicion)
@@ -4125,8 +4128,18 @@
   async function cargarNombresUsuarios() {
     try {
       const { data, error } = await window.supabaseClient.from(rolActual() === 'administrador' ? 'usuarios_roles' : 'usuarios_nombres').select('user_id, nombre');
-      if (!error && Array.isArray(data)) data.forEach(r => nombresUsuarios.set(r.user_id, r.nombre || ''));
+      if (!error && Array.isArray(data)) {
+        data.forEach(r => nombresUsuarios.set(r.user_id, r.nombre || ''));
+        if (window.kmCola) window.kmCola.pintar(); // "Entregó" en Entregadas hoy
+      }
     } catch (e) { /* sin nombres: se muestra un texto genérico */ }
+  }
+  // "Entregó" de la cola: el nombre, o "—" si no se sabe
+  function nombreEntrego(uid) {
+    if (!uid) return '—';
+    if (nombresUsuarios.get(uid)) return nombresUsuarios.get(uid);
+    if (uid === window.SUPABASE_USER_ID && window.KM_ROL && window.KM_ROL.nombre) return window.KM_ROL.nombre;
+    return '—';
   }
   function nombreQuienRegistro(uid) {
     if (!uid) return '—';
@@ -10517,6 +10530,9 @@
       tipoPago: p.tipoPago || '',
       etiquetaTipoPago: TIPO_PAGO_LABEL[p.tipoPago || ''] || '',
       estadoPreparacion: p.estadoPreparacion || 'sin_accion',
+      entregadoAt: p.entregadoAt || null,
+      entregadoPor: p.entregadoPor || null,
+      entregoNombre: nombreEntrego(p.entregadoPor),
       cancelado: !!p.cancelado,
       motivoAnulacion: p.motivoAnulacion || '',
       notas: p.notas || '',
@@ -10603,6 +10619,9 @@
       const miToken = siguienteTokenToggle(clave);
       if (esUuid(id)) await actualizarCamposPedidoEnSupabase(id, { estado_preparacion: estado });
       if (!esTokenVigente(clave, miToken)) return;
+      // la base llena entregado_por/entregado_at sola; acá se reflejan ya, hasta la próxima lectura
+      if (estado === 'entregado' && p.estadoPreparacion !== 'entregado') { p.entregadoAt = new Date().toISOString(); p.entregadoPor = window.SUPABASE_USER_ID || null; }
+      else if (estado !== 'entregado') { p.entregadoAt = null; p.entregadoPor = null; }
       p.estadoPreparacion = estado;
       savePedidos();
       renderPedidos();
