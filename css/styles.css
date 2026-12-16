@@ -845,7 +845,7 @@ body.resizing-cols *{cursor:col-resize !important}
 .caja-nota-vista .nota-tabla th{text-align:left;border-bottom:1px solid #000;padding:3px 2px}
 .caja-nota-vista .nota-tabla td{padding:3px 2px;border-bottom:1px dotted #999}
 .caja-nota-vista .n{text-align:right;white-space:nowrap}
-.caja-nota-vista .c{text-align:center}
+.caja-nota-vista .c{text-align:center;white-space:nowrap;overflow-wrap:normal}
 .caja-nota-vista .nota-total{display:flex;justify-content:space-between;font-weight:700;font-size:17px;border-top:2px solid #000;padding-top:6px;margin:6px 0}
 .caja-nota-vista .nota-aviso{text-align:center;font-weight:700;border:1px dashed #000;padding:6px;margin:12px 0 0}
 .caja-dup-resumen{margin:0;font-weight:600}
@@ -889,6 +889,9 @@ body.caja-cobrando #modalPedido{visibility:hidden}
   .caja-barra .caja-cobrar{width:auto;padding:0 28px}
   .caja-modal .modal-backdrop,.caja-modal{padding:12px}
   .caja-modal-pie .btn{flex:1 1 140px;justify-content:center}
+  /* nota de entrega: dos botones por fila y "Cerrar" a lo ancho, para que la nota se vea */
+  #cajaModalNota .caja-modal-pie .btn{flex:1 1 calc(50% - 10px);min-width:0;white-space:normal}
+  #cajaModalNota .caja-modal-pie #cajaNotaNueva{flex-basis:100%}
 }
 @media print{
   .caja-barra{display:none!important}
@@ -1903,7 +1906,7 @@ body.modo-tablet .caja-historial-tabla .acciones .btn{min-height:48px}
 /* Entregadas hoy: Ticket · Entregó a las · Entregó · (Total) · ↩ ⋯ en una sola línea */
 .cola-entregadas{container-type:inline-size}
 .cola-tabla-entregadas td{vertical-align:middle}
-.cola-tabla-entregadas th{white-space:nowrap;position:sticky;top:0;z-index:1;background:var(--surface)}
+.cola-tabla-entregadas th{white-space:nowrap}
 .cola-e-hora{white-space:nowrap;font-weight:700;font-variant-numeric:tabular-nums}
 .cola-e-quien{overflow-wrap:anywhere}
 .cola-e-total{white-space:nowrap;font-variant-numeric:tabular-nums}
@@ -1912,7 +1915,7 @@ body.modo-tablet .caja-historial-tabla .acciones .btn{min-height:48px}
 .cola-prometida{font-size:11.5px;color:var(--text-muted);white-space:nowrap}
 .cola-accion-icono{min-width:40px;min-height:40px;padding:0 8px;border-radius:9px;border:1px solid var(--border);background:var(--surface);color:var(--text);font-size:18px;font-weight:800;line-height:1;cursor:pointer}
 .cola-accion-icono:hover,.cola-accion-icono[aria-expanded="true"]{border-color:var(--accent);color:var(--accent)}
-.cola-e-fila{cursor:pointer}
+.cola-e-fila{cursor:pointer;-webkit-tap-highlight-color:transparent}
 .cola-e-fila:hover td{background:var(--surface-alt)}
 .cola-e-fila:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 .cola-e-fila.cola-e-abierta td{background:var(--accent-soft)}

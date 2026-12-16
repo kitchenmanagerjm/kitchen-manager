@@ -238,7 +238,7 @@
   }
   // Entregadas hoy: Ticket · Entregó a las · Entregó · (Total) · acciones en una sola línea:
   // 👁 ver el detalle (todos; ahí están Volver a la cola, Reimprimir nota, Anular y Anular y rehacer
-  // según permisos) y 🧾 nota de entrega en pestaña nueva (solo quien ve montos). Tocar la fila
+  // según permisos) y 🧾 nota de entrega en la ventana de la app (solo quien ve montos). Tocar la fila
   // (no los botones) también abre el detalle.
   function entregadasHTML(lista) {
     if (!lista.length) return '<div class="cola-entregadas"><p class="cola-vacia">Todavía no hay entregas hoy.</p></div>';
@@ -247,7 +247,7 @@
       const ticket = esc(numeroTicket(p));
       const visto = detalleId === p.id;
       const acciones = `<button type="button" class="cola-accion-icono" data-cola-abrir="${esc(p.id)}" title="Ver entrega del ticket ${ticket}" aria-label="Ver entrega del ticket ${ticket}" aria-expanded="${visto}" aria-controls="colaDetalle">👁</button>` +
-        (montos && window.kmCaja && window.kmCaja.notaEnPestana ? `<button type="button" class="cola-accion-icono" data-cola-nota="${esc(p.id)}" title="Nota de entrega del ticket ${ticket}" aria-label="Nota de entrega del ticket ${ticket}">🧾</button>` : '');
+        (montos && window.kmCaja && window.kmCaja.reimprimirNota ? `<button type="button" class="cola-accion-icono" data-cola-nota="${esc(p.id)}" title="Nota de entrega del ticket ${ticket}" aria-label="Nota de entrega del ticket ${ticket}">🧾</button>` : '');
       return `<tr class="cola-e-fila${visto ? ' cola-e-abierta' : ''}" data-cola-fila="${esc(p.id)}" tabindex="0" aria-label="Ver entrega del ticket ${ticket}">
         <td class="cola-e-ticket"><b>${ticket}</b>${esEncargo(p) ? ` <span class="cola-etiqueta">Encargo</span>${p.horaEntrega ? ` <span class="cola-prometida">prometida ${esc(p.horaEntrega)}</span>` : ''}` : ''}</td>
         <td class="cola-e-hora" data-titulo="Entregó a las">${esc(horaEntregada(p.entregadoAt))}</td>
@@ -353,8 +353,8 @@
       return;
     }
     if (b.dataset.colaNota) {
-      // la pestaña se abre dentro de este mismo toque (sin esperas antes), para que no la bloqueen
-      if (conMontos() && window.kmCaja && window.kmCaja.notaEnPestana) window.kmCaja.notaEnPestana(b.dataset.colaNota);
+      // la nota se abre dentro de la app, en la ventana de siempre (con Cerrar)
+      if (conMontos() && window.kmCaja && window.kmCaja.reimprimirNota) window.kmCaja.reimprimirNota(b.dataset.colaNota);
       return;
     }
     if (b.dataset.colaAbrir) { alternarDetalle(cont, b.dataset.colaAbrir); return; }

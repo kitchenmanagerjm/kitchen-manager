@@ -990,57 +990,9 @@
     ultimaNota = datosNotaPedido(d);
     emitirNota();
   }
-  // la misma nota, en una PESTAÑA NUEVA (cola › Entregadas hoy › 🧾), lista para imprimir o guardar
-  // como PDF. La pestaña se abre ya, dentro del toque (Safari/iPad bloquea las que se abren después);
-  // se llena cuando se sabe el número (si ya tenía, se usa ese y no se pide otro). Si el navegador la
-  // bloquea, la nota se muestra en la ventana de siempre.
-  async function abrirNotaEnPestana(id) {
-    const d = pedidoParaNota(id);
-    if (!d) return;
-    let v = null;
-    try { v = window.open('', '_blank'); } catch (e) { v = null; }
-    if (!v) {
-      aviso('El navegador no dejó abrir una pestaña nueva: la nota se muestra aquí.');
-      ultimaNota = datosNotaPedido(d);
-      emitirNota();
-      return;
-    }
-    try { v.document.write('<p style="font-family:sans-serif">Preparando la nota...</p>'); } catch (e) {}
-    const nota = datosNotaPedido(d);
-    try {
-      nota.numeroNota = d.numeroNota || await pedirNumeroNota(d.id); // asignar_numero_nota devuelve el que ya tenía
-      nota.estadoNumero = 'ok';
-      if (!d.numeroNota) {
-        try { api().fijarNumeroNota(d.id, nota.numeroNota); } catch (e) { /* sin app: no pasa nada */ }
-        if (window.kmCola) window.kmCola.pintar();
-      }
-    } catch (err) {
-      console.error('Caja: no se pudo numerar la nota', err);
-      try { v.close(); } catch (e) {}
-      aviso('No se pudo numerar la nota');
-      return;
-    }
-    const titulo = `Nota de entrega N.° ${nota.numeroNota}`;
-    const barra = `<div class="km-barra-nota"><button type="button" onclick="window.print()">🖨 Imprimir o guardar PDF</button></div>`;
-    const css = CSS_NOTA_BASE + CSS_A4 + `
-      .km-barra-nota{text-align:center;margin:12px 0}
-      .km-barra-nota button{font:inherit;font-size:16px;padding:10px 18px;min-height:44px;border-radius:10px;border:1px solid #000;background:#fff;cursor:pointer}
-      @media print{.km-barra-nota{display:none}}`;
-    try {
-      v.document.open();
-      v.document.write(`<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(titulo)}</title><style>${css}</style></head><body data-formato="a4">${barra}${notaHTML(nota)}</body></html>`);
-      v.document.close();
-      v.focus();
-    } catch (e) {
-      console.warn('Caja: no se pudo escribir la nota en la pestaña', e);
-      aviso(MENSAJE_SIN_IMPRESION);
-    }
-  }
-
   // la cola (js/cola.js) reimprime la nota de una venta con el mismo diseño y número
   window.kmCaja = {
     reimprimirNota: abrirNotaPedido,
-    notaEnPestana: abrirNotaEnPestana,
     recargarProductos: () => cargarProductos(),                   // botón "Actualizar"
     itemsEnCurso: () => pedido.reduce((s, it) => s + (it.cantidad || 0), 0), // "Recargar app" pregunta si hay
   };
@@ -1074,8 +1026,16 @@
 
   // escribe un documento en una ventana ya abierta y lanza la impresión. En ticket, el largo de
   // la hoja se ajusta al contenido (Chrome no acepta 'auto' como alto de página).
+  // Arriba va una barra (no se imprime) con "Volver a la app", que cierra la pestaña: en el iPad la
+  // impresión se abre en otra pestaña a pantalla completa y sin ella no habría cómo volver.
+  const BARRA_VOLVER = `<div class="km-barra-volver"><button type="button" onclick="window.close()">✕ Cerrar y volver a la app</button><button type="button" onclick="window.print()">🖨 Imprimir</button></div>`;
+  const CSS_BARRA_VOLVER = `
+    .km-barra-volver{position:fixed;top:0;left:0;right:0;display:flex;gap:8px;justify-content:center;padding:8px;background:#f3f3f3;border-bottom:1px solid #ccc;z-index:10}
+    .km-barra-volver button{font:16px -apple-system,"Segoe UI",Roboto,sans-serif;min-height:44px;padding:8px 14px;border-radius:10px;border:1px solid #888;background:#fff;color:#000;cursor:pointer}
+    @media screen{body{padding-top:68px}}
+    @media print{.km-barra-volver{display:none}}`;
   function imprimirEnVentana(ventana, titulo, cuerpo, css, formato) {
-    const html = `<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8"><title>${esc(titulo)}</title><style>${css}</style></head><body data-formato="${formato}">${cuerpo}</body></html>`;
+    const html = `<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(titulo)}</title><style>${css}${CSS_BARRA_VOLVER}</style></head><body data-formato="${formato}">${cuerpo}${BARRA_VOLVER}</body></html>`;
     ventana.document.open();
     ventana.document.write(html);
     ventana.document.close();
@@ -1134,6 +1094,8 @@
     abrirImpresion('a4');
   });
   document.getElementById('cajaNotaNueva').addEventListener('click', () => cerrarModal('cajaModalNota'));
+  // la nota también se cierra con Escape (además de ✕, el botón del pie y tocar fuera)
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !document.getElementById('cajaModalNota').hidden) cerrarModal('cajaModalNota'); });
   document.getElementById('cajaNotaSinRecibo').addEventListener('click', () => cerrarModal('cajaModalNota'));
   document.getElementById('cajaNotaCompartir').addEventListener('click', compartirNota);
   // "Al cobrar": acceso rápido en la Caja y en Configuración (los dos muestran el estado actual)
