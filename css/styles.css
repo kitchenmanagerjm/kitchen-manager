@@ -627,6 +627,7 @@ body.resizing-cols *{cursor:col-resize !important}
   position:fixed;bottom:calc(24px + env(safe-area-inset-bottom, 0px));left:50%;transform:translateX(-50%);
   background:var(--text);color:var(--bg);padding:10px 18px;border-radius:8px;
   font-size:13.5px;box-shadow:0 6px 20px rgba(0,0,0,.25);z-index:200;
+  pointer-events:none; /* solo texto: el aviso no tapa los toques de lo que tiene debajo */
 }
 .toast[hidden]{display:none}
 
