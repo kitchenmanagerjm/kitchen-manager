@@ -1529,7 +1529,7 @@ body.modo-tablet .topbar-brand h1{font-size:15px;white-space:nowrap}
 body.modo-tablet #topbarSubtitulo,body.modo-tablet #btnConfiguracion{display:none}
 body.modo-tablet .topbar-right{flex:0 0 auto}
 body.modo-tablet .topbar-actions{gap:6px;flex-wrap:nowrap}
-body.modo-tablet .topbar-actions > :not(.cuenta-icono-wrap):not(.btn-modo-tablet):not(.btn-actualizar):not(.btn-recargar-app):not(.btn-respaldo-tablet):not(.btn-tamano-tablet){display:none!important}
+body.modo-tablet .topbar-actions > :not(.cuenta-icono-wrap):not(.btn-modo-tablet):not(.btn-actualizar):not(.btn-recargar-app):not(.btn-respaldo-tablet):not(.btn-tamano-tablet):not(.btn-tema-tablet){display:none!important}
 body.modo-tablet .avatar-etiqueta{display:none}
 body.modo-tablet .btn-modo-tablet{min-height:44px;padding:0 10px;font-size:13px}
 body.modo-tablet .btn-avatar{width:44px;height:44px}
@@ -1754,6 +1754,13 @@ body.modo-tablet .btn-respaldo-tablet{min-height:44px;min-width:44px;padding:0 8
 .btn-tamano-tablet{font-weight:800}
 body:not(.modo-tablet) #btnTamanoTablet{display:none!important}
 body.modo-tablet .btn-tamano-tablet{min-height:44px;min-width:48px;padding:0 8px;justify-content:center}
+/* modo tablet: botón de tema (Claro → Oscuro → Auto) junto a "Aa"; fuera del modo tablet está el engranaje */
+body:not(.modo-tablet) #btnTemaTablet{display:none!important}
+body.modo-tablet .btn-tema-tablet{min-height:44px;min-width:48px;padding:0 10px;justify-content:center;white-space:nowrap;font-weight:700}
+body.modo-tablet .btn-tema-tablet .tema-icono{font-size:17px}
+/* sin lugar (barra apretada o pantalla angosta): solo el ícono */
+html.km-barra-apretada body.modo-tablet .btn-tema-tablet .tema-texto{display:none}
+@media (max-width:1000px){ body.modo-tablet .btn-tema-tablet .tema-texto{display:none} }
 @media (max-width:1000px){ #cajaProductos{--km-caja-base:130px} }
 /* celular (modo normal): a 100 % siguen siendo 2 columnas */
 @media (max-width:760px){

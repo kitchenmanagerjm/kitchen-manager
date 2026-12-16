@@ -431,7 +431,32 @@
     else document.documentElement.removeAttribute('data-theme');
     localStorage.setItem(LS_TEMA, tema);
     document.querySelectorAll('.tema-btn').forEach(b => b.classList.toggle('active', b.dataset.tema === tema));
+    pintarBotonTemaTablet(tema);
   }
+  // ---- modo tablet: botón de tema en la barra (el engranaje ⚙ no se ve ahí). Un toque pasa de
+  //      Claro → Oscuro → Automático → Claro; usa aplicarTema, así queda sincronizado con Configuración.
+  const TEMA_SIGUIENTE = { light: 'dark', dark: 'auto', auto: 'light' };
+  const TEMA_ETIQUETA = { light: ['☀', 'Claro'], dark: ['🌙', 'Oscuro'], auto: ['🖥', 'Auto'] };
+  function pintarBotonTemaTablet(tema) {
+    const b = document.getElementById('btnTemaTablet');
+    if (!b) return;
+    const [icono, texto] = TEMA_ETIQUETA[tema] || TEMA_ETIQUETA.auto;
+    b.dataset.tema = TEMA_ETIQUETA[tema] ? tema : 'auto';
+    b.innerHTML = `<span class="tema-icono" aria-hidden="true">${icono}</span><span class="tema-texto"> ${texto}</span>`;
+    b.setAttribute('aria-label', `Tema: ${texto}. Tocar para cambiar`);
+    b.title = `Tema: ${texto} (tocar para cambiar)`;
+  }
+  (function crearBotonTemaTablet() {
+    const acciones = document.querySelector('.topbar-actions');
+    if (!acciones || document.getElementById('btnTemaTablet')) return;
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'btn btn-ghost btn-tema-tablet';
+    b.id = 'btnTemaTablet';
+    const aa = document.getElementById('btnTamanoTablet');
+    acciones.insertBefore(b, aa ? aa.nextSibling : (document.getElementById('btnModoTablet') || null));
+    b.addEventListener('click', () => aplicarTema(TEMA_SIGUIENTE[b.dataset.tema] || 'light'));
+  })();
 
   const LOGO_CHEF_HTML = '<img src="assets/icon-192.png" alt="Kitchen Manager" class="logo-chef">';
   function aplicarLogo(dataUrl) {
