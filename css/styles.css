@@ -1912,16 +1912,12 @@ body.modo-tablet .caja-historial-tabla .acciones .btn{min-height:48px}
 .cola-prometida{font-size:11.5px;color:var(--text-muted);white-space:nowrap}
 .cola-accion-icono{min-width:40px;min-height:40px;padding:0 8px;border-radius:9px;border:1px solid var(--border);background:var(--surface);color:var(--text);font-size:18px;font-weight:800;line-height:1;cursor:pointer}
 .cola-accion-icono:hover,.cola-accion-icono[aria-expanded="true"]{border-color:var(--accent);color:var(--accent)}
-.cola-menu{position:relative;display:inline-flex}
-.cola-menu-lista{position:absolute;right:0;top:calc(100% + 4px);z-index:20;display:flex;flex-direction:column;gap:4px;min-width:200px;padding:6px;border:1px solid var(--border);border-radius:10px;background:var(--surface);box-shadow:var(--shadow)}
-.cola-menu-lista[hidden]{display:none}
 .cola-e-fila{cursor:pointer}
 .cola-e-fila:hover td{background:var(--surface-alt)}
 .cola-e-fila:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 .cola-e-fila.cola-e-abierta td{background:var(--accent-soft)}
 .cola-tabla-entregadas .cola-e-fila.cola-e-abierta{background:var(--accent-soft)}
 .cola-detalle-entrega{font-size:13.5px;color:var(--text)}
-.cola-menu-lista .btn{min-height:40px;justify-content:flex-start;text-align:left;white-space:nowrap}
 /* pantalla angosta (o Tamaño grande): cada entrega como tarjeta, acciones abajo en una línea */
 @container (max-width:440px){
   .cola-tabla-entregadas thead{display:none}
@@ -1934,5 +1930,4 @@ body.modo-tablet .caja-historial-tabla .acciones .btn{min-height:48px}
   .cola-tabla-entregadas .cola-e-acciones{flex-basis:100%;width:auto}
   .cola-tabla-entregadas .cola-e-acciones:empty{display:none}
   .cola-tabla-entregadas .cola-e-botones{justify-content:flex-start}
-  .cola-tabla-entregadas .cola-menu-lista{left:0;right:auto}
 }

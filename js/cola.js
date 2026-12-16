@@ -77,7 +77,6 @@
   let fallo = false;
   let deshacer = null; // { id, anterior, numero, timer }
   let ocupados = new Set(); // pedidos con un cambio en curso (evita dobles toques)
-  let menuId = null; // pedido con el menú "⋯" (Anular / Anular y rehacer) abierto en Entregadas hoy
 
   function pedidosDeHoy() {
     try { return api().pedidosDeFecha(api().hoy()).filter(p => !p.cancelado); } catch (e) { return []; }
@@ -216,7 +215,7 @@
     actuales.forEach(e => e.remove());
   }
   function selectorDe(el) {
-    for (const a of ['data-cola-abrir', 'data-cola-entregar', 'data-cola-menu', 'data-cola-volver', 'data-cola-nota', 'data-cola-fila']) {
+    for (const a of ['data-cola-abrir', 'data-cola-entregar', 'data-cola-volver', 'data-cola-nota', 'data-cola-fila']) {
       if (el.hasAttribute(a)) return `[${a}="${el.getAttribute(a)}"]`;
     }
     if (el.hasAttribute('data-cola-accion')) return `[data-cola-accion="${el.getAttribute('data-cola-accion')}"][data-id="${el.getAttribute('data-id')}"]`;
@@ -238,23 +237,17 @@
     return ordenar(b, a);
   }
   // Entregadas hoy: Ticket · Entregó a las · Entregó · (Total) · acciones en una sola línea:
-  // 👁 ver el detalle (todos), 🧾 nota de entrega en pestaña nueva (solo quien ve montos) y "⋯" con
-  // Volver a la cola / Anular / Anular y rehacer (solo si el rol tiene alguna). Tocar la fila
+  // 👁 ver el detalle (todos; ahí están Volver a la cola, Reimprimir nota, Anular y Anular y rehacer
+  // según permisos) y 🧾 nota de entrega en pestaña nueva (solo quien ve montos). Tocar la fila
   // (no los botones) también abre el detalle.
   function entregadasHTML(lista) {
     if (!lista.length) return '<div class="cola-entregadas"><p class="cola-vacia">Todavía no hay entregas hoy.</p></div>';
     const montos = conMontos();
-    const operar = puedeOperar();
     const fila = p => {
-      const anular = botonesAnularHTML(p, true);
-      const abierto = menuId === p.id;
       const ticket = esc(numeroTicket(p));
       const visto = detalleId === p.id;
-      const menu = (operar ? `<button type="button" class="btn btn-ghost btn-sm" data-cola-volver="${esc(p.id)}">↩ Volver a la cola</button>` : '') + anular;
       const acciones = `<button type="button" class="cola-accion-icono" data-cola-abrir="${esc(p.id)}" title="Ver entrega del ticket ${ticket}" aria-label="Ver entrega del ticket ${ticket}" aria-expanded="${visto}" aria-controls="colaDetalle">👁</button>` +
-        (montos && window.kmCaja && window.kmCaja.notaEnPestana ? `<button type="button" class="cola-accion-icono" data-cola-nota="${esc(p.id)}" title="Nota de entrega del ticket ${ticket}" aria-label="Nota de entrega del ticket ${ticket}">🧾</button>` : '') +
-        (menu ? `<span class="cola-menu"><button type="button" class="cola-accion-icono" data-cola-menu="${esc(p.id)}" title="Más acciones" aria-label="Más acciones del ticket ${ticket}" aria-haspopup="true" aria-expanded="${abierto}">⋯</button>` +
-          `<span class="cola-menu-lista"${abierto ? '' : ' hidden'}>${menu}</span></span>` : '');
+        (montos && window.kmCaja && window.kmCaja.notaEnPestana ? `<button type="button" class="cola-accion-icono" data-cola-nota="${esc(p.id)}" title="Nota de entrega del ticket ${ticket}" aria-label="Nota de entrega del ticket ${ticket}">🧾</button>` : '');
       return `<tr class="cola-e-fila${visto ? ' cola-e-abierta' : ''}" data-cola-fila="${esc(p.id)}" tabindex="0" aria-label="Ver entrega del ticket ${ticket}">
         <td class="cola-e-ticket"><b>${ticket}</b>${esEncargo(p) ? ` <span class="cola-etiqueta">Encargo</span>${p.horaEntrega ? ` <span class="cola-prometida">prometida ${esc(p.horaEntrega)}</span>` : ''}` : ''}</td>
         <td class="cola-e-hora" data-titulo="Entregó a las">${esc(horaEntregada(p.entregadoAt))}</td>
@@ -298,6 +291,7 @@
         <div class="cola-detalle-acciones">
           ${operar && !entregado && p.estadoPreparacion !== 'preparando' ? `<button type="button" class="btn btn-ghost" data-cola-accion="preparar" data-id="${esc(p.id)}"${ocupados.has(p.id) ? ' disabled' : ''}>🍳 Empezar a preparar</button>` : ''}
           ${operar && !entregado ? `<button type="button" class="btn btn-primary" data-cola-accion="entregar" data-id="${esc(p.id)}"${ocupados.has(p.id) ? ' disabled' : ''}>✅ Finalizar y entregar</button>` : ''}
+          ${operar && entregado ? `<button type="button" class="btn btn-ghost" data-cola-volver="${esc(p.id)}"${ocupados.has(p.id) ? ' disabled' : ''}>↩ Volver a la cola</button>` : ''}
           ${conMontos() && window.kmCaja ? `<button type="button" class="btn btn-ghost" data-cola-accion="nota" data-id="${esc(p.id)}">🖨 Reimprimir nota</button>` : ''}
           ${botonesAnularHTML(p, false)}
           <button type="button" class="btn btn-ghost" data-cola-cerrar>Cerrar</button>
@@ -340,26 +334,16 @@
     const d = detalleId && enTabla && document.getElementById('colaDetalle');
     if (d && d.scrollIntoView) d.scrollIntoView({ block: 'nearest' });
   }
-  function cerrarMenu() { if (menuId === null) return false; menuId = null; pintar(); return true; }
   document.addEventListener('keydown', e => {
     // Enter o Espacio sobre una fila de Entregadas hoy: abre o cierra su detalle
     const tr = e.target && e.target.matches && e.target.matches('tr[data-cola-fila]') ? e.target : null;
     if (tr && (e.key === 'Enter' || e.key === ' ')) {
       const cont = contenedor();
       if (cont && cont.contains(tr)) { e.preventDefault(); alternarDetalle(cont, tr.dataset.colaFila); }
-      return;
     }
-    if (e.key !== 'Escape' || menuId === null) return;
-    const id = menuId;
-    cerrarMenu();
-    const c = contenedor();
-    const b = c && c.querySelector(`[data-cola-menu="${CSS.escape(id)}"]`);
-    if (b) b.focus();
   });
   document.addEventListener('click', async e => {
     const cont = contenedor();
-    // el menú "⋯" se cierra al tocar fuera de él (o al elegir una opción)
-    if (menuId !== null && !(e.target.closest && e.target.closest('.cola-menu'))) cerrarMenu();
     if (!cont || !cont.contains(e.target)) return;
     const b = e.target.closest('button');
     if (!b) {
@@ -373,14 +357,6 @@
       if (conMontos() && window.kmCaja && window.kmCaja.notaEnPestana) window.kmCaja.notaEnPestana(b.dataset.colaNota);
       return;
     }
-    if (b.dataset.colaMenu) {
-      menuId = menuId === b.dataset.colaMenu ? null : b.dataset.colaMenu;
-      pintar();
-      const lista = menuId && cont.querySelector(`[data-cola-menu="${CSS.escape(menuId)}"] + .cola-menu-lista`);
-      if (lista) { if (lista.scrollIntoView) lista.scrollIntoView({ block: 'nearest' }); const primero = lista.querySelector('button'); if (primero) primero.focus(); }
-      return;
-    }
-    if (b.closest('.cola-menu-lista')) cerrarMenu();
     if (b.dataset.colaAbrir) { alternarDetalle(cont, b.dataset.colaAbrir); return; }
     if (b.hasAttribute('data-cola-cerrar')) { detalleId = null; pintar(); return; }
     if (b.hasAttribute('data-cola-entregadas')) { verEntregadas = !verEntregadas; pintar(); return; }
@@ -422,7 +398,7 @@
   setInterval(pintar, REFRESCO_MS);
   // al abrir la Caja (o Pedidos, para cocina) y cuando cambia el rol
   document.querySelectorAll('.tab-btn[data-view="caja"], .tab-btn[data-view="pedidos"]').forEach(b => b.addEventListener('click', () => { pintar(); if (window.SUPABASE_USER_ID) refrescar(); }));
-  document.addEventListener('km:rol', () => { detalleId = null; menuId = null; verEntregadas = false; deshacer = null; ['cajaCola', 'colaPedidos'].forEach(id => { const c = document.getElementById(id); if (c) c.innerHTML = ''; }); pintar(); });
+  document.addEventListener('km:rol', () => { detalleId = null; verEntregadas = false; deshacer = null; ['cajaCola', 'colaPedidos'].forEach(id => { const c = document.getElementById(id); if (c) c.innerHTML = ''; }); pintar(); });
 
   // una venta anulada o reactivada (desde la cola, el historial o Pedidos) se refleja ya
   document.addEventListener('km:pedidos', () => pintar());
