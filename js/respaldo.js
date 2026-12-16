@@ -3,11 +3,15 @@
 //  - Data › "Respaldo completo (recomendado)": rpc('exportar_respaldo_completo') devuelve las
 //    30 tablas; se descarga tal cual como kitchencost-respaldo-completo-AAAA-MM-DD.json y se
 //    muestra un resumen (filas por tabla y tamaño del archivo).
-//  - Recordatorio: la fecha del último respaldo completo queda en este dispositivo
-//    (km_ultimo_respaldo, que js/limpieza-local.js conserva). Si pasaron más de 7 días, o nunca
-//    se hizo: el botón Data del encabezado se pone ámbar con un punto (en modo tablet, donde Data
-//    está oculto, aparece un "💾" chico en la barra) y dentro de Data sale el aviso con "Hacer
-//    respaldo ahora". Nada flota sobre la pantalla ni tapa botones.
+//  - Último respaldo: la fecha es la de la base (negocio_config.ultimo_respaldo_en, la misma en
+//    todos los dispositivos; la lee js/negocio.js). Después de descargar el respaldo se llama a
+//    rpc('registrar_respaldo'), que la fija. Si la lectura de la base falla, se usa la copia de este
+//    dispositivo (km_ultimo_respaldo, que js/limpieza-local.js conserva). Se muestra con fecha y hora
+//    de La Paz: "Último respaldo: 16 dic 2026, 12:30 (hace 0 días)".
+//  - Recordatorio: si pasaron más de 7 días, o nunca se hizo: el botón Data del encabezado se pone
+//    ámbar con un punto y dentro de Data sale el aviso con "Hacer respaldo ahora"; en modo tablet,
+//    el ítem "💾 Respaldo" del menú ⚙ (siempre visible para el administrador) dice "Pendiente" y el
+//    ⚙ muestra un punto ámbar. Nada flota sobre la pantalla ni tapa botones.
 //  - Data › "Almacenamiento": rpc('uso_almacenamiento'): base y archivos contra el límite del
 //    plan, y las tablas que más pesan.
 //  Cajero y cocina no ven nada de esto ni hacen ninguna de estas llamadas.
@@ -46,12 +50,39 @@
   function hoyISO() { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }
 
   // ---------------- último respaldo ----------------
-  function ultimoRespaldo() { try { const v = localStorage.getItem(CLAVE_ULTIMO); return v && !isNaN(Date.parse(v)) ? new Date(v) : null; } catch (e) { return null; } }
-  function diasDesde(fecha) { return fecha ? Math.floor((Date.now() - fecha.getTime()) / 86400000) : null; }
+  //  Fuente de verdad: la base (negocio_config.ultimo_respaldo_en). Si la lectura de la base falló,
+  //  la copia de este dispositivo (o la última copia de la base, la más nueva de las dos).
+  const fechaValida = v => (v && !isNaN(Date.parse(v)) ? new Date(v) : null);
+  function ultimoLocal() { try { return fechaValida(localStorage.getItem(CLAVE_ULTIMO)); } catch (e) { return null; } }
+  function ultimoRespaldo() {
+    const n = window.kmNegocio && window.kmNegocio.ultimoRespaldo ? window.kmNegocio.ultimoRespaldo() : null;
+    if (n && n.deBase) return fechaValida(n.fecha);
+    const a = n ? fechaValida(n.fecha) : null, b = ultimoLocal();
+    return a && b ? (a > b ? a : b) : (a || b);
+  }
+  // fecha y hora en La Paz (no UTC): partes de la fecha para mostrar y para contar los días
+  const ZONA = 'America/La_Paz';
+  const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+  function partesLaPaz(fecha) {
+    const p = {};
+    new Intl.DateTimeFormat('en-US', { timeZone: ZONA, year: 'numeric', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+      .formatToParts(fecha).forEach(x => { p[x.type] = x.value; });
+    return { y: +p.year, m: +p.month, d: +p.day, hh: p.hour === '24' ? '00' : p.hour, mm: p.minute };
+  }
+  // días de calendario (en La Paz) entre la fecha y hoy
+  function diasDesde(fecha) {
+    if (!fecha) return null;
+    const a = partesLaPaz(fecha), b = partesLaPaz(new Date());
+    return Math.round((Date.UTC(b.y, b.m - 1, b.d) - Date.UTC(a.y, a.m - 1, a.d)) / 86400000);
+  }
+  // "16 dic 2026, 12:30"
+  function fechaHora(fecha) { const p = partesLaPaz(fecha); return `${p.d} ${MESES[p.m - 1]} ${p.y}, ${p.hh}:${p.mm}`; }
+  // "Último respaldo: 16 dic 2026, 12:30 (hace 0 días)" o "Todavía no hiciste un respaldo completo"
   function textoUltimo() {
-    const d = diasDesde(ultimoRespaldo());
-    if (d === null) return 'nunca';
-    return d <= 0 ? 'hoy' : d === 1 ? 'hace 1 día' : `hace ${d} días`;
+    const f = ultimoRespaldo();
+    if (!f) return 'Todavía no hiciste un respaldo completo';
+    const d = Math.max(0, diasDesde(f));
+    return `Último respaldo: ${fechaHora(f)} (hace ${d} ${d === 1 ? 'día' : 'días'})`;
   }
   const faltaRespaldo = () => { const d = diasDesde(ultimoRespaldo()); return d === null || d > DIAS_AVISO_RESPALDO; };
 
@@ -89,7 +120,7 @@
     const el = $('respaldoUltimo');
     if (!el) return;
     const falta = faltaRespaldo();
-    el.textContent = `Último respaldo completo: ${textoUltimo()}` + (falta ? ' — conviene hacer uno.' : '');
+    el.textContent = textoUltimo() + (falta ? ' — conviene hacer uno.' : '');
     el.classList.toggle('respaldo-pendiente', falta);
   }
 
@@ -119,10 +150,21 @@
       document.body.appendChild(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
       try { localStorage.setItem(CLAVE_ULTIMO, new Date().toISOString()); } catch (e) { /* sin localStorage: no se recuerda */ }
+      // la fecha compartida: la fija la base (registrar_respaldo); si falla, se avisa y no se marca en la base
+      let avisoRegistro = '';
+      try {
+        const r = await conLimite(sb().rpc('registrar_respaldo'), LIMITE_USO_MS);
+        if (r.error) throw r.error;
+        const fecha = typeof r.data === 'string' && !isNaN(Date.parse(r.data)) ? r.data : new Date().toISOString();
+        if (window.kmNegocio && window.kmNegocio.fijarUltimoRespaldo) window.kmNegocio.fijarUltimoRespaldo(fecha);
+      } catch (errReg) {
+        console.warn('No se pudo registrar la fecha del respaldo', errReg);
+        avisoRegistro = `<p class="respaldo-registro-error">⚠ El archivo se descargó, pero no se pudo registrar la fecha del respaldo en la base: ${esc(textoError(errReg))}. Los demás dispositivos no lo verán como hecho; intenta de nuevo más tarde.</p>`;
+      }
       const conteos = Object.entries(data.conteos).sort((x, y) => (Number(y[1]) || 0) - (Number(x[1]) || 0));
       const total = conteos.reduce((s, [, n]) => s + (Number(n) || 0), 0);
-      res.className = 'respaldo-resultado ok';
-      res.innerHTML = `<p><b>✓ Respaldo descargado:</b> ${esc(nombre)} · ${tamano(blob.size)} · ${numero(total)} filas en ${conteos.length} tablas${data.incluye_auditoria ? ' (con historial de actividad)' : ''}.</p>
+      res.className = 'respaldo-resultado ' + (avisoRegistro ? 'aviso' : 'ok');
+      res.innerHTML = avisoRegistro + `<p><b>✓ Respaldo descargado:</b> ${esc(nombre)} · ${tamano(blob.size)} · ${numero(total)} filas en ${conteos.length} tablas${data.incluye_auditoria ? ' (con historial de actividad)' : ''}.</p>
         <details><summary>Filas por tabla</summary><table class="respaldo-tabla"><tbody>${conteos.map(([t, n]) => `<tr><td>${esc(t)}</td><td class="num">${numero(n)}</td></tr>`).join('')}</tbody></table></details>
         <p class="field-note">Guarda el archivo fuera de este equipo (por ejemplo, en tu nube). No lo subas al repositorio.</p>`;
       res.hidden = false;
@@ -175,7 +217,8 @@
   }
 
   // ---------------- aviso de respaldo (solo administrador) ----------------
-  // modo tablet: un "💾" chico en la barra compacta (Data está oculto ahí), solo si falta respaldo
+  // modo tablet: el ítem "💾 Respaldo" del menú ⚙ acciona este botón (Data está oculto ahí); se ve
+  // SIEMPRE para el administrador (nunca para otros roles) y lleva la clase "pendiente" si falta respaldo
   const acciones = document.querySelector('.topbar-actions');
   if (acciones && !$('btnRespaldoTablet')) {
     const b = document.createElement('button');
@@ -183,22 +226,28 @@
     b.className = 'btn btn-ghost btn-respaldo-tablet';
     b.id = 'btnRespaldoTablet';
     b.hidden = true;
-    b.setAttribute('aria-label', 'Respaldo pendiente: hacer respaldo');
-    b.title = 'Respaldo pendiente';
+    b.setAttribute('aria-label', 'Respaldo: abrir Data');
+    b.title = 'Respaldo';
     b.textContent = '💾';
     acciones.insertBefore(b, $('btnModoTablet') || null);
     b.addEventListener('click', abrirDatos);
   }
   function pintarAviso() {
     const pendiente = esAdmin() && !!window.SUPABASE_USER_ID && faltaRespaldo();
-    const texto = ultimoRespaldo() ? `⚠ Último respaldo completo: ${textoUltimo()}` : '⚠ Todavía no hiciste un respaldo completo';
+    const texto = '⚠ ' + textoUltimo();
     const data = $('btnAbrirDatos');
     if (data) {
       data.classList.toggle('respaldo-pendiente', pendiente);
       data.title = pendiente ? `${texto.replace('⚠ ', '')}: abre Data para hacer el respaldo` : 'Exportar, importar, Excel, CSV';
     }
     const t = $('btnRespaldoTablet');
-    if (t) { t.hidden = !pendiente; t.title = texto.replace('⚠ ', ''); }
+    if (t) {
+      t.hidden = !(esAdmin() && !!window.SUPABASE_USER_ID);
+      t.classList.toggle('pendiente', pendiente);
+      t.dataset.estado = textoUltimo();
+      t.title = textoUltimo();
+    }
+    pintarUltimo();
     const a = $('respaldoAviso');
     if (a) { a.hidden = !pendiente; $('respaldoAvisoTexto').textContent = texto; }
   }
@@ -223,6 +272,7 @@
   if ($('btnAbrirDatos')) $('btnAbrirDatos').addEventListener('click', prepararDatos);
   document.addEventListener('km:rol', () => { const sec = $('respaldoSeccion'); if (sec) sec.hidden = !esAdmin(); pintarAviso(); });
   setInterval(pintarAviso, 60 * 60 * 1000); // los días cuentan aunque la app quede abierta
+  document.addEventListener('km:negocio', pintarAviso); // llegó (o cambió) la fecha de la base
 
-  window.kmRespaldo = { hacerRespaldo, cargarUso, LIMITE_BASE_MB, LIMITE_ARCHIVOS_MB };
+  window.kmRespaldo = { hacerRespaldo, cargarUso, LIMITE_BASE_MB, LIMITE_ARCHIVOS_MB, estado: () => ({ pendiente: esAdmin() && faltaRespaldo(), texto: textoUltimo() }) };
 })();

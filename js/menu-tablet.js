@@ -5,7 +5,8 @@
 //  Cada ítem acciona el botón original (que en modo tablet queda oculto en la barra), así no se
 //  duplica nada y se respetan los permisos: un ítem se ve solo si su botón original está disponible
 //  (por ejemplo, 💾 solo para el administrador y cuando falta respaldo).
-//  El ⚙ muestra un punto rojo cuando no hay conexión o falló la sincronización.
+//  El ⚙ muestra un punto rojo cuando no hay conexión o falló la sincronización, y uno ámbar cuando
+//  falta el respaldo completo (solo administrador); el ítem 💾 dice el último respaldo y "Pendiente".
 //  El menú es un panel fijo fuera del zoom del control de Tamaño (como las ventanas), con alto máximo
 //  según el área visible real y desplazamiento interno; se cierra al tocar fuera, con Esc y al
 //  elegir una acción (Tema no lo cierra: se ve el cambio al instante).
@@ -21,7 +22,7 @@
   boton.type = 'button';
   boton.className = 'btn btn-ghost btn-menu-tablet';
   boton.id = 'btnMenuTablet';
-  boton.innerHTML = '<span aria-hidden="true">⚙</span><span class="menu-tablet-alerta" hidden></span>';
+  boton.innerHTML = '<span aria-hidden="true">⚙</span><span class="menu-tablet-alerta" hidden></span><span class="menu-tablet-pendiente" hidden></span>';
   boton.setAttribute('aria-label', 'Menú: actualizar, tamaño, tema y más');
   boton.setAttribute('aria-haspopup', 'true');
   boton.setAttribute('aria-expanded', 'false');
@@ -56,9 +57,17 @@
   }
   function pintar() {
     const sc = sinConexion();
+    const br = $('btnRespaldoTablet');
+    const respaldoPendiente = !!(br && !br.hidden && br.classList.contains('pendiente'));
     boton.querySelector('.menu-tablet-alerta').hidden = !sc;
+    boton.querySelector('.menu-tablet-pendiente').hidden = sc || !respaldoPendiente; // el rojo (sin conexión) tiene prioridad
     boton.classList.toggle('con-alerta', sc);
-    boton.setAttribute('aria-label', sc ? 'Menú (sin conexión): actualizar, tamaño, tema y más' : 'Menú: actualizar, tamaño, tema y más');
+    boton.setAttribute('aria-label', 'Menú' + (sc ? ' (sin conexión)' : '') + (respaldoPendiente ? ' (respaldo pendiente)' : '') + ': actualizar, tamaño, tema y más');
+    // respaldo: el último respaldo en letra chica y "Pendiente" si falta
+    const ir = item('respaldo');
+    ir.querySelector('.menu-tablet-texto').innerHTML = '';
+    ir.querySelector('.menu-tablet-texto').append('Respaldo', Object.assign(document.createElement('small'), { className: 'menu-tablet-sub', textContent: br ? (br.dataset.estado || '') : '' }));
+    ir.querySelector('.menu-tablet-estado').innerHTML = respaldoPendiente ? '<span class="menu-tablet-tag">Pendiente</span>' : '';
     const est = $('actualizarEstado');
     const ia = item('actualizar');
     ia.querySelector('.menu-tablet-estado').textContent = est ? est.textContent.trim() : '';

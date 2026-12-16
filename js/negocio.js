@@ -8,6 +8,8 @@
 //    cierre del día (js/caja.js).
 //  - "Cola de pedidos" (cola_amarillo_min, cola_rojo_min, cola_encargo_aviso_min): semáforo
 //    de las fichas de la franja "En cola" (js/cola.js).
+//  - Último respaldo completo (ultimo_respaldo_en, compartido entre dispositivos; lo fija la
+//    función registrar_respaldo): recordatorio de respaldo (js/respaldo.js). Avisa con "km:negocio".
 //  Se lee al iniciar sesión y se relee cada 5 minutos (así los demás equipos toman los cambios
 //  sin recargar); si la lectura falla, se usa la última copia o los valores por defecto.
 // =========================================================
@@ -23,7 +25,7 @@
   const CLAVE = 'km_negocio_v1';
   const TEXTOS = ['nombre', 'telefono', 'direccion', 'mensaje_pie'];
   const COLA = { cola_amarillo_min: COLA_AMARILLO_POR_DEFECTO, cola_rojo_min: COLA_ROJO_POR_DEFECTO, cola_encargo_aviso_min: COLA_AVISO_ENCARGO_POR_DEFECTO };
-  const COLUMNAS = TEXTOS.concat(Object.keys(COLA)).join(',');
+  const COLUMNAS = TEXTOS.concat(Object.keys(COLA), ['ultimo_respaldo_en']).join(',');
   const LIMITE_MS = 8000;
   const RELECTURA_MS = 5 * 60 * 1000;
 
@@ -45,11 +47,14 @@
     d.cola_amarillo_min = ok ? a : COLA.cola_amarillo_min;
     d.cola_rojo_min = ok ? r : COLA.cola_rojo_min;
     d.cola_encargo_aviso_min = ok ? e : COLA.cola_encargo_aviso_min;
+    d.ultimo_respaldo_en = f && typeof f.ultimo_respaldo_en === 'string' && !isNaN(Date.parse(f.ultimo_respaldo_en)) ? f.ultimo_respaldo_en : null;
     return d;
   }
   function leerCache() { try { return normalizar(JSON.parse(localStorage.getItem(CLAVE))); } catch (e) { return normalizar(null); } }
   function guardarCache() { try { localStorage.setItem(CLAVE, JSON.stringify(datos)); } catch (e) { /* sin localStorage: queda en memoria */ } }
   let datos = leerCache();
+  let leidoDeBase = false; // si la última lectura de la base salió bien (la fecha del respaldo es la de la base)
+  const avisar = () => document.dispatchEvent(new CustomEvent('km:negocio'));
 
   const sb = () => window.supabaseClient;
   const esAdmin = () => !!(window.KM_ROL && window.KM_ROL.rol === 'administrador');
@@ -68,7 +73,7 @@
     try {
       const { data, error } = await conLimite(sb().from('negocio_config').select(COLUMNAS).eq('id', true).maybeSingle());
       if (error) throw error;
-      if (data) aplicar(normalizar(data));
+      if (data) { leidoDeBase = true; aplicar(normalizar(data)); }
     } catch (err) {
       console.warn('No se pudo leer la configuración del negocio (se usa la última copia guardada):', err.message || err);
     }
@@ -78,6 +83,7 @@
     datos = nuevos;
     guardarCache();
     pintarFormularios();
+    avisar();
     if (JSON.stringify(limitesDe(datos)) !== colaAntes && window.kmCola) window.kmCola.pintar(); // nuevos cortes del semáforo
   }
   // update con id = true (la fila ya existe). Se pide la fila de vuelta para saber si de verdad
@@ -191,6 +197,10 @@
     COLA_POR_DEFECTO: { amarillo: COLA_AMARILLO_POR_DEFECTO, rojo: COLA_ROJO_POR_DEFECTO, avisoEncargo: COLA_AVISO_ENCARGO_POR_DEFECTO },
     cargar,
     actualizar,
+    // último respaldo completo: { fecha (ISO o null), deBase (si salió de una lectura de la base que anduvo bien) }
+    ultimoRespaldo: () => ({ fecha: datos.ultimo_respaldo_en || null, deBase: leidoDeBase }),
+    // después de registrar_respaldo: la fecha que devolvió la base
+    fijarUltimoRespaldo(iso) { datos = { ...datos, ultimo_respaldo_en: iso }; leidoDeBase = true; guardarCache(); avisar(); },
   };
   pintarFormularios();
 })();

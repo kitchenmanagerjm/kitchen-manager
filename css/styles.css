@@ -1843,7 +1843,7 @@ body.modo-tablet .btn-menu-tablet{position:relative;min-height:44px;min-width:48
 body.modo-tablet .btn-menu-tablet[aria-expanded="true"]{background:var(--accent-soft);border-color:var(--accent)}
 .menu-tablet-alerta{position:absolute;top:5px;right:5px;width:11px;height:11px;border-radius:50%;background:var(--bad);box-shadow:0 0 0 2px var(--surface)}
 .menu-tablet-alerta[hidden]{display:none}
-.menu-tablet{position:fixed;z-index:265;width:300px;max-width:calc(100vw - 16px);overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;
+.menu-tablet{position:fixed;z-index:265;width:340px;max-width:calc(100vw - 16px);overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;
   display:flex;flex-direction:column;gap:2px;padding:6px;border-radius:14px;font-size:15px;
   background:var(--surface);color:var(--text);border:1px solid var(--border);box-shadow:0 16px 40px rgba(0,0,0,.28)}
 .menu-tablet[hidden]{display:none}
@@ -1855,6 +1855,13 @@ body.modo-tablet .btn-menu-tablet[aria-expanded="true"]{background:var(--accent-
 .menu-tablet-estado{font-size:12px;color:var(--text-muted);white-space:nowrap}
 .menu-tablet-item.sin-conexion .menu-tablet-estado{color:var(--bad);font-weight:700}
 html.km-menu-abierto,html.km-menu-abierto body{overflow:hidden}
+/* respaldo en el menú: punto ámbar en ⚙ (falta respaldo), último respaldo en letra chica y "Pendiente" */
+.menu-tablet-pendiente{position:absolute;top:5px;right:5px;width:11px;height:11px;border-radius:50%;background:var(--warn);box-shadow:0 0 0 2px var(--surface)}
+.menu-tablet-pendiente[hidden]{display:none}
+.menu-tablet-sub{display:block;font-size:12px;font-weight:500;color:var(--text-muted);line-height:1.25;margin-top:1px}
+.menu-tablet-tag{display:inline-block;padding:2px 8px;border-radius:999px;background:var(--warn-soft);color:var(--warn);font-size:12px;font-weight:800}
+.respaldo-resultado.aviso{border-color:var(--warn);background:var(--warn-soft)}
+.respaldo-registro-error{margin:0 0 6px;font-weight:700;color:var(--warn)}
 /* iOS no agranda la letra por su cuenta ("text autosizing"): al achicar la interfaz el diseño queda más
    ancho y Safari inflaba algunos bloques de texto, que dejaban de acompañar la escala */
 html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
