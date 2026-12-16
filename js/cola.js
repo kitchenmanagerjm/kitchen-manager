@@ -177,7 +177,8 @@
     pintarFichas(cont, z.fichas, enCola);
     poner(cont, z.entregadas, verEntregadas ? entregadasHTML(entregadas) : '');
     const p = todos.find(x => x.id === detalleId);
-    if (!poner(cont, z.detalle, detalleHTML(p, true), detalleHTML(p, false)) && p) {
+    const conTiempo = !!p && p.estadoPreparacion !== 'entregado'; // una entregada no lleva cronómetro
+    if (!poner(cont, z.detalle, detalleHTML(p, conTiempo), detalleHTML(p, false)) && conTiempo) {
       const d = z.detalle.querySelector('.cola-detalle-hace');
       const n = minutos(p);
       const txt = n !== null && n >= 0 ? ` · hace ${n} min` : '';
@@ -215,7 +216,7 @@
     actuales.forEach(e => e.remove());
   }
   function selectorDe(el) {
-    for (const a of ['data-cola-abrir', 'data-cola-entregar', 'data-cola-menu', 'data-cola-volver']) {
+    for (const a of ['data-cola-abrir', 'data-cola-entregar', 'data-cola-menu', 'data-cola-volver', 'data-cola-nota', 'data-cola-fila']) {
       if (el.hasAttribute(a)) return `[${a}="${el.getAttribute(a)}"]`;
     }
     if (el.hasAttribute('data-cola-accion')) return `[data-cola-accion="${el.getAttribute('data-cola-accion')}"][data-id="${el.getAttribute('data-id')}"]`;
@@ -237,7 +238,9 @@
     return ordenar(b, a);
   }
   // Entregadas hoy: Ticket · Entregó a las · Entregó · (Total) · acciones en una sola línea:
-  // ↩ (volver a la cola) y "⋯" con Anular / Anular y rehacer. Si no hay acciones, no se dibujan.
+  // 👁 ver el detalle (todos), 🧾 nota de entrega en pestaña nueva (solo quien ve montos) y "⋯" con
+  // Volver a la cola / Anular / Anular y rehacer (solo si el rol tiene alguna). Tocar la fila
+  // (no los botones) también abre el detalle.
   function entregadasHTML(lista) {
     if (!lista.length) return '<div class="cola-entregadas"><p class="cola-vacia">Todavía no hay entregas hoy.</p></div>';
     const montos = conMontos();
@@ -246,15 +249,18 @@
       const anular = botonesAnularHTML(p, true);
       const abierto = menuId === p.id;
       const ticket = esc(numeroTicket(p));
-      const acciones = (operar ? `<button type="button" class="cola-accion-icono" data-cola-volver="${esc(p.id)}" title="Volver a la cola" aria-label="Volver a la cola el ticket ${ticket}">↩</button>` : '') +
-        (anular ? `<span class="cola-menu"><button type="button" class="cola-accion-icono" data-cola-menu="${esc(p.id)}" title="Más acciones" aria-label="Más acciones del ticket ${ticket}" aria-haspopup="true" aria-expanded="${abierto}">⋯</button>` +
-          `<span class="cola-menu-lista"${abierto ? '' : ' hidden'}>${anular}</span></span>` : '');
-      return `<tr>
+      const visto = detalleId === p.id;
+      const menu = (operar ? `<button type="button" class="btn btn-ghost btn-sm" data-cola-volver="${esc(p.id)}">↩ Volver a la cola</button>` : '') + anular;
+      const acciones = `<button type="button" class="cola-accion-icono" data-cola-abrir="${esc(p.id)}" title="Ver entrega del ticket ${ticket}" aria-label="Ver entrega del ticket ${ticket}" aria-expanded="${visto}" aria-controls="colaDetalle">👁</button>` +
+        (montos && window.kmCaja && window.kmCaja.notaEnPestana ? `<button type="button" class="cola-accion-icono" data-cola-nota="${esc(p.id)}" title="Nota de entrega del ticket ${ticket}" aria-label="Nota de entrega del ticket ${ticket}">🧾</button>` : '') +
+        (menu ? `<span class="cola-menu"><button type="button" class="cola-accion-icono" data-cola-menu="${esc(p.id)}" title="Más acciones" aria-label="Más acciones del ticket ${ticket}" aria-haspopup="true" aria-expanded="${abierto}">⋯</button>` +
+          `<span class="cola-menu-lista"${abierto ? '' : ' hidden'}>${menu}</span></span>` : '');
+      return `<tr class="cola-e-fila${visto ? ' cola-e-abierta' : ''}" data-cola-fila="${esc(p.id)}" tabindex="0" aria-label="Ver entrega del ticket ${ticket}">
         <td class="cola-e-ticket"><b>${ticket}</b>${esEncargo(p) ? ` <span class="cola-etiqueta">Encargo</span>${p.horaEntrega ? ` <span class="cola-prometida">prometida ${esc(p.horaEntrega)}</span>` : ''}` : ''}</td>
         <td class="cola-e-hora" data-titulo="Entregó a las">${esc(horaEntregada(p.entregadoAt))}</td>
         <td class="cola-e-quien" data-titulo="Entregó">${esc(p.entregoNombre || '—')}</td>
         ${montos ? `<td class="num cola-e-total">${money(p.total)}</td>` : ''}
-        ${acciones ? `<td class="cola-e-acciones"><div class="cola-e-botones">${acciones}</div></td>` : '<td class="cola-e-acciones"></td>'}
+        <td class="cola-e-acciones"><div class="cola-e-botones">${acciones}</div></td>
       </tr>`;
     };
     return `<div class="cola-entregadas"><table class="cola-tabla cola-tabla-entregadas"><thead><tr><th>Ticket</th><th>Entregó a las</th><th>Entregó</th>${montos ? '<th class="num">Total</th>' : ''}<th aria-label="Acciones"></th></tr></thead><tbody>
@@ -283,7 +289,7 @@
       <div class="cola-detalle" id="colaDetalle" role="region" aria-label="Detalle del ticket ${esc(numeroTicket(p))}">
         <div class="cola-detalle-cabecera">
           <h3>Ticket ${esc(numeroTicket(p))}${esEncargo(p) ? ' <span class="cola-etiqueta">Encargo</span>' : ''}</h3>
-          <span class="cola-detalle-hora">${esc(p.horaEntrega || '')}<span class="cola-detalle-hace">${conTiempo !== false && n !== null && n >= 0 ? ` · hace ${n} min` : ''}</span> · ${esc(PREP_LABEL[p.estadoPreparacion] || p.estadoPreparacion)}</span>
+          ${entregado ? `<span class="cola-detalle-entrega">Entregado por <b>${esc(p.entregoNombre || '—')}</b> a las <b>${esc(horaEntregada(p.entregadoAt))}</b></span>` : `<span class="cola-detalle-hora">${esc(p.horaEntrega || '')}<span class="cola-detalle-hace">${conTiempo !== false && n !== null && n >= 0 ? ` · hace ${n} min` : ''}</span> · ${esc(PREP_LABEL[p.estadoPreparacion] || p.estadoPreparacion)}</span>`}
         </div>
         ${p.cliente ? `<p class="cola-cliente">👤 ${esc(p.cliente)}</p>` : ''}
         <ul class="cola-items">${p.items.map(itemHTML).join('')}</ul>
@@ -326,8 +332,23 @@
     pintar();
   }
 
+  // abre o cierra el detalle; si se abrió desde Entregadas hoy, lo trae a la vista
+  function alternarDetalle(cont, id) {
+    detalleId = detalleId === id ? null : id;
+    pintar();
+    const enTabla = cont.querySelector(`.cola-entregadas [data-cola-fila="${CSS.escape(id)}"]`);
+    const d = detalleId && enTabla && document.getElementById('colaDetalle');
+    if (d && d.scrollIntoView) d.scrollIntoView({ block: 'nearest' });
+  }
   function cerrarMenu() { if (menuId === null) return false; menuId = null; pintar(); return true; }
   document.addEventListener('keydown', e => {
+    // Enter o Espacio sobre una fila de Entregadas hoy: abre o cierra su detalle
+    const tr = e.target && e.target.matches && e.target.matches('tr[data-cola-fila]') ? e.target : null;
+    if (tr && (e.key === 'Enter' || e.key === ' ')) {
+      const cont = contenedor();
+      if (cont && cont.contains(tr)) { e.preventDefault(); alternarDetalle(cont, tr.dataset.colaFila); }
+      return;
+    }
     if (e.key !== 'Escape' || menuId === null) return;
     const id = menuId;
     cerrarMenu();
@@ -341,7 +362,17 @@
     if (menuId !== null && !(e.target.closest && e.target.closest('.cola-menu'))) cerrarMenu();
     if (!cont || !cont.contains(e.target)) return;
     const b = e.target.closest('button');
-    if (!b) return;
+    if (!b) {
+      // tocar la fila de una entregada (ticket, hora o nombre) abre o cierra su detalle
+      const tr = e.target.closest('tr[data-cola-fila]');
+      if (tr) alternarDetalle(cont, tr.dataset.colaFila);
+      return;
+    }
+    if (b.dataset.colaNota) {
+      // la pestaña se abre dentro de este mismo toque (sin esperas antes), para que no la bloqueen
+      if (conMontos() && window.kmCaja && window.kmCaja.notaEnPestana) window.kmCaja.notaEnPestana(b.dataset.colaNota);
+      return;
+    }
     if (b.dataset.colaMenu) {
       menuId = menuId === b.dataset.colaMenu ? null : b.dataset.colaMenu;
       pintar();
@@ -350,7 +381,7 @@
       return;
     }
     if (b.closest('.cola-menu-lista')) cerrarMenu();
-    if (b.dataset.colaAbrir) { detalleId = detalleId === b.dataset.colaAbrir ? null : b.dataset.colaAbrir; pintar(); return; }
+    if (b.dataset.colaAbrir) { alternarDetalle(cont, b.dataset.colaAbrir); return; }
     if (b.hasAttribute('data-cola-cerrar')) { detalleId = null; pintar(); return; }
     if (b.hasAttribute('data-cola-entregadas')) { verEntregadas = !verEntregadas; pintar(); return; }
     if (b.dataset.colaEntregar) { entregar(b.dataset.colaEntregar); return; }

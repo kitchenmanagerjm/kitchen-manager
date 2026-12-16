@@ -958,12 +958,8 @@
 
   // nota de entrega de un pedido normal (botón 🧾 de la tabla de Pedidos): mismo diseño y mismo
   // correlativo (asignar_numero_nota); si el pedido ya tiene número, Supabase devuelve el mismo
-  function abrirNotaPedido(id) {
-    let d;
-    try { d = api().pedido(id); } catch (err) { aviso(err.message); return; }
-    if (!d) { aviso('No se encontró el pedido.'); return; }
-    if (d.cancelado) { aviso('Este pedido está anulado: no se emite nota de entrega.'); return; }
-    ultimaNota = {
+  function datosNotaPedido(d) {
+    return {
       origen: 'pedido',
       pedidoId: d.id,
       numeroNota: null,
@@ -980,12 +976,71 @@
       recibido: null,
       vuelto: null,
     };
+  }
+  function pedidoParaNota(id) {
+    let d;
+    try { d = api().pedido(id); } catch (err) { aviso(err.message); return null; }
+    if (!d) { aviso('No se encontró el pedido.'); return null; }
+    if (d.cancelado) { aviso('Este pedido está anulado: no se emite nota de entrega.'); return null; }
+    return d;
+  }
+  function abrirNotaPedido(id) {
+    const d = pedidoParaNota(id);
+    if (!d) return;
+    ultimaNota = datosNotaPedido(d);
     emitirNota();
+  }
+  // la misma nota, en una PESTAÑA NUEVA (cola › Entregadas hoy › 🧾), lista para imprimir o guardar
+  // como PDF. La pestaña se abre ya, dentro del toque (Safari/iPad bloquea las que se abren después);
+  // se llena cuando se sabe el número (si ya tenía, se usa ese y no se pide otro). Si el navegador la
+  // bloquea, la nota se muestra en la ventana de siempre.
+  async function abrirNotaEnPestana(id) {
+    const d = pedidoParaNota(id);
+    if (!d) return;
+    let v = null;
+    try { v = window.open('', '_blank'); } catch (e) { v = null; }
+    if (!v) {
+      aviso('El navegador no dejó abrir una pestaña nueva: la nota se muestra aquí.');
+      ultimaNota = datosNotaPedido(d);
+      emitirNota();
+      return;
+    }
+    try { v.document.write('<p style="font-family:sans-serif">Preparando la nota...</p>'); } catch (e) {}
+    const nota = datosNotaPedido(d);
+    try {
+      nota.numeroNota = d.numeroNota || await pedirNumeroNota(d.id); // asignar_numero_nota devuelve el que ya tenía
+      nota.estadoNumero = 'ok';
+      if (!d.numeroNota) {
+        try { api().fijarNumeroNota(d.id, nota.numeroNota); } catch (e) { /* sin app: no pasa nada */ }
+        if (window.kmCola) window.kmCola.pintar();
+      }
+    } catch (err) {
+      console.error('Caja: no se pudo numerar la nota', err);
+      try { v.close(); } catch (e) {}
+      aviso('No se pudo numerar la nota');
+      return;
+    }
+    const titulo = `Nota de entrega N.° ${nota.numeroNota}`;
+    const barra = `<div class="km-barra-nota"><button type="button" onclick="window.print()">🖨 Imprimir o guardar PDF</button></div>`;
+    const css = CSS_NOTA_BASE + CSS_A4 + `
+      .km-barra-nota{text-align:center;margin:12px 0}
+      .km-barra-nota button{font:inherit;font-size:16px;padding:10px 18px;min-height:44px;border-radius:10px;border:1px solid #000;background:#fff;cursor:pointer}
+      @media print{.km-barra-nota{display:none}}`;
+    try {
+      v.document.open();
+      v.document.write(`<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(titulo)}</title><style>${css}</style></head><body data-formato="a4">${barra}${notaHTML(nota)}</body></html>`);
+      v.document.close();
+      v.focus();
+    } catch (e) {
+      console.warn('Caja: no se pudo escribir la nota en la pestaña', e);
+      aviso(MENSAJE_SIN_IMPRESION);
+    }
   }
 
   // la cola (js/cola.js) reimprime la nota de una venta con el mismo diseño y número
   window.kmCaja = {
     reimprimirNota: abrirNotaPedido,
+    notaEnPestana: abrirNotaEnPestana,
     recargarProductos: () => cargarProductos(),                   // botón "Actualizar"
     itemsEnCurso: () => pedido.reduce((s, it) => s + (it.cantidad || 0), 0), // "Recargar app" pregunta si hay
   };
@@ -999,7 +1054,7 @@
     .nota-tabla{width:100%;border-collapse:collapse;margin:10px 0}
     .nota-tabla th{text-align:left;border-bottom:1px solid #000;padding:3px 2px}
     .nota-tabla td{padding:3px 2px;vertical-align:top;border-bottom:1px dotted #999}
-    .nota-tabla .n{text-align:right;white-space:nowrap} .nota-tabla .c{text-align:center;width:1%}
+    .nota-tabla .n{text-align:right;white-space:nowrap} .nota-tabla .c{text-align:center;width:1%;white-space:nowrap;overflow-wrap:normal}
     .nota-total{display:flex;justify-content:space-between;font-weight:700;border-top:2px solid #000;padding-top:6px;margin:6px 0}
     .nota-aviso{text-align:center;font-weight:700;border:1px dashed #000;padding:6px;margin-top:12px}
     .nota{overflow-wrap:anywhere;word-break:break-word}
