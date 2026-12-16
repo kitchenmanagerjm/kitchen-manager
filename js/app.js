@@ -4131,6 +4131,7 @@
       if (!error && Array.isArray(data)) {
         data.forEach(r => nombresUsuarios.set(r.user_id, r.nombre || ''));
         if (window.kmCola) window.kmCola.pintar(); // "Entregó" en Entregadas hoy
+        document.dispatchEvent(new CustomEvent('km:usuarios-nombres')); // quién abrió el turno (js/turnos.js)
       }
     } catch (e) { /* sin nombres: se muestra un texto genérico */ }
   }
@@ -4177,9 +4178,15 @@
     await recargarPagosDePedido(pedidoId);
     refrescarVistasDePagos();
   }
+  // las anulaciones y la reactivación pasan por js/pin.js: si la acción pide el PIN de un
+  // administrador (Configuración › Seguridad de caja), primero se autoriza y enseguida se llama a la
+  // función de siempre
+  function conPin(accion, fn) { return window.kmPin ? window.kmPin.conPin(accion, fn) : fn(); }
   async function anularPagoPedido(pago, motivo) {
-    const { error } = await window.supabaseClient.rpc('anular_pago_pedido', { p_pago_id: pago.id, p_motivo: motivo });
-    if (error) throw error;
+    await conPin('anular_pago', async () => {
+      const { error } = await window.supabaseClient.rpc('anular_pago_pedido', { p_pago_id: pago.id, p_motivo: motivo });
+      if (error) throw error;
+    });
     await recargarPagosDePedido(pago.pedidoId);
     refrescarVistasDePagos();
   }
@@ -4305,8 +4312,8 @@
       closeModal('modalAnular');
       showToast(op.aviso);
     } catch (ex) {
-      console.error(ex);
-      err.textContent = `${op.error}: ${kmTextoError(ex)}`;
+      if (!(ex && ex.cancelado)) console.error(ex); // cancelado: no se escribió el PIN (js/pin.js)
+      err.textContent = ex && ex.cancelado ? ex.message : `${op.error}: ${kmTextoError(ex)}`;
       err.hidden = false;
     } finally {
       btn.disabled = false;
@@ -5131,8 +5138,10 @@
       error: venta ? 'No se pudo anular la venta' : 'No se pudo anular el pedido',
       ejecutar: async motivo => {
         if (esUuid(id)) {
-          const { error } = await window.supabaseClient.rpc('anular_pedido', { p_id: id, p_motivo: motivo });
-          if (error) throw error;
+          await conPin('anular', async () => {
+            const { error } = await window.supabaseClient.rpc('anular_pedido', { p_id: id, p_motivo: motivo });
+            if (error) throw error;
+          });
         }
         p.cancelado = true;
         p.motivoAnulacion = motivo;
@@ -5154,9 +5163,12 @@
       : `¿Reactivar el pedido de "${clienteDePedido(p).nombre}"? Volverá a contar en los totales y saldos.`)) return;
     if (esUuid(id)) {
       try {
-        const { error } = await window.supabaseClient.rpc('reactivar_pedido', { p_id: id });
-        if (error) throw error;
+        await conPin('reactivar', async () => {
+          const { error } = await window.supabaseClient.rpc('reactivar_pedido', { p_id: id });
+          if (error) throw error;
+        });
       } catch (err) {
+        if (err && err.cancelado) { showToast(err.message); return; }
         console.warn('No se pudo reactivar el pedido:', err);
         showToast(`No se pudo reactivar el pedido: ${kmTextoError(err)}`);
         return;

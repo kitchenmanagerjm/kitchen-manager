@@ -705,6 +705,14 @@
         }
       } catch (err) { aviso(err.message); return; }
     }
+    // turnos obligatorios (Configuración › Seguridad de caja): sin turno abierto no se cobra; se
+    // ofrece abrirlo y el pedido en curso queda como está
+    if (window.kmTurno) {
+      cobrando = true;
+      let seguir = true;
+      try { seguir = await window.kmTurno.puedeCobrar(); } finally { cobrando = false; }
+      if (!seguir) return;
+    }
     const modalPedido = document.getElementById('modalPedido');
     const form = document.getElementById('formPedido');
     const btnAgregar = document.getElementById('btnAgregarPedidoItem');
@@ -792,7 +800,14 @@
       if (nuevo) {
         const notaPago = `Caja · ${fp.texto}` + (ev.vuelto !== null ? ` · Recibido ${money(recibido())} · Vuelto ${money(ev.vuelto)}` : '');
         try { await api().registrarPago(nuevo.id, total, fp.tipoPago, null, notaPago); cobrado = true; }
-        catch (err) { console.error('Caja: no se pudo registrar el pago', err); aviso(`La venta se registró, pero no se pudo registrar el pago: ${kmTextoError(err)}`); }
+        catch (err) {
+          console.error('Caja: no se pudo registrar el pago', err);
+          if (window.kmEsErrorDeTurno && window.kmEsErrorDeTurno(err)) {
+            // la base no cobra sin turno abierto (se cerró en otro dispositivo justo ahora)
+            aviso('La venta quedó registrada SIN COBRAR: no hay un turno abierto. Abre el turno y regístrale el pago desde Pedidos.');
+            if (window.kmTurno) window.kmTurno.cargar();
+          } else aviso(`La venta se registró, pero no se pudo registrar el pago: ${kmTextoError(err)}`);
+        }
       }
       let datos = null;
       try { datos = nuevo ? api().pedido(nuevo.id) : null; } catch (e) { datos = null; }
@@ -993,6 +1008,8 @@
   // la cola (js/cola.js) reimprime la nota de una venta con el mismo diseño y número
   window.kmCaja = {
     reimprimirNota: abrirNotaPedido,
+    imprimirHoja: (titulo, cuerpo, formato) => imprimirHoja(titulo, cuerpo, formato),
+    nombreNegocio: () => nombreNegocio(),
     recargarProductos: () => cargarProductos(),                   // botón "Actualizar"
     itemsEnCurso: () => pedido.reduce((s, it) => s + (it.cantidad || 0), 0), // "Recargar app" pregunta si hay
   };
@@ -1451,6 +1468,15 @@
       ? '@page{size:80mm 200mm;margin:3mm} html,body{width:74mm} .cierre{width:72mm;margin:0 auto;font-size:9pt}'
       : '@page{size:A4;margin:18mm} .cierre{max-width:170mm;margin:0 auto;font-size:11pt} .ci-cab{font-size:16pt}');
     imprimirEnVentana(v, `Cierre del día ${fechaLarga(cierreActual.fecha)}`, cierreHTML(cierreActual, diferenciaCierre(cierreActual)), css, formato);
+  }
+  // otra hoja con el diseño del Cierre del día (Cierre de turno, js/turnos.js)
+  function imprimirHoja(titulo, cuerpo, formato) {
+    const v = abrirVentana();
+    if (!v) return;
+    const css = CSS_CIERRE_BASE + (formato === 'ticket'
+      ? '@page{size:80mm 200mm;margin:3mm} html,body{width:74mm} .cierre{width:72mm;margin:0 auto;font-size:9pt}'
+      : '@page{size:A4;margin:18mm} .cierre{max-width:170mm;margin:0 auto;font-size:11pt} .ci-cab{font-size:16pt}');
+    imprimirEnVentana(v, titulo, cuerpo, css, formato);
   }
   document.getElementById('cajaCierreA4').addEventListener('click', () => imprimirCierre('a4'));
   document.getElementById('cajaCierreTicket').addEventListener('click', () => imprimirCierre('ticket'));

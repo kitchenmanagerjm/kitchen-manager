@@ -1532,7 +1532,7 @@ body.modo-tablet .topbar-brand h1{font-size:15px;white-space:nowrap}
 body.modo-tablet #topbarSubtitulo,body.modo-tablet #btnConfiguracion{display:none}
 body.modo-tablet .topbar-right{flex:0 0 auto}
 body.modo-tablet .topbar-actions{gap:6px;flex-wrap:nowrap}
-body.modo-tablet .topbar-actions > :not(.cuenta-icono-wrap):not(.btn-menu-tablet){display:none!important} /* modo tablet: solo ⚙ (menú) y avatar; lo demás va en el menú (js/menu-tablet.js) */
+body.modo-tablet .topbar-actions > :not(.cuenta-icono-wrap):not(.btn-menu-tablet):not(.turno-chip){display:none!important} /* modo tablet: solo ⚙ (menú) y avatar; lo demás va en el menú (js/menu-tablet.js) */
 body.modo-tablet .avatar-etiqueta{display:none}
 body.modo-tablet .btn-modo-tablet{min-height:44px;padding:0 10px;font-size:13px}
 body.modo-tablet .btn-avatar{width:44px;height:44px}
@@ -1974,3 +1974,69 @@ body.modo-tablet .fila-icono{min-width:44px;min-height:44px}
   .caja-historial-tabla .hist-acciones .fila-menu-lista{left:0;right:auto}
   .caja-historial-tabla tr.hist-detalle,.caja-historial-tabla tr.hist-detalle > td{display:block}
 }
+
+/* =========================================================
+   TURNOS DE CAJA Y PIN DE ADMINISTRADOR (js/turnos.js, js/pin.js)
+   ========================================================= */
+.turno-caja{margin-left:auto;min-height:40px;padding:4px 12px;font-size:13px;font-weight:700;white-space:normal;text-align:left}
+.turno-caja.abierto{border-color:var(--good);background:var(--good-soft);color:var(--good)}
+.turno-caja.cerrado{border-color:var(--warn);background:var(--warn-soft);color:var(--text)}
+.turno-caja.bloquea{border-width:2px;font-weight:800}
+.turno-chip{display:none}
+body.modo-tablet .turno-chip:not([hidden]){display:inline-flex;align-items:center;gap:4px;min-height:44px;min-width:44px;padding:0 10px;border-radius:999px;border:1px solid var(--border);background:var(--surface);color:var(--text);font-size:13px;font-weight:700;white-space:nowrap;cursor:pointer}
+body.modo-tablet .turno-chip.abierto{border-color:var(--good);color:var(--good)}
+body.modo-tablet .turno-chip.cerrado{border-color:var(--warn);color:var(--warn)}
+@media (max-width:600px){ body.modo-tablet .turno-chip:not([hidden]){padding:0;justify-content:center} body.modo-tablet .turno-chip-texto{display:none} }
+.turno-aviso-modal{margin:0 0 10px;padding:8px 12px;border-radius:10px;background:var(--warn-soft);color:var(--text);font-weight:600}
+.turno-aviso-modal[hidden]{display:none}
+.turno-ok{margin:0 0 10px;font-weight:800;color:var(--good)}
+.turno-resumen{margin-bottom:10px}
+/* resumen y comprobante del turno: los montos no se parten ("Bs 50" en una línea) */
+.km-ventana .ci-fila b{white-space:nowrap}
+.km-ventana .ci-fila.largo b{white-space:normal}
+.km-ventana .ci-fila small{font-weight:400;color:var(--text-muted)}
+.turno-peligro{background:var(--bad);border-color:var(--bad)}
+.turno-tabla{width:100%;border-collapse:collapse;font-size:13.5px}
+.turno-tabla th{text-align:left;font-size:12px;text-transform:uppercase;color:var(--text-muted);padding:6px;border-bottom:1px solid var(--border)}
+.turno-tabla td{padding:8px 6px;border-bottom:1px solid var(--border);vertical-align:top}
+.turno-tabla .num{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.turno-tabla tr.turno-abierto td{background:var(--good-soft)}
+.turno-etiqueta{display:inline-block;padding:1px 6px;border-radius:6px;font-size:11px;font-weight:800;text-transform:uppercase}
+.turno-etiqueta.abierto{background:var(--good-soft);color:var(--good)}
+.turno-etiqueta.forzado{background:var(--bad-soft);color:var(--bad)}
+.turno-dif{font-weight:800}
+.turno-dif.ok{color:var(--good)}
+.turno-dif.sobra{color:var(--warn)}
+.turno-dif.falta{color:var(--bad)}
+.turno-forzar{min-height:40px;margin-top:4px;color:var(--bad)}
+.th-notas{overflow-wrap:anywhere}
+#turnoModalHistorial .modal{max-width:min(1100px, calc(96vw / var(--km-zoom, 1)))}
+#turnoHistLista{container-type:inline-size}
+@container (max-width:700px){
+  .turno-tabla thead{display:none}
+  .turno-tabla,.turno-tabla tbody{display:block}
+  .turno-tabla tr{display:grid;grid-template-columns:1fr 1fr;gap:2px 12px;padding:10px 4px;border-bottom:1px solid var(--border)}
+  .turno-tabla td{padding:0;border:0;text-align:left}
+  .turno-tabla .num{text-align:left}
+  .turno-tabla td::before{display:block;font-size:11px;text-transform:uppercase;color:var(--text-muted)}
+  .turno-tabla .th-abierto::before{content:"Abierto"} .turno-tabla .th-cerrado::before{content:"Cerrado"}
+  .turno-tabla .th-abrio::before{content:"Abrió"} .turno-tabla .th-cerro::before{content:"Cerró"}
+  .turno-tabla .th-inicial::before{content:"Inicial"} .turno-tabla .th-esperado::before{content:"Esperado"}
+  .turno-tabla .th-contado::before{content:"Contado"} .turno-tabla .th-dif::before{content:"Diferencia"}
+  .turno-tabla .th-notas{grid-column:1 / -1}
+}
+/* PIN: siempre encima de la ventana que lo pidió (p. ej. la del motivo de la anulación) */
+.modal-backdrop.pin-ventana{z-index:280} /* encima de #modalAnular (260) y del panel de Tamaño (270) */
+.pin-explica{margin:0 0 10px}
+.pin-campo{letter-spacing:.3em;font-size:20px}
+.pin-campo:disabled{opacity:.5}
+.pin-estado{font-weight:800;color:var(--warn)}
+.pin-estado.ok{color:var(--good)}
+.seguridad-fila{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin:6px 0}
+.seguridad-fila .btn{min-height:40px}
+.seguridad-acciones{border:1px solid var(--border);border-radius:10px;padding:8px 12px;margin:8px 0}
+.seguridad-acciones legend{font-weight:700;padding:0 4px}
+.seguridad-check{display:flex;align-items:center;gap:10px;min-height:40px;font-weight:600;cursor:pointer}
+.seguridad-check input{width:22px;height:22px;flex:0 0 auto}
+.seguridad-check input:disabled + *,.seguridad-check:has(input:disabled){opacity:.6;cursor:not-allowed}
+.seguridad-turnos{margin-top:6px}

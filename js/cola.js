@@ -170,7 +170,8 @@
     poner(cont, z.cabecera, `
         <b class="cola-titulo">En cola (${enCola.length})</b>
         <button type="button" class="cola-link" data-cola-entregadas aria-expanded="${verEntregadas}">Entregadas hoy (${entregadas.length})</button>
-        ${fallo ? '<span class="cola-fallo" role="status">⚠ Sin conexión: se muestra lo último</span>' : ''}`);
+        ${fallo ? '<span class="cola-fallo" role="status">⚠ Sin conexión: se muestra lo último</span>' : ''}
+        ${cont.id === 'cajaCola' && window.kmTurno ? window.kmTurno.htmlCola() : ''}`);
     poner(cont, z.deshacer, deshacer ? `<div class="cola-deshacer" role="status">Ticket ${esc(deshacer.numero)} entregado <button type="button" class="btn btn-ghost btn-sm" data-cola-deshacer>Deshacer</button></div>` : '');
     pintarFichas(cont, z.fichas, enCola);
     poner(cont, z.entregadas, verEntregadas ? entregadasHTML(entregadas) : '');
@@ -221,6 +222,7 @@
     if (el.hasAttribute('data-cola-entregadas')) return '[data-cola-entregadas]';
     if (el.hasAttribute('data-cola-cerrar')) return '[data-cola-cerrar]';
     if (el.hasAttribute('data-fila-cerrar')) return '[data-fila-cerrar]';
+    if (el.hasAttribute('data-turno-boton')) return '[data-turno-boton]';
     return null;
   }
   // la última entrega primero; las que no tienen hora real, al final (por hora de la venta)

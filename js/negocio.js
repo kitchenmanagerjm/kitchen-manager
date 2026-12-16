@@ -10,6 +10,8 @@
 //    de las fichas de la franja "En cola" (js/cola.js).
 //  - Último respaldo completo (ultimo_respaldo_en, compartido entre dispositivos; lo fija la
 //    función registrar_respaldo): recordatorio de respaldo (js/respaldo.js). Avisa con "km:negocio".
+//  - Seguridad de caja (turnos_obligatorios y pin_acciones: qué acciones piden el PIN de un
+//    administrador): js/turnos.js y js/pin.js.
 //  Se lee al iniciar sesión y se relee cada 5 minutos (así los demás equipos toman los cambios
 //  sin recargar); si la lectura falla, se usa la última copia o los valores por defecto.
 // =========================================================
@@ -25,7 +27,8 @@
   const CLAVE = 'km_negocio_v1';
   const TEXTOS = ['nombre', 'telefono', 'direccion', 'mensaje_pie'];
   const COLA = { cola_amarillo_min: COLA_AMARILLO_POR_DEFECTO, cola_rojo_min: COLA_ROJO_POR_DEFECTO, cola_encargo_aviso_min: COLA_AVISO_ENCARGO_POR_DEFECTO };
-  const COLUMNAS = TEXTOS.concat(Object.keys(COLA), ['ultimo_respaldo_en']).join(',');
+  const COLUMNAS = TEXTOS.concat(Object.keys(COLA), ['ultimo_respaldo_en', 'turnos_obligatorios', 'pin_acciones']).join(',');
+  const ACCIONES_CON_PIN = ['anular', 'anular_pago', 'reactivar'];
   const LIMITE_MS = 8000;
   const RELECTURA_MS = 5 * 60 * 1000;
 
@@ -48,6 +51,8 @@
     d.cola_rojo_min = ok ? r : COLA.cola_rojo_min;
     d.cola_encargo_aviso_min = ok ? e : COLA.cola_encargo_aviso_min;
     d.ultimo_respaldo_en = f && typeof f.ultimo_respaldo_en === 'string' && !isNaN(Date.parse(f.ultimo_respaldo_en)) ? f.ultimo_respaldo_en : null;
+    d.turnos_obligatorios = !!(f && f.turnos_obligatorios === true);
+    d.pin_acciones = f && Array.isArray(f.pin_acciones) ? ACCIONES_CON_PIN.filter(a => f.pin_acciones.includes(a)) : [];
     return d;
   }
   function leerCache() { try { return normalizar(JSON.parse(localStorage.getItem(CLAVE))); } catch (e) { return normalizar(null); } }
@@ -68,14 +73,17 @@
   const limitesDe = d => ({ amarillo: d.cola_amarillo_min, rojo: d.cola_rojo_min, avisoEncargo: d.cola_encargo_aviso_min });
 
   // ---------------- lectura y escritura (reutilizables) ----------------
+  // devuelve true si la lectura salió bien
   async function cargar() {
-    if (!sb() || !window.SUPABASE_USER_ID) return;
+    if (!sb() || !window.SUPABASE_USER_ID) return false;
     try {
       const { data, error } = await conLimite(sb().from('negocio_config').select(COLUMNAS).eq('id', true).maybeSingle());
       if (error) throw error;
       if (data) { leidoDeBase = true; aplicar(normalizar(data)); }
+      return !!data;
     } catch (err) {
       console.warn('No se pudo leer la configuración del negocio (se usa la última copia guardada):', err.message || err);
+      return false;
     }
   }
   function aplicar(nuevos) {
@@ -201,6 +209,10 @@
     ultimoRespaldo: () => ({ fecha: datos.ultimo_respaldo_en || null, deBase: leidoDeBase }),
     // después de registrar_respaldo: la fecha que devolvió la base
     fijarUltimoRespaldo(iso) { datos = { ...datos, ultimo_respaldo_en: iso }; leidoDeBase = true; guardarCache(); avisar(); },
+    // Seguridad de caja: si no se puede cobrar sin turno abierto y qué acciones piden PIN
+    turnosObligatorios: () => !!datos.turnos_obligatorios,
+    pinAcciones: () => datos.pin_acciones.slice(),
+    ACCIONES_CON_PIN: ACCIONES_CON_PIN.slice(),
   };
   pintarFormularios();
 })();

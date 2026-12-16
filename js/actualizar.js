@@ -88,6 +88,7 @@
         return false;
       } finally {
         if (window.kmCola) { window.kmCola.conexion(!sinConexion); window.kmCola.pintar(); }
+        if (window.kmTurno && !sinConexion) window.kmTurno.cargar(); // turno de caja (otro equipo pudo abrirlo o cerrarlo)
         if (o.completo) {
           EVENTOS.forEach(ev => window.removeEventListener(ev, alTocar, { capture: true }));
           if (!tocó && (window.scrollX !== x || window.scrollY !== y)) window.scrollTo(x, y); // sin mover la pantalla

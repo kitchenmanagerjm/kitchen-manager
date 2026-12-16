@@ -12,7 +12,18 @@
   // esto" en vez del texto técnico. kmTextoError(err) se usa en todos los mensajes de error.
   const RE_PERMISO = /permission denied|row-level security|insufficient[_ ]privilege|not authorized/i;
   window.kmEsErrorDePermiso = err => !!err && (err.code === '42501' || err.status === 403 || err.statusCode === '403' || RE_PERMISO.test(String((err && err.message) || err)));
-  window.kmTextoError = err => (window.kmEsErrorDePermiso(err) ? 'No tienes permiso para hacer esto' : ((err && err.message) || String(err)));
+  // Turnos de caja y PIN de administrador: la base los rechaza con estos textos (pueden venir con el
+  // código de permisos, por eso se miran antes): se muestran con un mensaje claro.
+  const RE_TURNO = /no hay un turno abierto/i;
+  const RE_PIN = /requiere el pin de un administrador/i;
+  const textoDe = err => String((err && err.message) || err || '');
+  window.kmEsErrorDeTurno = err => !!err && RE_TURNO.test(textoDe(err));
+  window.kmEsErrorDePin = err => !!err && RE_PIN.test(textoDe(err));
+  window.kmTextoError = err => {
+    if (window.kmEsErrorDeTurno(err)) return 'No hay un turno abierto. Abre el turno para cobrar.';
+    if (window.kmEsErrorDePin(err)) return 'Esta acción necesita la autorización (PIN) de un administrador.';
+    return window.kmEsErrorDePermiso(err) ? 'No tienes permiso para hacer esto' : textoDe(err);
+  };
   window.kmTextoTecnicoDePermiso = texto => RE_PERMISO.test(String(texto || ''));
   window.supabaseClient = supabase.createClient(
     'https://vuxrrrcpbrfquublnqon.supabase.co',

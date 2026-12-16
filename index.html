@@ -1548,6 +1548,26 @@
           <span class="config-negocio-estado" id="colaEstado" role="status" aria-live="polite"></span>
         </div>
       </section>
+      <!-- seguridad de caja (solo administrador): PIN de administrador, acciones que lo piden y turnos obligatorios (js/pin.js) -->
+      <section class="config-negocio" id="configSeguridad" hidden aria-labelledby="configSeguridadTitulo">
+        <h3 class="config-negocio-titulo" id="configSeguridadTitulo">Seguridad de caja</h3>
+        <div class="seguridad-fila">
+          <span>PIN de administrador: <b class="pin-estado" id="seguridadPinEstado">Consultando…</b></span>
+          <button type="button" class="btn btn-ghost" id="seguridadPinBoton">Crear PIN</button>
+        </div>
+        <p class="field-note">Con el PIN, un administrador autoriza en la sesión de un cajero las acciones que elijas abajo. El PIN no se guarda en este dispositivo.</p>
+        <fieldset class="seguridad-acciones">
+          <legend>Acciones que piden PIN de administrador</legend>
+          <label class="seguridad-check"><input type="checkbox" data-pin-accion="anular"> Anular una venta (también «Anular y rehacer»)</label>
+          <label class="seguridad-check"><input type="checkbox" data-pin-accion="anular_pago"> Anular un pago</label>
+          <label class="seguridad-check"><input type="checkbox" data-pin-accion="reactivar"> Reactivar una venta</label>
+          <p class="field-note" id="seguridadSinPin">Primero crea tu PIN.</p>
+        </fieldset>
+        <label class="seguridad-check seguridad-turnos"><input type="checkbox" id="seguridadTurnos" role="switch"> Turnos obligatorios (no se cobra sin turno abierto)</label>
+        <p class="field-note">Afecta a todos los dispositivos: sin un turno abierto, la Caja no deja cobrar.</p>
+        <div class="seguridad-fila"><button type="button" class="btn btn-ghost" data-turno-historial>🗂 Ver turnos de caja</button></div>
+        <span class="config-negocio-estado" id="seguridadEstado" role="status" aria-live="polite"></span>
+      </section>
       <div class="form-row">
         <label for="configAlCobrar">Al cobrar en la Caja (en este dispositivo)</label>
         <select id="configAlCobrar"><option value="mostrar">Mostrar la nota</option><option value="preguntar">Preguntar</option><option value="ocultar">No mostrar</option></select>
@@ -1633,6 +1653,8 @@
 <script src="js/roles.js"></script>
 <script src="js/negocio.js"></script>
 <script src="js/cola.js"></script>
+<script src="js/pin.js"></script>
+<script src="js/turnos.js"></script>
 <script src="js/actualizar.js"></script>
 <script src="js/respaldo.js"></script>
 <script src="js/menu-tablet.js"></script>

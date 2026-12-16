@@ -90,5 +90,43 @@
   ['resize', 'orientationchange'].forEach(ev => window.addEventListener(ev, () => { if (diagActivo) pintarDiag(); }));
   if (window.visualViewport) window.visualViewport.addEventListener('resize', () => { if (diagActivo) pintarDiag(); });
 
-  window.kmVentanas = { diagnostico: mostrarDiag, revisarFondo };
+  // ventana nueva con el mismo armado de las demás (encabezado con ✕, cuerpo y pie fijos; fuera del
+  // zoom, con el alto del área visible real). Se cierra con ✕, con los botones [data-ventana-cerrar],
+  // con Escape y tocando fuera (salvo opciones.sinCerrarFuera). opciones.alCerrar() se llama siempre.
+  const pila = []; // ventanas creadas acá que están abiertas, en el orden en que se abrieron
+  document.addEventListener('keydown', e => {
+    if (e.key !== 'Escape') return;
+    const v = pila.filter(x => !x.el.hidden).pop();
+    if (!v) return;
+    e.stopPropagation();
+    v.cerrar();
+  });
+  function crear(id, titulo, cuerpo, pie, opciones) {
+    const o = opciones || {};
+    const m = document.createElement('div');
+    m.className = 'modal-backdrop caja-modal km-ventana' + (o.clase ? ' ' + o.clase : ''); // mismo aspecto que las ventanas de la Caja
+    m.id = id;
+    m.hidden = true;
+    m.innerHTML = `
+      <div class="modal ${o.grande ? 'modal-lg' : ''}" role="dialog" aria-modal="true" aria-labelledby="${id}Titulo">
+        <div class="modal-header">
+          <h2 id="${id}Titulo">${titulo}</h2>
+          <button type="button" class="btn btn-ghost btn-sm caja-cerrar" data-ventana-cerrar aria-label="Cerrar">✕</button>
+        </div>
+        <div class="caja-modal-cuerpo">${cuerpo}</div>
+        ${pie ? `<div class="modal-footer caja-modal-pie">${pie}</div>` : ''}
+      </div>`;
+    document.body.appendChild(m);
+    const v = { el: m };
+    const quitar = () => { const i = pila.indexOf(v); if (i >= 0) pila.splice(i, 1); };
+    v.cerrar = () => { quitar(); if (m.hidden) return; m.hidden = true; if (o.alCerrar) o.alCerrar(); };
+    v.abrir = () => { quitar(); pila.push(v); m.hidden = false; };
+    v.abierta = () => !m.hidden;
+    m.addEventListener('click', e => {
+      if (e.target.closest('[data-ventana-cerrar]') || (e.target === m && !o.sinCerrarFuera)) v.cerrar();
+    });
+    return v;
+  }
+
+  window.kmVentanas = { diagnostico: mostrarDiag, revisarFondo, crear };
 })();
