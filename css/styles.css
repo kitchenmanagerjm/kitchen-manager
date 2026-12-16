@@ -63,7 +63,7 @@ body{
   font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
   background-color:var(--bg);
   color:var(--text);
-  min-height:calc(100vh / var(--km-zoom,1));
+  min-height:100vh; /* el <body> no lleva el zoom del control de Tamaño (lo llevan sus hijos: ver js/tamano.js) */
   position:relative;
 }
 #fondoCapa{
@@ -1544,7 +1544,7 @@ body.modo-tablet .tab-btn{min-height:48px;height:100%;padding:0 12px;font-size:1
 body.modo-tablet main{padding:8px 10px 0}
 
 /* ---- Caja: dos columnas fijas que ocupan el alto disponible, sin scroll de la página ---- */
-body.modo-tablet:has(#view-caja.active){overflow:hidden;height:calc(var(--km-alto,100dvh) / var(--km-zoom,1))}
+body.modo-tablet:has(#view-caja.active){overflow:hidden;height:var(--km-alto,100dvh)}
 body.modo-tablet:has(#view-caja.active) main{margin-bottom:0}
 body.modo-tablet #view-caja.active{display:flex;flex-direction:column;gap:8px;padding-bottom:0;
   height:calc(calc(var(--km-alto,100dvh) / var(--km-zoom,1)) - var(--km-barra) - max(9px, calc(9px / var(--km-zoom,1))) - env(safe-area-inset-top, 0px));overflow:hidden}
@@ -1790,24 +1790,44 @@ html.km-barra-apretada body.modo-tablet .btn-modo-tablet::before{content:"📱";
    -webkit-fill-available y 100dvh. Cada ventana es una sola zona que se desplaza, con el encabezado
    (y su ✕) y el pie (Cerrar / Listo / Guardar) fijos; el fondo no se mueve mientras está abierta.
    ========================================================= */
+/* El zoom del control de Tamaño va en los hijos del <body> (barra, pestañas, contenido, avisos), NO en
+   las ventanas ni en los paneles flotantes: en Safari, position:fixed dentro de un elemento con zoom
+   calcula mal el alto y la posición. */
+html.km-con-zoom body > :not(.modal-backdrop):not(.tamano-panel):not(.diag-panel):not(script){zoom:var(--km-zoom,1)}
 .modal-backdrop{
-  bottom:auto;height:100vh;height:-webkit-fill-available;height:100dvh;
-  height:calc(var(--km-alto, 100dvh) / var(--km-zoom, 1));
+  position:fixed;top:0;left:0;right:0;bottom:auto;
+  height:100vh;height:-webkit-fill-available;height:100dvh;height:var(--km-alto, 100dvh);
   overflow:hidden;overscroll-behavior:contain;padding:24px 32px;align-items:center;
+  --km-margen-ventana:48px;
 }
-.modal{max-height:100%;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain}
+/* la caja de la ventana (no fija) sí sigue el tamaño elegido; su alto máximo, en px reales */
+.modal{
+  zoom:var(--km-zoom,1);
+  max-height:calc((var(--km-alto, 100dvh) - var(--km-margen-ventana) - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)) / var(--km-zoom, 1));
+  overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;
+}
 .modal > .modal-header{position:sticky;top:0;z-index:2;background:var(--surface);border-radius:14px 14px 0 0}
 .modal .modal-footer,.modal .caja-modal-pie{position:sticky;bottom:0;z-index:2;background:var(--surface)}
 .modal form .modal-footer{margin:0 -20px -18px;padding:12px 20px 18px;border-top:1px solid var(--border)}
 .modal .caja-modal-pie{padding-top:12px;border-top:1px solid var(--border);border-radius:0 0 14px 14px}
 /* una sola zona que se desplaza (la ventana): sin desplazamientos anidados */
 .modal .caja-modal-cuerpo,.modal .prod-modal-cuerpo,.modal .ayuda-contenido{max-height:none;overflow:visible}
-html:has(.modal-backdrop:not([hidden])),html:has(.modal-backdrop:not([hidden])) body{overflow:hidden}
-@media (max-width:760px){ .modal-backdrop{padding:12px} }
+/* fondo bloqueado mientras hay una ventana abierta (js/ventanas.js pone la clase y restaura la posición) */
+html.km-ventana-abierta,html.km-ventana-abierta body,html:has(.modal-backdrop:not([hidden])),html:has(.modal-backdrop:not([hidden])) body{overflow:hidden}
+@media (max-width:760px){ .modal-backdrop{padding:12px;--km-margen-ventana:24px} }
+/* diagnóstico de pantalla (js/ventanas.js): fuera del zoom, arriba de todo */
+.diag-panel{position:fixed;left:8px;bottom:8px;z-index:400;width:min(380px, calc(100vw - 16px));padding:10px 12px;border-radius:12px;
+  background:rgba(20,20,20,.92);color:#fff;font:12.5px/1.35 -apple-system,"Segoe UI",Roboto,Arial,sans-serif;box-shadow:0 8px 24px rgba(0,0,0,.35)}
+.diag-panel[hidden]{display:none}
+.diag-cab{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px}
+.diag-cerrar{min-width:44px;min-height:44px;border:0;border-radius:10px;background:rgba(255,255,255,.15);color:#fff;font-size:18px}
+.diag-cuerpo div{display:flex;justify-content:space-between;gap:10px;padding:2px 0;border-bottom:1px solid rgba(255,255,255,.1)}
+.diag-cuerpo span{color:#bbb}
+.diag-mal{color:#ff8a80}
 /* iOS no agranda la letra por su cuenta ("text autosizing"): al achicar la interfaz el diseño queda más
    ancho y Safari inflaba algunos bloques de texto, que dejaban de acompañar la escala */
 html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
-@media print{ html{zoom:1!important} }
+@media print{ html{zoom:1!important} html body > *,.modal{zoom:1!important} }
 
 /* =========================================================
    ANULAR VENTAS E HISTORIAL DE LA CAJA (js/caja.js, js/cola.js)

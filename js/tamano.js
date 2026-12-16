@@ -1,7 +1,10 @@
 // =========================================================
 //  TAMAÑO DE LA INTERFAZ (preferencia de este dispositivo) — window.kmTamano
-//  Una escala de 50 % a 130 % que agranda o achica TODA la app con `zoom` sobre <html>: barra,
-//  pestañas, botones, Caja, ventanas y tablas. Se eligió zoom y no rem porque los estilos están en
+//  Una escala de 50 % a 130 % que agranda o achica TODA la app con `zoom`: barra, pestañas, botones,
+//  Caja, ventanas y tablas. El zoom NO va en <html> sino en cada hijo del <body> (clase km-con-zoom en
+//  <html>, ver styles.css), menos las ventanas y los paneles flotantes: en Safari, position:fixed dentro
+//  de un elemento con zoom calcula mal el alto y la posición. La caja interior de cada ventana sí lleva
+//  el zoom (no es fija), así el contenido de las ventanas también sigue el tamaño elegido. Se eligió zoom y no rem porque los estilos están en
 //  px (cambiar todo a rem sería reescribir la hoja entera); zoom escala todo por igual, incluso lo
 //  que no tiene estilos propios. Lo que zoom no resuelve solo, se compensa:
 //   - las medidas de la pantalla (vh, dvh, vw y --km-alto) se dividen por --km-zoom en el CSS,
@@ -13,8 +16,8 @@
 //  conserva js/limpieza-local.js). Sin localStorage, funciona igual sin guardar.
 //
 //  EL CONTROL es un panel flotante (#tamanoPanel, position:fixed, colgado del <body>) que NO se
-//  escala: lleva el zoom inverso (1 / escala), así mide y queda siempre igual en pantalla mientras
-//  se arrastra la barra; solo cambia lo de atrás. Se abre con cualquier botón [data-tamano-abrir]
+//  escala (queda fuera del zoom), así mide y queda siempre igual en pantalla mientras se arrastra la
+//  barra; solo cambia lo de atrás. Se abre con cualquier botón [data-tamano-abrir]
 //  ("Aa" de la Caja, "Aa" de la barra del modo tablet y Configuración) y se cierra con "Listo",
 //  tocando afuera o con Esc. Mientras se arrastra, el porcentaje cambia en vivo y el zoom se aplica
 //  con un pequeño retardo (y al soltar).
@@ -38,7 +41,8 @@
     if (valor === NORMAL || !document.body) { factor = 1; return; }
     const d = document.createElement('div');
     d.style.cssText = 'position:absolute;left:0;top:0;width:100px;height:1px;visibility:hidden;pointer-events:none';
-    document.body.appendChild(d);
+    // se mide dentro del contenido escalado (el <body> no lleva zoom)
+    (document.querySelector('main') || document.body).appendChild(d);
     const f = d.getBoundingClientRect().width / 100;
     d.remove();
     factor = f > 0.5 && f < 2 ? f : 1;
@@ -81,13 +85,11 @@
     const cambio = nuevo !== valor;
     valor = nuevo;
     if (valor === NORMAL) {
-      raiz.style.removeProperty('zoom');
+      raiz.classList.remove('km-con-zoom');
       raiz.style.removeProperty('--km-zoom');
-      panel.style.removeProperty('zoom');
     } else {
-      raiz.style.zoom = String(valor / 100);
       raiz.style.setProperty('--km-zoom', String(valor / 100));
-      panel.style.zoom = String(100 / valor); // el panel no se escala: queda igual en pantalla
+      raiz.classList.add('km-con-zoom'); // el zoom lo ponen los hijos del <body> (styles.css)
     }
     raiz.classList.toggle('km-zoom-reducido', valor < NORMAL);
     medirFactor();
