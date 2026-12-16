@@ -6,7 +6,7 @@
 //    posición. La caja interior (.modal) sí sigue el tamaño elegido.
 //  - Mientras hay una ventana abierta, el fondo queda bloqueado (clase km-ventana-abierta: overflow
 //    hidden) y al cerrar se restaura la posición de desplazamiento.
-//  - Diagnóstico: tocar 5 veces el nombre "Kitchen Manager" de la barra (o abrir con ?diag=1) muestra
+//  - Diagnóstico: tocar 5 veces el logo o el nombre "Kitchen Manager" de la barra (o abrir con ?diag=1) muestra
 //    los números de la pantalla y de la ventana abierta, para sacar una captura desde el iPad. No
 //    guarda ni envía nada.
 // =========================================================
@@ -77,10 +77,10 @@
     clearInterval(reloj);
     if (si) { pintarDiag(); reloj = setInterval(pintarDiag, 500); }
   }
-  // 5 toques seguidos (en menos de 3 s) sobre el nombre de la app
+  // 5 toques seguidos (en menos de 3 s) sobre el logo o el nombre de la app (en modo tablet solo se ve el logo)
   let toques = [];
   document.addEventListener('click', e => {
-    const t = e.target.closest && e.target.closest('#topbarNombre');
+    const t = e.target.closest && e.target.closest('#topbarNombre, #topbarIcono');
     if (!t) return;
     const ahora = Date.now();
     toques = toques.filter(x => ahora - x < 3000).concat(ahora);

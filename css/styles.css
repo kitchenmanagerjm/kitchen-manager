@@ -1758,9 +1758,12 @@ body.modo-tablet .btn-tamano-tablet{min-height:44px;min-width:48px;padding:0 8px
 body:not(.modo-tablet) #btnTemaTablet{display:none!important}
 body.modo-tablet .btn-tema-tablet{min-height:44px;min-width:48px;padding:0 10px;justify-content:center;white-space:nowrap;font-weight:700}
 body.modo-tablet .btn-tema-tablet .tema-icono{font-size:17px}
-/* sin lugar (barra apretada o pantalla angosta): solo el ícono */
-html.km-barra-apretada body.modo-tablet .btn-tema-tablet .tema-texto{display:none}
-@media (max-width:1000px){ body.modo-tablet .btn-tema-tablet .tema-texto{display:none} }
+/* compacto: solo el ícono (☀ / 🌙 / 🖥); el nombre del tema queda en su etiqueta accesible */
+body.modo-tablet .btn-tema-tablet .tema-texto{display:none}
+/* barra del modo tablet más simple: solo el logo (sin el texto "Kitchen Manager") y un único "Aa", el de
+   la barra (el de la fila de la Caja se oculta; la fila gana ese lugar) */
+body.modo-tablet .topbar-brand h1{display:none}
+body.modo-tablet #cajaTamanoAa{display:none!important}
 @media (max-width:1000px){ #cajaProductos{--km-caja-base:130px} }
 /* celular (modo normal): a 100 % siguen siendo 2 columnas */
 @media (max-width:760px){
