@@ -1529,7 +1529,7 @@ body.modo-tablet .topbar-brand h1{font-size:15px;white-space:nowrap}
 body.modo-tablet #topbarSubtitulo,body.modo-tablet #btnConfiguracion{display:none}
 body.modo-tablet .topbar-right{flex:0 0 auto}
 body.modo-tablet .topbar-actions{gap:6px;flex-wrap:nowrap}
-body.modo-tablet .topbar-actions > :not(.cuenta-icono-wrap):not(.btn-modo-tablet):not(.btn-actualizar):not(.btn-recargar-app):not(.btn-respaldo-tablet):not(.btn-tamano-tablet):not(.btn-tema-tablet){display:none!important}
+body.modo-tablet .topbar-actions > :not(.cuenta-icono-wrap):not(.btn-menu-tablet){display:none!important} /* modo tablet: solo ⚙ (menú) y avatar; lo demás va en el menú (js/menu-tablet.js) */
 body.modo-tablet .avatar-etiqueta{display:none}
 body.modo-tablet .btn-modo-tablet{min-height:44px;padding:0 10px;font-size:13px}
 body.modo-tablet .btn-avatar{width:44px;height:44px}
@@ -1803,7 +1803,7 @@ html.km-barra-apretada body.modo-tablet .btn-modo-tablet::before{content:"📱";
 /* El zoom del control de Tamaño va en los hijos del <body> (barra, pestañas, contenido, avisos), NO en
    las ventanas ni en los paneles flotantes: en Safari, position:fixed dentro de un elemento con zoom
    calcula mal el alto y la posición. */
-html.km-con-zoom body > :not(.modal-backdrop):not(.tamano-panel):not(.diag-panel):not(script){zoom:var(--km-zoom,1)}
+html.km-con-zoom body > :not(.modal-backdrop):not(.tamano-panel):not(.diag-panel):not(.menu-tablet):not(script){zoom:var(--km-zoom,1)}
 .modal-backdrop{
   position:fixed;top:0;left:0;right:0;bottom:auto;
   height:100vh;height:-webkit-fill-available;height:100dvh;height:var(--km-alto, 100dvh);
@@ -1834,6 +1834,27 @@ html.km-ventana-abierta,html.km-ventana-abierta body,html:has(.modal-backdrop:no
 .diag-cuerpo div{display:flex;justify-content:space-between;gap:10px;padding:2px 0;border-bottom:1px solid rgba(255,255,255,.1)}
 .diag-cuerpo span{color:#bbb}
 .diag-mal{color:#ff8a80}
+/* =========================================================
+   MENÚ ⚙ DEL MODO TABLET (js/menu-tablet.js): Actualizar, Recargar, Tamaño, Tema, Respaldo, Modo tablet
+   y Configuración. Panel fijo fuera del zoom (como las ventanas), ítems de 48 px, desplazamiento interno.
+   ========================================================= */
+body:not(.modo-tablet) #btnMenuTablet,body:not(.modo-tablet) #menuTablet{display:none!important}
+body.modo-tablet .btn-menu-tablet{position:relative;min-height:44px;min-width:48px;padding:0 10px;justify-content:center;font-size:20px;line-height:1}
+body.modo-tablet .btn-menu-tablet[aria-expanded="true"]{background:var(--accent-soft);border-color:var(--accent)}
+.menu-tablet-alerta{position:absolute;top:5px;right:5px;width:11px;height:11px;border-radius:50%;background:var(--bad);box-shadow:0 0 0 2px var(--surface)}
+.menu-tablet-alerta[hidden]{display:none}
+.menu-tablet{position:fixed;z-index:265;width:300px;max-width:calc(100vw - 16px);overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;
+  display:flex;flex-direction:column;gap:2px;padding:6px;border-radius:14px;font-size:15px;
+  background:var(--surface);color:var(--text);border:1px solid var(--border);box-shadow:0 16px 40px rgba(0,0,0,.28)}
+.menu-tablet[hidden]{display:none}
+.menu-tablet-item{display:flex;align-items:center;gap:12px;min-height:48px;padding:6px 12px;border:0;border-radius:10px;background:none;color:var(--text);font:inherit;text-align:left;cursor:pointer;flex:0 0 auto}
+.menu-tablet-item[hidden]{display:none}
+.menu-tablet-item:active,.menu-tablet-item:focus-visible,.menu-tablet-item:hover{background:var(--accent-soft)}
+.menu-tablet-icono{width:30px;text-align:center;font-size:18px;font-weight:800;flex:0 0 auto}
+.menu-tablet-texto{flex:1 1 auto;font-weight:600}
+.menu-tablet-estado{font-size:12px;color:var(--text-muted);white-space:nowrap}
+.menu-tablet-item.sin-conexion .menu-tablet-estado{color:var(--bad);font-weight:700}
+html.km-menu-abierto,html.km-menu-abierto body{overflow:hidden}
 /* iOS no agranda la letra por su cuenta ("text autosizing"): al achicar la interfaz el diseño queda más
    ancho y Safari inflaba algunos bloques de texto, que dejaban de acompañar la escala */
 html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
