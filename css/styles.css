@@ -1779,3 +1779,37 @@ html.km-barra-apretada body.modo-tablet .btn-modo-tablet::before{content:"📱";
    ancho y Safari inflaba algunos bloques de texto, que dejaban de acompañar la escala */
 html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 @media print{ html{zoom:1!important} }
+
+/* =========================================================
+   ANULAR VENTAS E HISTORIAL DE LA CAJA (js/caja.js, js/cola.js)
+   ========================================================= */
+/* la ventana del motivo se abre también desde las ventanas de la Caja: va por encima */
+#modalAnular{z-index:260}
+/* fila de la Caja con "Historial": entre 761 y 1000 px (tablet en modo normal) los botones se ajustan un
+   poco para seguir en una sola línea (si se parte, empuja el panel del pedido y el Total sale de la pantalla) */
+@media (min-width:761px) and (max-width:1000px){
+  body:not(.modo-tablet) .caja-toolbar{gap:8px}
+  body:not(.modo-tablet) .caja-toolbar .caja-btn-tactil{padding-left:10px;padding-right:10px}
+}
+.pedidos-incluir-local{display:inline-flex;align-items:center;gap:6px;font-size:13.5px;font-weight:600;color:var(--text);cursor:pointer;min-height:38px}
+.pedidos-incluir-local input{width:18px;height:18px;accent-color:var(--accent)}
+body.modo-tablet .pedidos-incluir-local{min-height:48px}
+.caja-historial-filtros{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.caja-historial-filtros .btn[aria-pressed="true"]{background:var(--accent-soft);border-color:var(--accent);color:var(--accent-dark)}
+.caja-historial-rango{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.caja-historial-rango[hidden]{display:none}
+.caja-historial-rango label{display:flex;align-items:center;gap:6px;font-size:13.5px;font-weight:600}
+.caja-historial-rango input{min-height:44px;padding:4px 8px;border:1px solid var(--border);border-radius:8px;background:var(--surface);color:var(--text)}
+.caja-historial-totales{display:flex;flex-wrap:wrap;gap:6px 16px;padding:8px 12px;border-radius:10px;background:var(--surface-alt);border:1px solid var(--border);font-size:14px}
+.caja-historial-totales b{font-variant-numeric:tabular-nums}
+.caja-historial-tabla{width:100%;border-collapse:collapse;font-size:14px}
+.caja-historial-tabla th{text-align:left;font-size:12px;text-transform:uppercase;color:var(--text-muted);padding:6px 6px;border-bottom:1px solid var(--border)}
+.caja-historial-tabla td{padding:8px 6px;border-bottom:1px solid var(--border);vertical-align:top}
+.caja-historial-tabla .num{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.caja-historial-tabla .acciones{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end}
+.caja-historial-tabla .acciones .btn{min-height:40px}
+body.modo-tablet .caja-historial-tabla .acciones .btn{min-height:48px}
+.caja-historial-tabla tr.anulada .tachar{text-decoration:line-through;color:var(--text-muted)}
+.caja-historial-motivo{display:block;margin-top:2px;font-size:12.5px;color:var(--bad)}
+.cola-anular{color:var(--bad)}
+.cola-tabla .col-actions{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end}

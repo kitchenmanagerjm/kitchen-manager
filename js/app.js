@@ -4797,6 +4797,9 @@
   // la lista de "Pedidos y eventos" no incluye las ventas del local (Caja): esas se ven en el
   // Cierre del día de la Caja
   function pedidosYEventos() { return pedidos.filter(p => !p.esMostrador); }
+  // interruptor "Incluir ventas del local" (apagado por defecto): la tabla muestra también las ventas de la Caja
+  let incluirVentasLocal = false;
+  const pedidosDeLaTabla = () => (incluirVentasLocal ? pedidos : pedidosYEventos());
   let soloPendientesCobro = false;
 
   function poblarFiltroEvento() {
@@ -4818,7 +4821,7 @@
     const btnPend = document.getElementById('btnPendientesCobro');
     btnPend.classList.toggle('activo', soloPendientesCobro);
     btnPend.setAttribute('aria-pressed', soloPendientesCobro ? 'true' : 'false');
-    const filtrados = pedidosYEventos().filter(p => {
+    const filtrados = pedidosDeLaTabla().filter(p => {
       if (evento && p.jornadaId !== evento) return false;
       if (desde && p.fechaEntrega < desde) return false;
       if (hasta && p.fechaEntrega > hasta) return false;
@@ -4875,7 +4878,7 @@
     }).join('');
 
     emptyPedidos.hidden = filtrados.length !== 0;
-    emptyPedidos.textContent = pedidosYEventos().length === 0
+    emptyPedidos.textContent = pedidosDeLaTabla().length === 0
       ? 'No hay pedidos registrados todavía. Crea el primero con "+ Nuevo pedido".'
       : 'No hay pedidos que coincidan con la búsqueda o los filtros.';
     renderStatsPedidos(filtrados, desde, hasta);
@@ -4899,6 +4902,7 @@
 
   // ---------------- filtros de pago y evento ----------------
   document.getElementById('pedidosFiltroPago').addEventListener('change', renderPedidos);
+  document.getElementById('pedidosIncluirLocal').addEventListener('change', e => { incluirVentasLocal = e.target.checked; renderPedidos(); });
   document.getElementById('pedidosFiltroEvento').addEventListener('change', renderPedidos);
   document.getElementById('btnPendientesCobro').addEventListener('click', () => {
     soloPendientesCobro = !soloPendientesCobro;
@@ -5068,15 +5072,25 @@
     renderJornadas();
     renderStatsFinanzas();
   }
-  function anularPedido(id) {
+  // avisa a la Caja (cola, historial) que un pedido cambió de estado
+  function avisarCambioPedidos() { document.dispatchEvent(new CustomEvent('km:pedidos')); }
+  // opciones (Caja): { titulo, boton, aviso, nota (HTML), alAnular(id) }
+  function anularPedido(id, opciones) {
+    const o = opciones || {};
     const p = pedidos.find(x => x.id === id);
-    if (!p || p.cancelado || !tienePermiso('anular')) return;
+    if (!p || p.cancelado || !tienePermiso('anular')) return false;
+    const venta = !!p.esMostrador;
+    const ticket = venta && p.numeroNota ? `N.° ${p.numeroNota}` : `#${p.numeroPedido || '—'}`;
+    const pagado = estadoPagoPedido(p, calcPedido(p).total).pagado;
+    const avisoPagos = pagado > 0.004 ? `<br><b>Tiene pagos por ${money(pagado)}: dejarán de contar</b> en el Cierre del día y en los totales.` : '';
     pedirMotivoAnulacion({
-      titulo: `Anular pedido #${p.numeroPedido || '—'}`,
-      resumen: `Pedido de <b>${esc(clienteDePedido(p).nombre)}</b> por <b>${money(calcPedido(p).total)}</b>.<br>El pedido no se borra: queda marcado como ANULADO, deja de contar en los totales y saldos, y se guarda quién lo anuló.`,
-      boton: 'Anular pedido',
-      aviso: 'Pedido anulado',
-      error: 'No se pudo anular el pedido',
+      titulo: o.titulo || (venta ? `Anular venta ${ticket}` : `Anular pedido #${p.numeroPedido || '—'}`),
+      resumen: venta
+        ? `Venta ${ticket} de <b>${esc(clienteDePedido(p).nombre)}</b> por <b>${money(calcPedido(p).total)}</b>.<br>La venta no se borra: queda como ANULADA con su número (que no se vuelve a usar), deja de contar en el Cierre del día y se guarda quién la anuló.${avisoPagos}${o.nota ? '<br>' + o.nota : ''}`
+        : `Pedido de <b>${esc(clienteDePedido(p).nombre)}</b> por <b>${money(calcPedido(p).total)}</b>.<br>El pedido no se borra: queda marcado como ANULADO, deja de contar en los totales y saldos, y se guarda quién lo anuló.${avisoPagos}${o.nota ? '<br>' + o.nota : ''}`,
+      boton: o.boton || (venta ? 'Anular venta' : 'Anular pedido'),
+      aviso: o.aviso || (venta ? `Venta ${ticket} anulada` : 'Pedido anulado'),
+      error: venta ? 'No se pudo anular la venta' : 'No se pudo anular el pedido',
       ejecutar: async motivo => {
         if (esUuid(id)) {
           const { error } = await window.supabaseClient.rpc('anular_pedido', { p_id: id, p_motivo: motivo });
@@ -5087,14 +5101,19 @@
         p.anuladoAt = new Date().toISOString();
         p.anuladoPor = window.SUPABASE_USER_ID || null;
         refrescarTrasCambioDePedido();
+        avisarCambioPedidos();
+        if (o.alAnular) o.alAnular(p.id);
       },
     });
+    return true;
   }
   async function reactivarPedido(id) {
     const p = pedidos.find(x => x.id === id);
     if (!p || !p.cancelado) return;
     if (!tienePermiso('reactivar')) { showToast('Solo el administrador puede reactivar un pedido anulado.'); return; }
-    if (!confirm(`¿Reactivar el pedido de "${clienteDePedido(p).nombre}"? Volverá a contar en los totales y saldos.`)) return;
+    if (!confirm(p.esMostrador
+      ? `¿Reactivar la venta ${p.numeroNota ? 'N.° ' + p.numeroNota : '#' + (p.numeroPedido || '—')}? Volverá a contar en el Cierre del día y en los totales.`
+      : `¿Reactivar el pedido de "${clienteDePedido(p).nombre}"? Volverá a contar en los totales y saldos.`)) return;
     if (esUuid(id)) {
       try {
         const { error } = await window.supabaseClient.rpc('reactivar_pedido', { p_id: id });
@@ -5110,7 +5129,8 @@
     p.anuladoAt = null;
     p.anuladoPor = null;
     refrescarTrasCambioDePedido();
-    showToast('Pedido reactivado');
+    avisarCambioPedidos();
+    showToast(p.esMostrador ? 'Venta reactivada' : 'Pedido reactivado');
   }
 
   async function deletePedido(id) {
@@ -10613,6 +10633,18 @@
     nombresClientes() { return clientes.map(c => c.nombre); },
     pedido(id) { const p = pedidos.find(x => x.id === id); return p ? datosPedidoParaCaja(p) : null; },
     pedidosDeFecha(fecha) { return pedidos.filter(p => p.fechaEntrega === fecha).map(datosPedidoParaCaja); },
+    // Historial de la Caja: ventas del local (es_mostrador) con fecha local entre desde y hasta,
+    // también las anuladas (con motivo y quién), lo pagado por forma (sin pagos anulados)
+    ventasDelLocal(desde, hasta) {
+      return pedidos.filter(p => p.esMostrador && p.fechaEntrega >= desde && p.fechaEntrega <= hasta).map(p => {
+        const porForma = { efectivo: 0, deposito: 0 };
+        pagosDePedido(p.id).forEach(pg => { porForma[pg.forma === 'deposito' ? 'deposito' : 'efectivo'] += Number(pg.monto) || 0; });
+        return { ...datosPedidoParaCaja(p), porForma, anuladoPor: p.anuladoPor ? nombreQuienRegistro(p.anuladoPor) : '', anuladoAt: p.anuladoAt || null };
+      }).sort((a, b) => `${b.fechaEntrega} ${b.horaEntrega}`.localeCompare(`${a.fechaEntrega} ${a.horaEntrega}`) || (b.numeroNota || 0) - (a.numeroNota || 0));
+    },
+    // anular con el motivo obligatorio (misma ventana y función anular_pedido); reactivar: solo administrador
+    anularPedido(id, opciones) { return anularPedido(id, opciones); },
+    reactivarPedido(id) { return reactivarPedido(id); },
     // la Caja es la única vía de venta del local: abre el mismo formulario (venta con fecha y hora de ahora)
     abrirVentaLocal() { openPedidoModal(null, true); },
     // cobra con registrar_pago_pedido (el disparador de la base marca "pagado" cuando corresponde)

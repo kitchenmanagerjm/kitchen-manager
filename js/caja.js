@@ -129,6 +129,7 @@
       <button type="button" class="btn btn-ghost caja-btn-tactil" id="cajaBtnPrecios">🔍 Consultar precios</button>
       <button type="button" class="btn btn-ghost caja-btn-tactil" id="cajaBtnElegir">✅ Elegir productos</button>
       <button type="button" class="btn btn-ghost caja-btn-tactil" id="cajaBtnCierre">📊 Cierre del día</button>
+      <button type="button" class="btn btn-ghost caja-btn-tactil" id="cajaBtnHistorial">🧾 Historial</button>
       <!-- tamaño de toda la interfaz: "Aa" abre el panel flotante de js/tamano.js (que no se escala) -->
       <button type="button" class="btn btn-ghost caja-btn-tactil caja-tamano-aa" id="cajaTamanoAa" data-tamano-abrir aria-expanded="false" aria-controls="tamanoPanel" title="Tamaño de la interfaz">Aa</button>
     </div>
@@ -261,6 +262,19 @@
     `<button type="button" class="btn btn-ghost caja-btn-tactil" id="cajaCierreA4">🖨 Imprimir A4</button>
      <button type="button" class="btn btn-ghost caja-btn-tactil" id="cajaCierreTicket">🧾 Ticket 80 mm</button>
      <button type="button" class="btn btn-primary caja-btn-tactil" data-caja-cerrar="cajaModalCierre">Cerrar</button>`, true);
+  crearModal('cajaModalHistorial', '🧾 Historial de ventas del local', `
+      <div class="caja-historial-filtros" role="group" aria-label="Período">
+        <button type="button" class="btn btn-ghost caja-btn-tactil" data-hist-periodo="hoy" aria-pressed="true">Hoy</button>
+        <button type="button" class="btn btn-ghost caja-btn-tactil" data-hist-periodo="ayer" aria-pressed="false">Ayer</button>
+        <button type="button" class="btn btn-ghost caja-btn-tactil" data-hist-periodo="rango" aria-pressed="false">Rango de fechas</button>
+        <span class="caja-historial-rango" id="cajaHistRango" hidden>
+          <label>Desde <input type="date" id="cajaHistDesde"></label>
+          <label>Hasta <input type="date" id="cajaHistHasta"></label>
+        </span>
+      </div>
+      <div class="caja-historial-totales" id="cajaHistorialTotales"></div>
+      <div id="cajaHistorialLista"></div>`,
+    `<button type="button" class="btn btn-primary caja-btn-tactil" data-caja-cerrar="cajaModalHistorial">Cerrar</button>`, true);
 
   crearModal('cajaModalDuplicados', '🧩 Insumos con nombre parecido', `
       <p class="field-note">Revisión de solo lectura: compara insumos que podrían ser el mismo. Marca con cuál te quedarías; por ahora no se fusiona ni se borra nada.</p>
@@ -1473,6 +1487,134 @@
   document.getElementById('cajaCierreA4').addEventListener('click', () => imprimirCierre('a4'));
   document.getElementById('cajaCierreTicket').addEventListener('click', () => imprimirCierre('ticket'));
 
+  // ---------------- historial de ventas del local ----------------
+  //  Ventas de la Caja (es_mostrador) de Hoy, Ayer o un rango de fechas (fecha local, nunca UTC).
+  //  Las anuladas quedan tachadas con su número de ticket (que no se vuelve a usar), el motivo y
+  //  quién la anuló; los totales por forma de pago no las cuentan. Sin montos para quien no los ve.
+  const inputHistDesde = document.getElementById('cajaHistDesde');
+  const inputHistHasta = document.getElementById('cajaHistHasta');
+  const modalHistorial = document.getElementById('cajaModalHistorial');
+  let periodoHist = 'hoy';
+  function diaISO(desplazamiento) {
+    const d = new Date();
+    d.setDate(d.getDate() + desplazamiento);
+    const p = n => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+  }
+  function rangoHist() {
+    if (periodoHist === 'ayer') { const a = diaISO(-1); return [a, a]; }
+    if (periodoHist === 'rango') {
+      const d = inputHistDesde.value || hoyISO(), h = inputHistHasta.value || d;
+      return d <= h ? [d, h] : [h, d];
+    }
+    const h = hoyISO();
+    return [h, h];
+  }
+  const tienePermisoCaja = p => !!(window.kmRoles && window.kmRoles.tiene(p));
+  const ticketDe = v => (v.numeroNota ? `N.° ${v.numeroNota}` : `#${v.numeroPedido || '—'}`);
+  function pagoDe(v) {
+    const f = [];
+    if (v.porForma.efectivo > 0.004) f.push('Efectivo');
+    if (v.porForma.deposito > 0.004) f.push('QR');
+    return f.length ? f.join(' y ') : (v.saldo > 0.004 ? 'Pendiente' : '—');
+  }
+  function renderHistorial() {
+    const [desde, hasta] = rangoHist();
+    modalHistorial.querySelectorAll('[data-hist-periodo]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.histPeriodo === periodoHist)));
+    document.getElementById('cajaHistRango').hidden = periodoHist !== 'rango';
+    let ventas = [];
+    try { ventas = api().ventasDelLocal(desde, hasta); } catch (e) { aviso(e.message); }
+    const montos = tienePermisoCaja('verMontos');
+    const variosDias = desde !== hasta;
+    const activas = ventas.filter(v => !v.cancelado);
+    const tot = activas.reduce((t, v) => { t.efectivo += v.porForma.efectivo; t.qr += v.porForma.deposito; t.pendiente += v.saldo; t.total += v.total; return t; }, { efectivo: 0, qr: 0, pendiente: 0, total: 0 });
+    const periodo = desde === hasta ? fechaLarga(desde) : `${fechaLarga(desde)} al ${fechaLarga(hasta)}`;
+    document.getElementById('cajaHistorialTotales').innerHTML =
+      `<span>${esc(periodo)}</span><span>Ventas: <b>${activas.length}</b>${ventas.length > activas.length ? ` · anuladas: <b>${ventas.length - activas.length}</b>` : ''}</span>` +
+      (montos ? `<span>Efectivo: <b>${money(tot.efectivo)}</b></span><span>QR: <b>${money(tot.qr)}</b></span>${tot.pendiente > 0.004 ? `<span>Pendiente: <b>${money(tot.pendiente)}</b></span>` : ''}<span>Total vendido: <b>${money(tot.total)}</b></span>` : '');
+    const lista = document.getElementById('cajaHistorialLista');
+    if (!ventas.length) { lista.innerHTML = '<p class="empty-state">No hay ventas del local en este período.</p>'; return; }
+    const anular = tienePermisoCaja('anular'), reactivar = tienePermisoCaja('reactivar');
+    lista.innerHTML = `<table class="caja-historial-tabla"><thead><tr><th>Ticket</th><th>${variosDias ? 'Fecha y hora' : 'Hora'}</th><th>Cliente</th>${montos ? '<th class="num">Total</th><th>Pago</th>' : ''}<th>Estado</th><th></th></tr></thead><tbody>
+      ${ventas.map(v => `<tr class="${v.cancelado ? 'anulada' : ''}" data-hist-venta="${esc(v.id)}">
+        <td class="tachar"><b>${esc(ticketDe(v))}</b></td>
+        <td class="tachar">${esc((variosDias ? fechaLarga(v.fechaEntrega) + ' ' : '') + String(v.horaEntrega || '').slice(0, 5))}</td>
+        <td class="tachar">${esc(v.cliente || '—')}</td>
+        ${montos ? `<td class="num tachar">${money(v.total)}</td><td class="tachar">${esc(pagoDe(v))}</td>` : ''}
+        <td>${v.cancelado
+          ? `<b class="etiqueta-anulado">ANULADA</b><span class="caja-historial-motivo">Motivo: ${esc(v.motivoAnulacion || '—')}${v.anuladoPor ? ' · Anuló: ' + esc(v.anuladoPor) : ''}</span>`
+          : esc(v.estadoPreparacion === 'entregado' ? 'Entregada' : 'En cola')}</td>
+        <td><div class="acciones">
+          ${montos ? `<button type="button" class="btn btn-ghost btn-sm" data-hist-accion="nota" data-id="${esc(v.id)}">🧾 Ver nota</button>` : ''}
+          ${!v.cancelado && anular ? `<button type="button" class="btn btn-ghost btn-sm cola-anular" data-hist-accion="anular" data-id="${esc(v.id)}">🚫 Anular</button><button type="button" class="btn btn-ghost btn-sm" data-hist-accion="rehacer" data-id="${esc(v.id)}">↺ Anular y rehacer</button>` : ''}
+          ${v.cancelado && reactivar ? `<button type="button" class="btn btn-ghost btn-sm" data-hist-accion="reactivar" data-id="${esc(v.id)}">↺ Reactivar</button>` : ''}
+        </div></td></tr>`).join('')}
+    </tbody></table>`;
+  }
+  document.getElementById('cajaBtnHistorial').addEventListener('click', async () => {
+    periodoHist = 'hoy';
+    renderHistorial();
+    abrirModal('cajaModalHistorial');
+    // lectura liviana para traer lo último (otras cajas, anulaciones desde Pedidos)
+    try { if (window.kmActualizar) await window.kmActualizar.actualizar({ forzar: true }); } catch (e) { /* se muestra lo que hay */ }
+    if (!modalHistorial.hidden) renderHistorial();
+  });
+  modalHistorial.addEventListener('click', e => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    if (b.dataset.histPeriodo) {
+      periodoHist = b.dataset.histPeriodo;
+      if (periodoHist === 'rango' && !inputHistDesde.value) { inputHistDesde.value = diaISO(-6); inputHistHasta.value = hoyISO(); }
+      renderHistorial();
+      return;
+    }
+    const id = b.dataset.id, accion = b.dataset.histAccion;
+    if (accion === 'nota') { cerrarModal('cajaModalHistorial'); abrirNotaPedido(id); }
+    else if (accion === 'anular') api().anularPedido(id);
+    else if (accion === 'rehacer') anularYRehacer(id);
+    else if (accion === 'reactivar') api().reactivarPedido(id);
+  });
+  [inputHistDesde, inputHistHasta].forEach(i => i.addEventListener('change', renderHistorial));
+  document.addEventListener('km:pedidos', () => { if (!modalHistorial.hidden) renderHistorial(); });
+
+  // ---------------- anular y rehacer ----------------
+  //  Anula la venta (motivo obligatorio, misma ventana y función anular_pedido) y carga sus mismos
+  //  productos y cliente en el pedido en curso, para corregir y cobrar con un ticket nuevo (el
+  //  siguiente número). Si ya hay un pedido en curso con productos, pregunta antes de reemplazarlo.
+  function anularYRehacer(id) {
+    if (cobrando) return;
+    const v = api().pedido(id);
+    if (!v || v.cancelado) return;
+    const t = ticketDe(v);
+    if (pedido.length && !confirm(`Ya hay un pedido en curso con ${cantidadPedido()} producto(s). ¿Reemplazarlo por los productos de la venta ${t}?`)) return;
+    api().anularPedido(id, {
+      titulo: `Anular y rehacer la venta ${t}`,
+      boton: 'Anular y rehacer',
+      aviso: `Venta ${t} anulada: corrige el pedido y cobra (tendrá un ticket nuevo)`,
+      nota: 'Después se cargan sus productos y su cliente en el pedido en curso, para corregir y cobrar con un ticket nuevo.',
+      alAnular: () => cargarVentaEnPedido(v),
+    });
+  }
+  function cargarVentaEnPedido(v) {
+    const nuevos = [], sinCargar = [];
+    v.items.forEach(it => {
+      const idCaja = it.recetaId ? it.recetaId : it.reventaId ? 'v:' + it.reventaId : null;
+      if (!idCaja) { sinCargar.push(it.nombre); return; } // paquetes: no se venden desde la Caja
+      const prod = productos.find(p => p.id === idCaja);
+      const ya = nuevos.find(x => x.id === idCaja);
+      if (ya) ya.cantidad += it.cantidad;
+      else nuevos.push({ id: idCaja, nombre: prod ? prod.nombre : it.nombre, precio: prod && precioValido(prod.precio) ? prod.precio : it.precio, cantidad: it.cantidad });
+    });
+    pedido = nuevos;
+    inputCliente.value = v.cliente || '';
+    cerrarModal('cajaModalHistorial');
+    const tab = document.querySelector('.tab-btn[data-view="caja"]');
+    if (tab && !tab.classList.contains('active')) tab.click();
+    renderPedido();
+    if (sinCargar.length) setTimeout(() => aviso(`No se pudo cargar en la Caja: ${sinCargar.join(', ')}. Agrégalo a mano.`), 1500);
+  }
+  window.kmCaja.anularYRehacer = anularYRehacer;
+
   // ---------------- consulta rápida de precios ----------------
   const inputBuscarPrecio = document.getElementById('cajaBuscarPrecio');
   function renderPrecios() {
@@ -1736,7 +1878,7 @@
     new MutationObserver(() => {
       if (overlayLogin.hidden) return;
       pedido = []; productos = []; ultimaNota = null;
-      ['cajaModalPrecios', 'cajaModalElegir', 'cajaModalNota', 'cajaModalDuplicados', 'cajaModalCliente', 'cajaModalFormato', 'cajaModalCierre'].forEach(cerrarModal);
+      ['cajaModalPrecios', 'cajaModalElegir', 'cajaModalNota', 'cajaModalDuplicados', 'cajaModalCliente', 'cajaModalFormato', 'cajaModalCierre', 'cajaModalHistorial'].forEach(cerrarModal);
       inputRecibido.value = ''; inputCliente.value = '';
       renderPedido();
     }).observe(overlayLogin, { attributes: true, attributeFilter: ['hidden'] });

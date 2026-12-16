@@ -34,6 +34,14 @@
   const tiene = p => !!(window.kmRoles && window.kmRoles.tiene(p));
   const conMontos = () => tiene('verMontos');
   const puedeOperar = () => tiene('preparar') || tiene('entregar');
+  const puedeAnular = () => tiene('anular'); // administrador y cajero; cocina no
+  // botones Anular / Anular y rehacer ("rehacer" solo para ventas del local, si está la Caja)
+  function botonesAnularHTML(p, chico) {
+    if (!puedeAnular()) return '';
+    const c = chico ? ' btn-sm' : '';
+    return `<button type="button" class="btn btn-ghost${c} cola-anular" data-cola-accion="anular" data-id="${esc(p.id)}">🚫 ${p.esMostrador ? 'Anular venta' : 'Anular pedido'}</button>` +
+      (p.esMostrador && window.kmCaja && window.kmCaja.anularYRehacer ? `<button type="button" class="btn btn-ghost${c}" data-cola-accion="rehacer" data-id="${esc(p.id)}">↺ Anular y rehacer</button>` : '');
+  }
   function esc(s) { return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
   function money(n) { return 'Bs ' + Number(n || 0).toLocaleString('es-CO', { minimumFractionDigits: 0, maximumFractionDigits: 2 }); }
   const cant = n => Number(n || 0).toLocaleString('es-CO', { maximumFractionDigits: 3 });
@@ -217,7 +225,7 @@
     if (!lista.length) return '<div class="cola-entregadas"><p class="cola-vacia">Todavía no hay entregas hoy.</p></div>';
     return `<div class="cola-entregadas"><table class="cola-tabla"><thead><tr><th>Ticket</th><th>Hora</th>${conMontos() ? '<th class="num">Total</th>' : ''}<th></th></tr></thead><tbody>
       ${lista.map(p => `<tr><td><b>${esc(numeroTicket(p))}</b>${esEncargo(p) ? ' <span class="cola-etiqueta">Encargo</span>' : ''}</td><td>${esc(p.horaEntrega || '—')}</td>${conMontos() ? `<td class="num">${money(p.total)}</td>` : ''}
-        <td class="col-actions">${puedeOperar() ? `<button type="button" class="btn btn-ghost btn-sm" data-cola-volver="${esc(p.id)}">Volver a la cola</button>` : ''}</td></tr>`).join('')}
+        <td class="col-actions">${puedeOperar() ? `<button type="button" class="btn btn-ghost btn-sm" data-cola-volver="${esc(p.id)}">Volver a la cola</button>` : ''}${botonesAnularHTML(p, true)}</td></tr>`).join('')}
     </tbody></table></div>`;
   }
   function itemHTML(it) {
@@ -252,6 +260,7 @@
           ${operar && !entregado && p.estadoPreparacion !== 'preparando' ? `<button type="button" class="btn btn-ghost" data-cola-accion="preparar" data-id="${esc(p.id)}"${ocupados.has(p.id) ? ' disabled' : ''}>🍳 Empezar a preparar</button>` : ''}
           ${operar && !entregado ? `<button type="button" class="btn btn-primary" data-cola-accion="entregar" data-id="${esc(p.id)}"${ocupados.has(p.id) ? ' disabled' : ''}>✅ Finalizar y entregar</button>` : ''}
           ${conMontos() && window.kmCaja ? `<button type="button" class="btn btn-ghost" data-cola-accion="nota" data-id="${esc(p.id)}">🖨 Reimprimir nota</button>` : ''}
+          ${botonesAnularHTML(p, false)}
           <button type="button" class="btn btn-ghost" data-cola-cerrar>Cerrar</button>
         </div>
       </div>`;
@@ -310,6 +319,8 @@
     if (accion === 'preparar') cambiar(id, 'preparando');
     else if (accion === 'entregar') entregar(id);
     else if (accion === 'nota' && window.kmCaja) window.kmCaja.reimprimirNota(id);
+    else if (accion === 'anular' && puedeAnular()) api().anularPedido(id, { alAnular: () => { if (detalleId === id) detalleId = null; pintar(); } });
+    else if (accion === 'rehacer' && puedeAnular() && window.kmCaja) window.kmCaja.anularYRehacer(id);
   });
 
   // ---------------- refresco ----------------
@@ -329,6 +340,9 @@
   // al abrir la Caja (o Pedidos, para cocina) y cuando cambia el rol
   document.querySelectorAll('.tab-btn[data-view="caja"], .tab-btn[data-view="pedidos"]').forEach(b => b.addEventListener('click', () => { pintar(); if (window.SUPABASE_USER_ID) refrescar(); }));
   document.addEventListener('km:rol', () => { detalleId = null; verEntregadas = false; deshacer = null; ['cajaCola', 'colaPedidos'].forEach(id => { const c = document.getElementById(id); if (c) c.innerHTML = ''; }); pintar(); });
+
+  // una venta anulada o reactivada (desde la cola, el historial o Pedidos) se refleja ya
+  document.addEventListener('km:pedidos', () => pintar());
 
   window.kmCola = { pintar, refrescar, conexion };
   pintar();
