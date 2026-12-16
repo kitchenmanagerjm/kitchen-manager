@@ -1762,6 +1762,14 @@ body.modo-tablet .btn-tamano-tablet{min-height:44px;min-width:48px;padding:0 8px
 /* modo tablet: columnas automáticas según el tamaño, botones de 48 px */
 body.modo-tablet .caja-grid{grid-template-columns:repeat(auto-fill,minmax(calc(140px * var(--km-escala-caja,1)),1fr));gap:calc(10px * var(--km-escala-caja,1))}
 body.modo-tablet .caja-producto{min-height:max(48px, calc(88px * var(--km-escala-caja,1)))}
+/* Tarjetas de producto: todas con la MISMA letra y cada una tan ancha como su palabra más larga
+   (min-content), así ninguna palabra se corta ni queda tapada en el borde, en ningún navegador (Safari
+   recorta lo que se sale de un botón) y a ningún tamaño. Se reparten en filas y crecen para llenarlas;
+   los nombres de varias palabras pasan a otra línea entre palabras. */
+.caja-grid{display:flex;flex-wrap:wrap;align-items:stretch}
+.caja-grid > .caja-producto{flex:1 1 var(--km-caja-base,150px);min-width:min-content;max-width:calc(var(--km-caja-base,150px) * 1.6);overflow:visible;box-sizing:border-box}
+body.modo-tablet .caja-grid > .caja-producto{flex-basis:140px;max-width:224px}
+@media (max-width:760px){ body:not(.modo-tablet) .caja-grid > .caja-producto{flex-basis:calc(50% - 6px);max-width:none} }
 /* con la interfaz achicada, lo táctil no baja de 44 px reales (modo tablet o pantalla táctil);
    la barra del modo tablet crece lo justo para que sus botones de 44 px quepan */
 html.km-zoom-reducido body.modo-tablet{--km-barra:max(56px, calc(48px / var(--km-zoom,1)))}

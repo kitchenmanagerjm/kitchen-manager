@@ -372,59 +372,9 @@
   // ---------------- productos (botones) ----------------
   const contProductos = document.getElementById('cajaProductos');
 
-  // ---------------- nombres de producto sin cortar ----------------
-  //  El tamaño es de TODA la interfaz (js/tamano.js; "Aa" abre su panel). Aquí solo se cuida que
-  //  los nombres de producto no se corten a cualquier tamaño.
-  // Nombres sin cortar: una palabra nunca se parte. Si la palabra más larga no cabe, se baja la letra
-  // de esa tarjeta lo justo para que entre (sin mínimo de letra). El cálculo usa el ancho MÍNIMO de
-  // una tarjeta de la grilla (el mínimo de sus columnas en px de CSS), no el ancho de esa tarjeta:
-  // así la letra de cada nombre es la misma a cualquier tamaño de la interfaz (a 50 % entran más
-  // columnas y las tarjetas cambian de ancho) y todo el texto se achica o agranda en proporción.
-  // Ninguna tarjeta es más angosta que ese mínimo, así que la palabra entra siempre.
-  const medidor = document.createElement('canvas').getContext('2d');
-  function anchoMinimoTarjeta() {
-    if (document.body.classList.contains('modo-tablet')) return 140;          // minmax(140px, 1fr)
-    if (window.matchMedia('(max-width:760px)').matches) return null;           // celular: 2 columnas, se usa el ancho real
-    return parseFloat(getComputedStyle(contProductos).getPropertyValue('--km-caja-base')) || 150;
-  }
-  function ajustarNombres() {
-    const nombres = [...contProductos.querySelectorAll('.caja-producto-nombre')];
-    if (!nombres.length || !contProductos.clientWidth) return;
-    nombres.forEach(el => { el.style.fontSize = ''; });
-    const minimo = anchoMinimoTarjeta();
-    const medidas = nombres.map(el => {
-      const cs = getComputedStyle(el);
-      const tarjeta = el.closest('.caja-producto');
-      const ct = getComputedStyle(tarjeta);
-      const relleno = parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight);
-      let disponible = el.clientWidth - relleno - 1;
-      if (minimo) {
-        const marco = (tarjeta.offsetWidth - tarjeta.clientWidth) + parseFloat(ct.paddingLeft) + parseFloat(ct.paddingRight);
-        disponible = Math.min(disponible, minimo - marco - relleno - 1);
-      }
-      return { el, cs, disponible, letra: parseFloat(cs.fontSize) };
-    });
-    medidas.forEach(({ el, cs, disponible, letra }) => {
-      if (disponible <= 0) return;
-      const palabras = el.textContent.split(/\s+/).filter(Boolean);
-      medidor.font = `${cs.fontStyle} ${cs.fontWeight} ${letra}px ${cs.fontFamily}`;
-      const mayor = Math.max(0, ...palabras.map(p => medidor.measureText(p).width));
-      if (mayor <= disponible) return;
-      // el ancho del texto es proporcional a la letra: se calcula la letra exacta que entra
-      const px = Math.floor(letra * disponible / mayor * 10) / 10;
-      el.style.fontSize = `${px}px`;
-    });
-  }
-  let marcoTamano = 0;
-  const alCambiarTamanoPantalla = () => {
-    cancelAnimationFrame(marcoTamano);
-    marcoTamano = requestAnimationFrame(ajustarNombres);
-  };
-  if (window.ResizeObserver) { const ro = new ResizeObserver(alCambiarTamanoPantalla); ro.observe(contProductos); }
-  window.addEventListener('resize', alCambiarTamanoPantalla);
-  new MutationObserver(alCambiarTamanoPantalla).observe(document.body, { attributes: true, attributeFilter: ['class'] });
-  document.addEventListener('km:tamano', alCambiarTamanoPantalla);
-  if (document.fonts && document.fonts.ready) document.fonts.ready.then(ajustarNombres);
+  // Nombres de producto: todas las tarjetas con la MISMA letra (la de la escala de la interfaz) y cada
+  //  tarjeta tan ancha como su palabra más larga; lo resuelve el CSS (.caja-grid y .caja-producto), sin
+  //  medir nada desde aquí, así funciona igual en Safari (iPad) y en Chrome.
   function renderProductos() {
     if (cargando && !productos.length) { contProductos.innerHTML = '<p class="empty-state">Cargando productos...</p>'; return; }
     if (errorCarga) {
@@ -458,7 +408,6 @@
       html += '</section>';
     });
     contProductos.innerHTML = html;
-    ajustarNombres();
     // chips para saltar a una categoría (modo tablet); solo se redibujan si cambian
     const chips = cats.map((c, i) => `<button type="button" class="caja-cat" data-ir-cat="${i}">${esc(c)}</button>`).join('');
     const nav = document.getElementById('cajaCats');
