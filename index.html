@@ -1568,6 +1568,17 @@
         <div class="seguridad-fila"><button type="button" class="btn btn-ghost" data-turno-historial>🗂 Ver turnos de caja</button></div>
         <span class="config-negocio-estado" id="seguridadEstado" role="status" aria-live="polite"></span>
       </section>
+      <!-- mis avisos (solo administrador): aviso dentro de la app cuando alguien pide una aprobación (js/aprobaciones.js) -->
+      <section class="config-negocio" id="configAvisos" hidden aria-labelledby="configAvisosTitulo">
+        <h3 class="config-negocio-titulo" id="configAvisosTitulo">Mis avisos</h3>
+        <label class="seguridad-check"><input type="checkbox" id="avisosPropio" role="switch"> Avisarme dentro de la app cuando alguien pida una aprobación</label>
+        <p class="field-note">Suena, vibra (si el teléfono puede) y la campana 🔔 muestra el número. Si lo apagas, igual puedes ver las solicitudes en la campana.</p>
+        <fieldset class="seguridad-acciones">
+          <legend>Los demás administradores</legend>
+          <div id="avisosOtros"><p class="field-note">Cargando…</p></div>
+        </fieldset>
+        <span class="config-negocio-estado" id="avisosEstado" role="status" aria-live="polite"></span>
+      </section>
       <div class="form-row">
         <label for="configAlCobrar">Al cobrar en la Caja (en este dispositivo)</label>
         <select id="configAlCobrar"><option value="mostrar">Mostrar la nota</option><option value="preguntar">Preguntar</option><option value="ocultar">No mostrar</option></select>
@@ -1655,6 +1666,7 @@
 <script src="js/cola.js"></script>
 <script src="js/pin.js"></script>
 <script src="js/turnos.js"></script>
+<script src="js/aprobaciones.js"></script>
 <script src="js/actualizar.js"></script>
 <script src="js/respaldo.js"></script>
 <script src="js/menu-tablet.js"></script>

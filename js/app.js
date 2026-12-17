@@ -4181,12 +4181,13 @@
   // las anulaciones y la reactivación pasan por js/pin.js: si la acción pide el PIN de un
   // administrador (Configuración › Seguridad de caja), primero se autoriza y enseguida se llama a la
   // función de siempre
-  function conPin(accion, fn) { return window.kmPin ? window.kmPin.conPin(accion, fn) : fn(); }
+  // contexto = { pedidoId, pagoId, motivo }: permite pedirle la aprobación a un administrador que no está
+  function conPin(accion, fn, contexto) { return window.kmPin ? window.kmPin.conPin(accion, fn, contexto) : fn(); }
   async function anularPagoPedido(pago, motivo) {
     await conPin('anular_pago', async () => {
       const { error } = await window.supabaseClient.rpc('anular_pago_pedido', { p_pago_id: pago.id, p_motivo: motivo });
       if (error) throw error;
-    });
+    }, { pedidoId: pago.pedidoId, pagoId: pago.id, motivo });
     await recargarPagosDePedido(pago.pedidoId);
     refrescarVistasDePagos();
   }
@@ -5141,7 +5142,7 @@
           await conPin('anular', async () => {
             const { error } = await window.supabaseClient.rpc('anular_pedido', { p_id: id, p_motivo: motivo });
             if (error) throw error;
-          });
+          }, { pedidoId: id, motivo }); // también "Anular y rehacer" (misma acción 'anular')
         }
         p.cancelado = true;
         p.motivoAnulacion = motivo;
@@ -5166,7 +5167,7 @@
         await conPin('reactivar', async () => {
           const { error } = await window.supabaseClient.rpc('reactivar_pedido', { p_id: id });
           if (error) throw error;
-        });
+        }, { pedidoId: id, motivo: '' });
       } catch (err) {
         if (err && err.cancelado) { showToast(err.message); return; }
         console.warn('No se pudo reactivar el pedido:', err);

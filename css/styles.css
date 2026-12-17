@@ -1532,7 +1532,7 @@ body.modo-tablet .topbar-brand h1{font-size:15px;white-space:nowrap}
 body.modo-tablet #topbarSubtitulo,body.modo-tablet #btnConfiguracion{display:none}
 body.modo-tablet .topbar-right{flex:0 0 auto}
 body.modo-tablet .topbar-actions{gap:6px;flex-wrap:nowrap}
-body.modo-tablet .topbar-actions > :not(.cuenta-icono-wrap):not(.btn-menu-tablet):not(.turno-chip){display:none!important} /* modo tablet: solo ⚙ (menú) y avatar; lo demás va en el menú (js/menu-tablet.js) */
+body.modo-tablet .topbar-actions > :not(.cuenta-icono-wrap):not(.btn-menu-tablet):not(.turno-chip):not(.btn-campana){display:none!important} /* modo tablet: solo ⚙ (menú) y avatar; lo demás va en el menú (js/menu-tablet.js) */
 body.modo-tablet .avatar-etiqueta{display:none}
 body.modo-tablet .btn-modo-tablet{min-height:44px;padding:0 10px;font-size:13px}
 body.modo-tablet .btn-avatar{width:44px;height:44px}
@@ -2040,3 +2040,35 @@ body.modo-tablet .turno-chip.cerrado{border-color:var(--warn);color:var(--warn)}
 .seguridad-check input{width:22px;height:22px;flex:0 0 auto}
 .seguridad-check input:disabled + *,.seguridad-check:has(input:disabled){opacity:.6;cursor:not-allowed}
 .seguridad-turnos{margin-top:6px}
+
+/* =========================================================
+   CAMPANA 🔔: APROBACIONES REMOTAS Y ALERTAS (js/aprobaciones.js) y espera en la ventana del PIN
+   ========================================================= */
+.btn-campana{position:relative;min-width:44px;min-height:40px;font-size:18px;padding:0 10px}
+.btn-campana[hidden]{display:none}
+body.modo-tablet .btn-campana:not([hidden]){display:inline-flex;align-items:center;justify-content:center;min-height:44px}
+.campana-numero{position:absolute;top:-4px;right:-4px;min-width:20px;height:20px;padding:0 5px;border-radius:999px;background:var(--bad);color:#fff;font-size:12px;font-weight:800;line-height:20px;text-align:center;box-shadow:0 0 0 2px var(--surface)}
+.campana-numero[hidden]{display:none}
+.alertas-estado{margin:0 0 10px;padding:8px 12px;border-radius:10px;background:var(--info-soft);color:var(--text);font-weight:700}
+.alertas-estado[hidden]{display:none}
+.alertas-seccion{margin:0 0 14px}
+.alertas-seccion h3{margin:0 0 8px;font-size:15px}
+.aprob-tarjeta,.alerta-tarjeta{border:1px solid var(--border);border-radius:12px;padding:12px;margin:0 0 10px;background:var(--surface-alt)}
+.aprob-tarjeta{border-color:var(--warn)}
+.aprob-tarjeta h4{margin:0 0 8px;font-size:16px;overflow-wrap:break-word}
+.aprob-datos{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:6px 14px;margin:0 0 10px}
+.aprob-datos div{min-width:0}
+.aprob-datos .ancho{grid-column:1 / -1}
+.aprob-datos dt{font-size:11.5px;text-transform:uppercase;color:var(--text-muted)}
+.aprob-datos dd{margin:0;font-weight:600;overflow-wrap:break-word}
+.aprob-botones{display:flex;flex-wrap:wrap;gap:8px}
+.aprob-botones .btn{flex:1 1 140px;min-height:48px;justify-content:center;font-size:16px}
+.aprob-rechazar{color:var(--bad)}
+.aprob-confirmar{margin:0 0 8px;font-weight:800}
+.aprob-propia{margin:0;color:var(--text-muted)}
+.alerta-tarjeta p{margin:0 0 8px;overflow-wrap:break-word}
+.pin-aprobacion{margin-top:12px;padding-top:12px;border-top:1px solid var(--border);display:flex;flex-direction:column;gap:8px}
+.pin-aprobacion[hidden],.pin-esperando[hidden],.pin-aprobacion-aviso[hidden],#pinPedirAprobacion[hidden]{display:none}
+.pin-aprobacion .btn{min-height:44px;justify-content:center}
+.pin-esperando{display:flex;flex-direction:column;gap:8px;padding:10px 12px;border-radius:10px;background:var(--info-soft);font-weight:700}
+.pin-aprobacion-aviso{margin:0;padding:8px 12px;border-radius:10px;background:var(--warn-soft);font-weight:700}

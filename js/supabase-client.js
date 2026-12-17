@@ -19,7 +19,17 @@
   const textoDe = err => String((err && err.message) || err || '');
   window.kmEsErrorDeTurno = err => !!err && RE_TURNO.test(textoDe(err));
   window.kmEsErrorDePin = err => !!err && RE_PIN.test(textoDe(err));
+  // aprobaciones remotas (js/pin.js y js/aprobaciones.js): textos claros aunque vengan con código de permisos
+  const APROBACIONES = [
+    [/la aprobaci[oó]n venci[oó]/i, 'La aprobación venció. Pide otra.'],
+    [/la solicitud no est[aá] aprobada/i, 'La solicitud todavía no está aprobada.'],
+    [/la solicitud no existe/i, 'La solicitud ya no existe.'],
+    [/no puedes resolver tu propia solicitud/i, 'No puedes aprobar ni rechazar tu propia solicitud.'],
+  ];
   window.kmTextoError = err => {
+    const t = textoDe(err);
+    const ap = APROBACIONES.find(([re]) => re.test(t));
+    if (ap) return ap[1];
     if (window.kmEsErrorDeTurno(err)) return 'No hay un turno abierto. Abre el turno para cobrar.';
     if (window.kmEsErrorDePin(err)) return 'Esta acción necesita la autorización (PIN) de un administrador.';
     return window.kmEsErrorDePermiso(err) ? 'No tienes permiso para hacer esto' : textoDe(err);

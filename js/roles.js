@@ -23,9 +23,10 @@
   //  insumos con su precio y los costos de las recetas para calcular: solo el administrador) ·
   //  verReceta (vista de solo lectura de cómo se prepara, sin montos) · eliminar (enviar a la
   //  papelera) · eliminarDefinitivo · turno (ver, abrir y cerrar el turno de caja) · turnosAdmin
-  //  (historial de turnos, cierre forzado y Configuración › Seguridad de caja)
+  //  (historial de turnos, cierre forzado y Configuración › Seguridad de caja) · alertas (campana 🔔:
+  //  aprobaciones remotas y alertas; Configuración › Mis avisos)
   const PERMISOS = {
-    administrador: ['cobrar', 'anular', 'reactivar', 'preparar', 'entregar', 'verMontos', 'verCostos', 'leerPreciosDeCompra', 'verReceta', 'eliminar', 'eliminarDefinitivo', 'turno', 'turnosAdmin'],
+    administrador: ['cobrar', 'anular', 'reactivar', 'preparar', 'entregar', 'verMontos', 'verCostos', 'leerPreciosDeCompra', 'verReceta', 'eliminar', 'eliminarDefinitivo', 'turno', 'turnosAdmin', 'alertas'],
     cajero: ['cobrar', 'anular', 'preparar', 'entregar', 'verMontos', 'turno'],
     cocina: ['preparar', 'verReceta'],
   };
@@ -33,7 +34,7 @@
   // nada de administrador ni de costos
   const union = (...listas) => [...new Set([].concat(...listas))];
   const PESTANAS_SOLO_ADMIN = ['insumos', 'compras', 'finanzas', 'produccion', 'usuarios', 'actividad'];
-  const PERMISOS_SOLO_ADMIN = ['reactivar', 'eliminar', 'eliminarDefinitivo', 'turnosAdmin'];
+  const PERMISOS_SOLO_ADMIN = ['reactivar', 'eliminar', 'eliminarDefinitivo', 'turnosAdmin', 'alertas'];
   const PERMISOS_DE_COSTO = ['verCostos', 'leerPreciosDeCompra'];
   PESTANAS.cajero_cocina = union(PESTANAS.cajero, PESTANAS.cocina).filter(v => !PESTANAS_SOLO_ADMIN.includes(v));
   PERMISOS.cajero_cocina = union(PERMISOS.cajero, PERMISOS.cocina).filter(p => !PERMISOS_SOLO_ADMIN.includes(p) && !PERMISOS_DE_COSTO.includes(p));

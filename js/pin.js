@@ -8,6 +8,10 @@
 //     reactivar_pedido), sin cambios. Si la base pide el PIN aunque acá no estaba configurado
 //     ("Requiere el PIN de un administrador"), se abre la misma ventana y se reintenta una vez.
 //     Un administrador nunca necesita PIN.
+//     Si no hay un administrador en el local, la misma ventana ofrece "Pedir aprobación a un
+//     administrador" (pedir_aprobacion): la ven en la campana 🔔 (js/aprobaciones.js) y la aprueban o
+//     rechazan desde su sesión. Acá se consulta la solicitud cada 3 s; aprobada → usar_aprobacion y
+//     enseguida la acción original. El campo de PIN sigue disponible mientras se espera.
 //  2) Configuración › Seguridad de caja (solo administrador): crear o cambiar el PIN
 //     (establecer_pin), qué acciones lo piden y si los turnos son obligatorios.
 //  Seguridad: el PIN solo vive en el campo mientras se escribe. Se lee, se borra el campo y se manda
@@ -38,7 +42,7 @@
     <input type="password" id="${id}" name="km-${id}-${Math.random().toString(36).slice(2, 8)}" class="caja-input pin-campo" inputmode="numeric" pattern="[0-9]*" maxlength="12" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore>`;
 
   // ---------------- 1) autorización de administrador ----------------
-  let pedido = null; // { accion, resolver, rechazar } de la ventana abierta
+  let pedido = null; // { accion, contexto, resolver, rechazar } de la ventana abierta
   let bloqueadoHasta = 0;
   let timerBloqueo = null;
   const ventanaAuto = window.kmVentanas.crear('pinModalAutorizar', '🔐 Autorización de administrador', `
@@ -47,7 +51,15 @@
         ${campoPin('pinAutorizarCampo', 'PIN del administrador')}
         <p class="auth-error" id="pinAutorizarError" role="alert" hidden></p>
         <button type="submit" hidden></button>
-      </form>`,
+      </form>
+      <div class="pin-aprobacion" id="pinAprobacion" hidden>
+        <button type="button" class="btn btn-ghost caja-btn-tactil" id="pinPedirAprobacion">📲 Pedir aprobación a un administrador</button>
+        <div class="pin-esperando" id="pinEsperando" role="status" hidden>
+          <span id="pinEsperandoTexto"></span>
+          <button type="button" class="btn btn-ghost caja-btn-tactil" id="pinCancelarSolicitud">Cancelar solicitud</button>
+        </div>
+        <p class="pin-aprobacion-aviso" id="pinAprobacionAviso" role="status" hidden></p>
+      </div>`,
     `<button type="button" class="btn btn-ghost caja-btn-tactil" data-ventana-cerrar>Cancelar</button>
      <button type="button" class="btn btn-primary caja-btn-tactil" id="pinAutorizarAceptar">Autorizar</button>`,
     { clase: 'pin-ventana', sinCerrarFuera: true, alCerrar: () => cancelarPedido() });
@@ -56,6 +68,7 @@
   function cancelarPedido() {
     limpiarCampo();
     errorAuto('');
+    terminarSolicitud(true);
     if (!pedido) return;
     const p = pedido;
     pedido = null;
@@ -72,13 +85,17 @@
     if (bloqueado) timerBloqueo = setTimeout(() => { errorAuto(''); pintarBloqueo(); if (ventanaAuto.abierta()) $('pinAutorizarCampo').focus(); }, Math.min(bloqueadoHasta - Date.now() + 200, 2147483000));
   }
   // abre la ventana y espera: se resuelve cuando un administrador autorizó; se rechaza si se cancela
-  function pedirAutorizacion(accion) {
+  // contexto = { pedidoId, pagoId, motivo }: sin pedidoId no se ofrece pedir aprobación
+  function pedirAutorizacion(accion, contexto) {
     if (pedido) cancelarPedido();
     return new Promise((resolver, rechazar) => {
-      pedido = { accion, resolver, rechazar };
+      pedido = { accion, contexto: contexto || {}, resolver, rechazar };
       limpiarCampo();
       errorAuto('');
-      $('pinAutorizarQue').textContent = `${ACCIONES[accion] || 'Esta acción'} necesita la autorización de un administrador. Pídele que escriba su PIN.`;
+      const remota = !!(contexto && contexto.pedidoId) && !esAdmin();
+      $('pinAutorizarQue').textContent = `${ACCIONES[accion] || 'Esta acción'} necesita la autorización de un administrador. Pídele que escriba su PIN${remota ? ' o, si no está en el local, pídele la aprobación desde aquí' : ''}.`;
+      $('pinAprobacion').hidden = !remota;
+      pintarSolicitud('', '');
       ventanaAuto.abrir();
       pintarBloqueo();
       if (!$('pinAutorizarCampo').disabled) $('pinAutorizarCampo').focus();
@@ -108,11 +125,8 @@
     if (!pedido) return; // se canceló mientras tanto
     if (fallo) { errorAuto(`No se pudo verificar el PIN: ${textoError(fallo)}`); campo.focus(); return; }
     if (r.ok === true) {
-      const p = pedido;
-      pedido = null;
-      limpiarCampo();
-      ventanaAuto.el.hidden = true; // sin alCerrar: no es una cancelación
-      p.resolver(r.admin || '');
+      terminarSolicitud(true); // con el PIN ya no hace falta la solicitud pendiente
+      autorizado(r.admin || '');
       return;
     }
     if (r.motivo === 'bloqueado') {
@@ -126,14 +140,104 @@
   }
   $('pinAutorizarAceptar').addEventListener('click', autorizar);
   $('pinAutorizarForm').addEventListener('submit', e => { e.preventDefault(); autorizar(); });
+  // cierra la ventana sin cancelar y sigue con la acción
+  function autorizado(admin) {
+    const p = pedido;
+    pedido = null;
+    limpiarCampo();
+    ventanaAuto.el.hidden = true; // sin alCerrar: no es una cancelación
+    if (p) p.resolver(admin);
+  }
+
+  // ---- aprobación remota (sin PIN) ----
+  let solicitud = null; // { id, expira, timer } de la solicitud pendiente de esta ventana
+  const CONSULTA_MS = 3000;
+  function pintarSolicitud(esperando, aviso) {
+    $('pinPedirAprobacion').hidden = !!esperando;
+    $('pinEsperando').hidden = !esperando;
+    $('pinEsperandoTexto').textContent = esperando || '';
+    const a = $('pinAprobacionAviso');
+    a.textContent = aviso || '';
+    a.hidden = !aviso;
+  }
+  // deja de consultar; si sigue pendiente y cancelar es true, la cancela en la base
+  function terminarSolicitud(cancelar) {
+    if (!solicitud) return;
+    const s = solicitud;
+    solicitud = null;
+    clearTimeout(s.timer);
+    if (cancelar) sb().rpc('cancelar_solicitud', { p_id: s.id }).then(() => {}, () => {}); // si ya no estaba pendiente, no pasa nada
+  }
+  let pidiendo = false;
+  async function pedirAprobacion() {
+    if (!pedido || pidiendo || solicitud || esAdmin()) return;
+    const c = pedido.contexto || {};
+    if (!c.pedidoId) return;
+    pidiendo = true;
+    $('pinPedirAprobacion').disabled = true;
+    pintarSolicitud('', '');
+    try {
+      const { data, error } = await sb().rpc('pedir_aprobacion', { p_accion: pedido.accion, p_pedido_id: c.pedidoId, p_pago_id: c.pagoId || null, p_motivo: c.motivo || '' });
+      if (error) throw error;
+      if (!pedido) return;
+      solicitud = { id: data, expira: null, timer: null };
+      pintarSolicitud('Esperando la aprobación de un administrador…', '');
+      await consultarSolicitud();
+    } catch (err) {
+      pintarSolicitud('', `No se pudo pedir la aprobación: ${textoError(err)}`);
+    } finally {
+      pidiendo = false;
+      $('pinPedirAprobacion').disabled = false;
+    }
+  }
+  async function consultarSolicitud() {
+    const s = solicitud;
+    if (!s || !pedido) return;
+    let fila = null;
+    try {
+      const { data, error } = await sb().from('solicitudes_aprobacion').select('estado,resuelta_nombre,expira_at').eq('id', s.id).maybeSingle();
+      if (error) throw error;
+      fila = data;
+    } catch (err) { fila = undefined; /* sin conexión: se vuelve a intentar */ }
+    if (s !== solicitud || !pedido) return;
+    if (fila === null) { terminarSolicitud(false); pintarSolicitud('', 'La solicitud ya no existe. Puedes volver a pedirla o usar el PIN.'); return; }
+    if (fila) {
+      s.expira = Date.parse(fila.expira_at) || s.expira;
+      if (fila.estado === 'aprobada') { await usarAprobacion(s.id); return; }
+      if (fila.estado === 'rechazada') { terminarSolicitud(false); pintarSolicitud('', `Rechazada por ${fila.resuelta_nombre || 'un administrador'}.`); return; }
+      if (fila.estado === 'cancelada') { terminarSolicitud(false); cancelarPedido(); ventanaAuto.el.hidden = true; return; }
+      if (fila.estado !== 'pendiente' || (s.expira && s.expira <= Date.now())) {
+        terminarSolicitud(true);
+        pintarSolicitud('', 'No respondieron a tiempo. Puedes volver a pedirla o usar el PIN.');
+        return;
+      }
+      pintarSolicitud(`Esperando la aprobación de un administrador… Vence a las ${horaLaPaz(s.expira)}.`, '');
+    }
+    s.timer = setTimeout(consultarSolicitud, CONSULTA_MS);
+  }
+  // aprobada: deja la autorización (usar_aprobacion) y enseguida sigue la acción original
+  async function usarAprobacion(id) {
+    terminarSolicitud(false);
+    try {
+      const { data, error } = await sb().rpc('usar_aprobacion', { p_id: id });
+      if (error) throw error;
+      if (!data || data.ok === false) throw new Error('La solicitud no está aprobada');
+      autorizado(data.aprobada_por || '');
+    } catch (err) {
+      pintarSolicitud('', `No se pudo usar la aprobación: ${textoError(err)}`);
+    }
+  }
+  $('pinPedirAprobacion').addEventListener('click', pedirAprobacion);
+  $('pinCancelarSolicitud').addEventListener('click', () => { terminarSolicitud(true); pintarSolicitud('', 'Solicitud cancelada.'); });
 
   // Hace una acción que puede pedir PIN. fn() llama a la función de la base y lanza el error si falla.
   // accion: 'anular' (también "Anular y rehacer"), 'anular_pago' o 'reactivar'.
-  async function conPin(accion, fn) {
+  // contexto = { pedidoId, pagoId, motivo }: permite pedir la aprobación remota.
+  async function conPin(accion, fn, contexto) {
     if (esAdmin()) return fn();
     const configurada = !!(window.kmNegocio && window.kmNegocio.pinAcciones().includes(accion));
     if (configurada) {
-      await pedirAutorizacion(accion);
+      await pedirAutorizacion(accion, contexto);
       return fn();
     }
     try {
@@ -141,7 +245,7 @@
     } catch (err) {
       if (!window.kmEsErrorDePin || !window.kmEsErrorDePin(err)) throw err;
       // la base lo pide aunque acá no estaba configurado (otro equipo lo activó): una vez
-      await pedirAutorizacion(accion);
+      await pedirAutorizacion(accion, contexto);
       if (window.kmNegocio) window.kmNegocio.cargar();
       return fn();
     }

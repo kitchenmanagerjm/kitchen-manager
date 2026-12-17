@@ -125,7 +125,12 @@
   if (btn) btn.addEventListener('click', () => actualizar({ completo: true }));
   ['btnRecargarApp', 'configRecargarApp'].forEach(id => { const b = $(id); if (b) b.addEventListener('click', recargarApp); });
 
-  setInterval(() => { if (sePuedeSolo()) actualizar(); }, AUTO_MS);
+  setInterval(() => {
+    // la campana 🔔 (js/aprobaciones.js) consulta sus pendientes en cada vuelta, aunque haya una ventana
+    // abierta: es una lectura liviana y el administrador tiene que enterarse a tiempo
+    if (window.kmAprobaciones) window.kmAprobaciones.consultar();
+    if (sePuedeSolo()) actualizar();
+  }, AUTO_MS);
   setInterval(() => pintarEstado(), 5000);
   function alVolver() {
     if (document.visibilityState === 'visible' && window.SUPABASE_USER_ID && Date.now() - ultimo > AL_VOLVER_MS) actualizar();
