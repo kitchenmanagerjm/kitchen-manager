@@ -5,7 +5,9 @@
 //    (js/pin.js). Acá el administrador las ve (pendientes y vigentes, de otras personas) y las aprueba
 //    o rechaza con resolver_solicitud, desde su propia sesión: no existe ningún enlace que apruebe.
 //  - Alertas calculadas en pantalla, sin tabla nueva: respaldo pendiente, turno abierto hace más de
-//    12 horas y diferencias de caja en turnos cerrados de los últimos 7 días.
+//    12 horas, diferencias de caja en turnos cerrados de los últimos 7 días y recetas fuera de su
+//    rango de ganancia (piso/techo; también con leche alternativa). Las de ganancia van juntas en UNA
+//    alerta (cuenta 1 en el número), con hasta 10 recetas a la vista y "y N más".
 //  - Consulta de pendientes: cada 30 s dentro del ciclo de js/actualizar.js, cada 10 s con el panel
 //    abierto y al volver a la app. Una solicitud nueva (de otra persona) suena, vibra y pone "(N) " en
 //    el título, una sola vez; nada de eso si el administrador apagó "Avisarme…" (Configuración ›
@@ -158,6 +160,17 @@
         const h = Math.floor((Date.now() - Date.parse(t.abierto_at)) / 3600000);
         l.push({ id: 'turno', icono: '🕒', texto: `El turno está abierto hace ${h} horas (lo abrió ${nombre(t.abierto_por)} el ${fechaHora(t.abierto_at)}).`, acciones: [{ texto: 'Cerrar turno', hacer: () => window.kmTurno.abrirVentanaCerrar() }, { texto: 'Cierre forzado', hacer: () => window.kmTurno.abrirHistorial() }] });
       }
+      // recetas fuera de rango (con los costos y precios que ya están en memoria; sin ir a la base)
+      const fuera = window.kmApp && window.kmApp.recetasFueraDeRango ? window.kmApp.recetasFueraDeRango() : [];
+      if (fuera.length) {
+        const M = window.kmMargenes;
+        const linea = f => f.estado === 'bajo'
+          ? `${f.nombre}: ${f.etiqueta.startsWith('margen') ? 'margen' : 'ganancia'} ${M.texto(f.porcentaje)} ${f.etiqueta.replace(/^(ganancia|margen) /, '')}, tu piso es ${M.texto(f.limite)}. Conviene subir el precio o revisar la receta.`
+          : `${f.nombre}: ${M.texto(f.porcentaje)}, tu techo es ${M.texto(f.limite)}. Hay espacio para bajar el precio.`;
+        l.push({ id: 'margenes', icono: '📊', texto: `${fuera.length === 1 ? '1 receta está' : `${fuera.length} recetas están`} fuera de su rango de ganancia.`,
+          lista: fuera.slice(0, 10).map(linea), mas: Math.max(0, fuera.length - 10),
+          acciones: fuera.slice(0, 10).map(f => ({ texto: `Ver receta: ${f.nombre}`, hacer: () => window.kmApp.abrirReceta(f.id) })) });
+      }
       diferencias.forEach(d => {
         const dif = Number(d.diferencia);
         l.push({ id: 'dif-' + d.id, icono: '⚖', texto: `Diferencia de caja: ${dif > 0 ? 'sobraron' : 'faltaron'} ${money(Math.abs(dif))} en el turno cerrado el ${fechaHora(d.cerrado_at)} (cerró ${nombre(d.cerrado_por)}).`, acciones: [{ texto: 'Ver turnos', hacer: () => window.kmTurno.abrirHistorial() }] });
@@ -220,6 +233,7 @@
     $('alertasSolicitudes').innerHTML = lista.length ? lista.map(tarjetaHTML).join('') : '<p class="empty-state">No hay solicitudes pendientes.</p>';
     $('alertasLista').innerHTML = alertas.length ? alertas.map((a, i) => `<article class="alerta-tarjeta" data-alerta="${esc(a.id)}">
         <p><span aria-hidden="true">${a.icono}</span> ${esc(a.texto)}</p>
+        ${a.lista ? `<ul class="alerta-lista">${a.lista.map(t => `<li>${esc(t)}</li>`).join('')}</ul>${a.mas ? `<p class="alerta-mas">y ${a.mas} más.</p>` : ''}` : ''}
         <div class="aprob-botones">${a.acciones.map((x, k) => `<button type="button" class="btn btn-ghost caja-btn-tactil" data-alerta-accion="${i}:${k}">${esc(x.texto)}</button>`).join('')}</div>
       </article>`).join('') : '<p class="empty-state">✓ Todo en orden.</p>';
   }
@@ -338,7 +352,8 @@
     if (e.detail && activo()) { leerPreferencia(); consultar(); leerDiferencias(); }
   });
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') consultar(); });
-  document.addEventListener('km:negocio', calcularAlertas);  // fecha del último respaldo
+  document.addEventListener('km:negocio', calcularAlertas);  // fecha del último respaldo, ganancia y leche
+  document.addEventListener('km:costos-cambiaron', calcularAlertas); // recetas o insumos cambiaron (js/app.js)
   document.addEventListener('km:usuarios-nombres', calcularAlertas);
   setInterval(leerDiferencias, DIFERENCIAS_MS);
   setInterval(() => { if (panel.abierta()) pintarPanel(); }, 30000); // "hace N min" / "vence en N min"

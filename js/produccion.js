@@ -6,8 +6,10 @@
 //  - Nada se borra: "Enviar a la papelera" pone deleted_at y "Restaurar" lo vuelve a null.
 //  - Costo por porción de las recetas: sale de app.js (window.kmApp.recetasParaProduccion, que usa
 //    calcReceta), no se recalcula acá.
-//  - Margen de Producción: sobre el PRECIO de venta, margen = (precio − costo) / precio.
-//    Constantes y fórmulas: window.kmMargenes (definidas una sola vez en app.js).
+//  - Porcentajes: en la base de Configuración › Ganancia (sobre el costo o sobre el precio), con el
+//    piso y el techo generales (sin ellos no hay color ni alerta). Fórmulas: window.kmMargenes
+//    (definidas una sola vez en app.js). El margen_pct que se GUARDA en productos y paquetes sigue
+//    siendo sobre el precio, como siempre (no se reescriben esos datos).
 // =========================================================
 (function () {
   'use strict';
@@ -16,7 +18,22 @@
   if (!vista) return;
 
   // ---------------- márgenes (definidos una sola vez en app.js) ----------------
-  const { MARGEN_MINIMO, MARGEN_OBJETIVO, margenSobrePrecio, precioSugerido, nivelMargen } = window.kmMargenes;
+  const M = window.kmMargenes;
+  const { margenSobrePrecio, precioSugerido, nivelMargen } = M; // margenSobrePrecio: solo para lo que se guarda
+  const porcentaje = (precio, costo) => M.porcentaje(precio, costo); // lo que se muestra, en la base elegida
+  const etiquetaPct = () => (M.base() === 'precio' ? 'margen sobre precio' : 'ganancia sobre costo');
+  // "Ganancia baja (menos de +40 % sobre costo)" / "Ganancia alta (más de +60 %…)"
+  function alertaRango(n) {
+    const { piso, techo } = M.limites(null);
+    if (n === 'bajo') return `Ganancia baja (menos de ${M.texto(M.enBase(piso))} ${etiquetaPct()})`;
+    if (n === 'alto') return `Ganancia alta (más de ${M.texto(M.enBase(techo))} ${etiquetaPct()})`;
+    return '';
+  }
+  function notaMargen() {
+    const { piso, techo } = M.limites(null);
+    const rango = [piso !== null ? `mínimo ${M.texto(M.enBase(piso))}` : '', techo !== null ? `máximo ${M.texto(M.enBase(techo))}` : ''].filter(Boolean).join(', ');
+    return `Porcentajes: ${etiquetaPct()}${rango ? ` (${rango})` : ' (sin mínimo ni máximo: Configuración › Ganancia)'}. El precio sugerido apunta a ${M.texto(M.MARGEN_OBJETIVO)} y se redondea hacia arriba a Bs 0,50.`;
+  }
   const V = window.kmVigencia; // vigencia de precios (misma regla que Insumos)
   // costo de un producto de reventa: SIEMPRE con la función central de app.js (manual o desde su
   // insumo, con el precio actual). La vigencia de uno con insumo es la del insumo.
@@ -93,7 +110,7 @@
   function badgeMargen(m, sinCosto) {
     if (sinCosto) return '<span class="prod-margen prod-margen-sin">Sin costo</span>';
     const n = nivelMargen(m);
-    return `<span class="prod-margen prod-margen-${n}">${n === 'sin' ? 'Sin precio' : pct(m)}</span>`;
+    return `<span class="prod-margen prod-margen-${n}" title="${etiquetaPct()}">${m === null || m === undefined ? 'Sin precio' : M.texto(m)}</span>`;
   }
 
   // ---------------- datos ----------------
@@ -182,7 +199,7 @@
       <button class="subtab-btn" data-prodview="paquetes">🎁 Paquetes</button>
       <button class="subtab-btn" data-prodview="planes">🗓 Planes</button>
     </nav>
-    <p class="prod-nota">Margen sobre el precio de venta: mínimo ${MARGEN_MINIMO} %, objetivo ${MARGEN_OBJETIVO} %. El precio sugerido apunta al objetivo y se redondea hacia arriba a Bs 0,50.</p>
+    <p class="prod-nota" id="prodNotaMargen"></p>
     <p class="usuarios-error" id="prodError" hidden></p>
 
     <section class="prod-subview active" id="prodview-reventa">
@@ -195,7 +212,7 @@
       </div>
       <div class="table-wrap">
         <table class="data-table prod-tabla" id="prodTablaReventa">
-          <thead><tr><th>Producto</th><th>Categoría</th><th>Proveedor</th><th class="num">Costo</th><th class="num">Precio</th><th>Margen</th><th>Estado</th><th>Caja</th><th class="col-actions">Acciones</th></tr></thead>
+          <thead><tr><th>Producto</th><th>Categoría</th><th>Proveedor</th><th class="num">Costo</th><th class="num">Precio</th><th>Ganancia %</th><th>Estado</th><th>Caja</th><th class="col-actions">Acciones</th></tr></thead>
           <tbody id="prodTbodyReventa"></tbody>
         </table>
         <p class="empty-state" id="prodVacioReventa" hidden></p>
@@ -211,7 +228,7 @@
       </div>
       <div class="table-wrap">
         <table class="data-table prod-tabla" id="prodTablaPaquetes">
-          <thead><tr><th>Paquete</th><th>Fecha del evento</th><th>Cupo</th><th class="num">Costo</th><th class="num">Precio</th><th>Margen</th><th>Estado</th><th class="col-actions">Acciones</th></tr></thead>
+          <thead><tr><th>Paquete</th><th>Fecha del evento</th><th>Cupo</th><th class="num">Costo</th><th class="num">Precio</th><th>Ganancia %</th><th>Estado</th><th class="col-actions">Acciones</th></tr></thead>
           <tbody id="prodTbodyPaquetes"></tbody>
         </table>
         <p class="empty-state" id="prodVacioPaquetes" hidden></p>
@@ -339,6 +356,7 @@
   $('prodRecargar').addEventListener('click', cargar);
 
   function renderTodo() {
+    if ($('prodNotaMargen')) $('prodNotaMargen').textContent = notaMargen();
     const err = $('prodError');
     err.hidden = !errorCarga;
     err.textContent = errorCarga ? `No se pudieron cargar los datos de Producción: ${errorCarga}` : '';
@@ -366,7 +384,7 @@
     $('prodTbodyReventa').innerHTML = lista.map(r => {
       const ic = infoCosto(r);
       const sinCosto = !(ic.costo > 0); // costo 0 o vacío: el margen no se calcula
-      const m = sinCosto ? null : margenSobrePrecio(r.precioVenta, ic.costo);
+      const m = sinCosto ? null : porcentaje(r.precioVenta, ic.costo);
       const sug = r.precioVenta === null ? precioSugerido(ic.costo) : null;
       const celdaCosto = ic.incompleto
         ? (ic.desdeInsumo ? `<span class="prod-alerta">Costo incompleto</span><div class="cell-muted prod-notas">${esc(ic.motivo)}</div>` : '<span class="prod-alerta">Falta el costo</span>')
@@ -377,7 +395,7 @@
         <td data-label="Proveedor">${esc(r.proveedor) || '<span class="cell-muted">—</span>'}</td>
         <td data-label="Costo" class="num">${celdaCosto}</td>
         <td data-label="Precio" class="num">${r.precioVenta === null ? `<span class="cell-muted">Sin precio de venta</span>${sug ? `<div class="prod-sugerido">Sugerido ${money(sug)}</div>` : ''}` : money(r.precioVenta)}</td>
-        <td data-label="Margen">${badgeMargen(m, sinCosto)}${!sinCosto && nivelMargen(m) === 'bajo' ? ' <span class="prod-alerta">Margen bajo</span>' : ''}</td>
+        <td data-label="Ganancia %">${badgeMargen(m, sinCosto)}${!sinCosto && ['bajo', 'alto'].includes(nivelMargen(m)) ? ` <span class="prod-alerta">${nivelMargen(m) === 'bajo' ? 'Ganancia baja' : 'Ganancia alta'}</span>` : ''}</td>
         <td data-label="Estado"><span class="usuario-estado ${r.activo ? 'activo' : 'inactivo'}">${r.activo ? 'Activo' : 'Inactivo'}</span></td>
         <td data-label="Caja"><label class="caja-switch prod-switch" title="${r.precioVenta === null ? 'Define el precio de venta para mostrarlo en la Caja' : 'Mostrar en la Caja'}">
           <input type="checkbox" role="switch" data-rv-caja="${esc(r.id)}" ${r.disponibleCaja ? 'checked' : ''} ${r.precioVenta === null && !r.disponibleCaja ? 'disabled' : ''} aria-label="Mostrar ${esc(r.nombre)} en la Caja">
@@ -528,14 +546,14 @@
     if (precio === null) {
       const sug = costo > 0 ? precioSugerido(costo) : null;
       cont.className = 'prod-calculo prod-calculo-sin';
-      cont.innerHTML = `<b>Sin precio de venta</b>${sug ? ` · Precio sugerido para ${MARGEN_OBJETIVO} %: <b>${money(sug)}</b>` : ''}`;
+      cont.innerHTML = `<b>Sin precio de venta</b>${sug ? ` · Precio sugerido para ${M.texto(M.MARGEN_OBJETIVO)} ${etiquetaPct()}: <b>${money(sug)}</b>` : ''}`;
       return;
     }
     if (!isFinite(precio) || !isFinite(costo === null ? 0 : costo)) { cont.className = 'prod-calculo'; cont.textContent = 'Revisa los números.'; return; }
-    const m = margenSobrePrecio(precio, costo || 0);
+    const m = porcentaje(precio, costo || 0);
     const n = nivelMargen(m);
     cont.className = `prod-calculo prod-calculo-${n}`;
-    cont.innerHTML = `Margen: <b>${pct(m)}</b> · Ganancia ${money(precio - (costo || 0))}${n === 'bajo' ? ` <span class="prod-alerta">Margen bajo (menos de ${MARGEN_MINIMO} %)</span>` : ''}`;
+    cont.innerHTML = `${etiquetaPct().charAt(0).toUpperCase() + etiquetaPct().slice(1)}: <b>${M.texto(m)}</b> · Ganancia ${money(precio - (costo || 0))}${alertaRango(n) ? ` <span class="prod-alerta">${alertaRango(n)}</span>` : ''}`;
   }
   ['prodRvCosto', 'prodRvPrecio'].forEach(id => $(id).addEventListener('input', calculoReventa));
   $('prodNuevoReventa').addEventListener('click', () => abrirReventa(null));
@@ -717,7 +735,7 @@
     $('prodTbodyPaquetes').innerHTML = lista.map(p => {
       const costo = costoPaquete(p.items, recetasMap);
       const sinCosto = p.items.length > 0 && !(costo > 0);
-      const m = sinCosto ? null : margenSobrePrecio(p.precioVenta, costo);
+      const m = sinCosto ? null : porcentaje(p.precioVenta, costo);
       const incompleto = p.items.some(it => infoItem(it, recetasMap).incompleto);
       return `<tr class="${p.activo ? '' : 'prod-inactivo'}" data-paquete="${esc(p.id)}">
         <td data-label="Paquete" class="cell-nombre">${esc(p.nombre)}<div class="cell-muted prod-notas">${p.items.length} producto${p.items.length === 1 ? '' : 's'}${incompleto ? ' · <span class="prod-alerta">costo incompleto</span>' : ''}</div></td>
@@ -725,7 +743,7 @@
         <td data-label="Cupo">${textoCupo(p.cupo)}</td>
         <td data-label="Costo" class="num">${money(costo)}</td>
         <td data-label="Precio" class="num">${p.precioVenta === null ? '<span class="cell-muted">Sin precio</span>' : money(p.precioVenta)}</td>
-        <td data-label="Margen">${badgeMargen(m, sinCosto)}</td>
+        <td data-label="Ganancia %">${badgeMargen(m, sinCosto)}</td>
         <td data-label="Estado"><span class="usuario-estado ${p.activo ? 'activo' : 'inactivo'}">${p.activo ? 'Activo' : 'Inactivo'}</span></td>
         <td class="col-actions prod-acciones">
           <button type="button" class="btn btn-ghost btn-sm" data-pq-editar="${esc(p.id)}">Editar</button>
@@ -789,7 +807,7 @@
     const precio = num($('prodPqPrecio').value);
     const sug = precioSugerido(costo);
     const sinCosto = editor.items.length > 0 && !(costo > 0);
-    const m = precio === null || !isFinite(precio) || sinCosto ? null : margenSobrePrecio(precio, costo);
+    const m = precio === null || !isFinite(precio) || sinCosto ? null : porcentaje(precio, costo);
     const n = nivelMargen(m);
     const cupo = parseInt($('prodPqCupo').value, 10);
     $('prodPqCupoTexto').textContent = cupo > 0 ? `${textoCupo(cupo)} en total.` : 'Sin límite de paquetes.';
@@ -799,11 +817,11 @@
       <div class="prod-calculo-grid">
         <div><span>Costo total</span><b id="prodPqCosto">${money(costo)}</b></div>
         <div><span>Precio de venta</span><b>${precio === null || !isFinite(precio) ? 'Sin precio' : money(precio)}</b></div>
-        <div><span>Margen</span><b id="prodPqMargen">${sinCosto ? 'Sin costo' : pct(m)}</b></div>
+        <div><span>${etiquetaPct().charAt(0).toUpperCase() + etiquetaPct().slice(1)}</span><b id="prodPqMargen">${sinCosto ? 'Sin costo' : M.texto(m)}</b></div>
         <div><span>Ganancia</span><b id="prodPqGanancia">${m === null ? '—' : money(precio - costo)}</b></div>
-        <div><span>Sugerido (${MARGEN_OBJETIVO} %)</span><b id="prodPqSugerido">${sug ? money(sug) : '—'}</b></div>
+        <div><span>Sugerido (${M.texto(M.MARGEN_OBJETIVO)})</span><b id="prodPqSugerido">${sug ? money(sug) : '—'}</b></div>
       </div>
-      ${n === 'bajo' ? `<p class="prod-alerta prod-alerta-bloque">Margen bajo: menos de ${MARGEN_MINIMO} %. Revisa el precio o el contenido.</p>` : ''}`;
+      ${alertaRango(n) ? `<p class="prod-alerta prod-alerta-bloque">${alertaRango(n)}. Revisa el precio o el contenido.</p>` : ''}`;
     $('prodPqUsarSugerido').disabled = !sug;
   }
   ['prodPqPrecio', 'prodPqCupo'].forEach(id => $(id).addEventListener('input', calculoPaquete));
@@ -934,6 +952,8 @@
   // ---------------- arranque ----------------
   // se carga fresco cada vez que el administrador abre la pestaña (los costos de las recetas
   // pueden haber cambiado); nunca para cajero o cocina
+  // cambió la base de la ganancia, el piso o el techo (Configuración › Ganancia): se vuelve a dibujar
+  document.addEventListener('km:costos', () => { if (esAdmin()) renderTodo(); });
   const tab = document.querySelector('.tab-btn[data-view="produccion"]');
   if (tab) tab.addEventListener('click', () => { if (esAdmin()) { renderTodo(); cargar(); } });
   const overlayLogin = document.getElementById('authOverlay');

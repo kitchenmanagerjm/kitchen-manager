@@ -398,7 +398,7 @@
         if (sub) html += `<h4 class="caja-subgrupo-titulo">${esc(sub)}</h4>`;
         html += '<div class="caja-grid">';
         lista.forEach(p => {
-          const enPedido = pedido.find(x => x.id === p.id);
+          const enPedido = (() => { const n = pedido.filter(x => x.id === p.id).reduce((t, x) => t + x.cantidad, 0); return n ? { cantidad: n } : null; })();
           html += `<button type="button" class="caja-producto${enPedido ? ' en-pedido' : ''}" data-producto="${esc(p.id)}">
             <span class="caja-producto-nombre">${esc(p.nombre)}</span>
             <span class="caja-producto-precio">${money(p.precio)}</span>
@@ -478,21 +478,40 @@
   ['pointerup', 'pointercancel', 'pointerleave'].forEach(t => contProductos.addEventListener(t, cancelarPulsacion));
 
   // ---------------- pedido en curso ----------------
+  //  Cada línea: { id, nombre, precio (base), cantidad, leche }. Con leche alternativa (cafés con una
+  //  línea de leche marcada, si está configurada) es otra línea: misma receta y misma leche se suman;
+  //  con distinta leche van separadas. El recargo sale de Configuración (js/negocio.js), nunca fijo.
+  const lecheConf = () => { try { return api().lecheAlternativa(); } catch (e) { return { activa: false, nombre: '', recargo: 0 }; } };
+  const admiteLeche = id => { if (String(id).startsWith('v:')) return false; try { return api().recetaAdmiteLeche(id); } catch (e) { return false; } };
+  const claveLinea = it => it.id + (it.leche ? '|leche' : '');
+  const precioLinea = it => it.precio + (it.leche ? lecheConf().recargo : 0);
+  const nombreLinea = it => it.nombre + (it.leche ? ` · con leche ${lecheConf().nombre}` : '');
   function agregar(p) {
-    const it = pedido.find(x => x.id === p.id);
+    const it = pedido.find(x => x.id === p.id && !x.leche);
     if (it) it.cantidad += 1;
-    else pedido.push({ id: p.id, nombre: p.nombre, precio: p.precio, cantidad: 1 });
+    else pedido.push({ id: p.id, nombre: p.nombre, precio: p.precio, cantidad: 1, leche: false });
     renderPedido();
   }
-  // resta 1 de un producto del pedido en curso; en 0 sale del pedido. Si no está, no hace nada.
+  // resta 1 de un producto del pedido en curso (primero de la línea con leche normal); en 0 sale
+  // del pedido. Si no está, no hace nada.
   function restar(id) {
-    const it = pedido.find(x => x.id === id);
+    const it = pedido.find(x => x.id === id && !x.leche) || pedido.find(x => x.id === id);
     if (!it) return;
     it.cantidad -= 1;
     if (it.cantidad <= 0) pedido = pedido.filter(x => x !== it);
     renderPedido();
   }
-  function totalPedido() { return pedido.reduce((s, it) => s + it.precio * it.cantidad, 0); }
+  // pasa n unidades de una línea a la otra leche (se juntan con la línea que ya tenga esa leche)
+  function moverLeche(it, n, aLeche) {
+    if (it.leche === aLeche || n <= 0) return;
+    const destino = pedido.find(x => x.id === it.id && !!x.leche === aLeche);
+    const k = Math.min(n, it.cantidad);
+    if (destino) destino.cantidad += k;
+    else pedido.splice(pedido.indexOf(it) + (k === it.cantidad ? 0 : 1), 0, { ...it, cantidad: k, leche: aLeche });
+    it.cantidad -= k;
+    if (it.cantidad <= 0) pedido = pedido.filter(x => x !== it);
+  }
+  function totalPedido() { return pedido.reduce((s, it) => s + precioLinea(it) * it.cantidad, 0); }
   function cantidadPedido() { return pedido.reduce((s, it) => s + it.cantidad, 0); }
 
   const contItems = document.getElementById('cajaItems');
@@ -500,12 +519,18 @@
     if (!pedido.length) {
       contItems.innerHTML = '<p class="caja-vacio">Toca un producto para sumarlo; clic derecho (o mantenlo presionado en tablet) para restar uno.</p>';
     } else {
+      const conf = lecheConf();
       contItems.innerHTML = pedido.map(it => `
-        <div class="caja-item" data-item="${esc(it.id)}">
+        <div class="caja-item${it.leche ? ' con-leche' : ''}" data-item="${esc(claveLinea(it))}">
           <div class="caja-item-info">
-            <span class="caja-item-nombre">${esc(it.nombre)}</span>
-            <span class="caja-item-sub">${money(it.precio)} c/u · <strong>${money(it.precio * it.cantidad)}</strong></span>
+            <span class="caja-item-nombre">${esc(nombreLinea(it))}</span>
+            <span class="caja-item-sub">${money(precioLinea(it))} c/u · <strong>${money(precioLinea(it) * it.cantidad)}</strong></span>
           </div>
+          ${conf.activa && admiteLeche(it.id) ? `<div class="caja-leche" role="group" aria-label="Leche de ${esc(it.nombre)}">
+            <button type="button" class="caja-leche-btn" data-accion="leche-normal" aria-pressed="${!it.leche}">Leche normal</button>
+            <button type="button" class="caja-leche-btn" data-accion="leche-alt" aria-pressed="${!!it.leche}">Leche ${esc(conf.nombre)} <span class="sin-cortar">(+${money(conf.recargo)})</span></button>
+            ${it.cantidad >= 2 ? `<button type="button" class="caja-leche-una" data-accion="leche-una">Cambiar leche de 1 unidad</button>` : ''}
+          </div>` : ''}
           <div class="caja-cantidad">
             <button type="button" class="caja-cant-btn" data-accion="menos" aria-label="Quitar uno de ${esc(it.nombre)}">−</button>
             <span class="caja-cant-valor" aria-live="polite">${it.cantidad}</span>
@@ -569,12 +594,15 @@
   contItems.addEventListener('click', e => {
     const b = e.target.closest('[data-accion]');
     if (!b || cobrando) return;
-    const id = b.closest('[data-item]').dataset.item;
-    const it = pedido.find(x => x.id === id);
+    const clave = b.closest('[data-item]').dataset.item;
+    const it = pedido.find(x => claveLinea(x) === clave);
     if (!it) return;
-    if (b.dataset.accion === 'mas') it.cantidad += 1;
-    if (b.dataset.accion === 'menos') it.cantidad -= 1;
-    if (b.dataset.accion === 'quitar' || it.cantidad <= 0) pedido = pedido.filter(x => x.id !== id);
+    const ac = b.dataset.accion;
+    if (ac === 'leche-normal' || ac === 'leche-alt') { moverLeche(it, it.cantidad, ac === 'leche-alt'); renderPedido(); return; }
+    if (ac === 'leche-una') { moverLeche(it, 1, !it.leche); renderPedido(); return; }
+    if (ac === 'mas') it.cantidad += 1;
+    if (ac === 'menos') it.cantidad -= 1;
+    if (ac === 'quitar' || it.cantidad <= 0) pedido = pedido.filter(x => x !== it);
     renderPedido();
   });
   document.getElementById('cajaBtnVaciar').addEventListener('click', () => {
@@ -723,7 +751,7 @@
     }
     const cliente = document.getElementById('cajaCliente').value.trim();
     const fp = FORMAS_PAGO[formaPago];
-    const items = pedido.map(it => ({ ...it }));
+    const items = pedido.map(it => ({ ...it, nombreBase: it.nombre, nombre: nombreLinea(it), precio: precioLinea(it) }));
     const total = totalPedido();
     const idsAntes = new Set(leerLS('costeo_pedidos_v1').map(p => p.id));
 
@@ -753,6 +781,12 @@
         const cant = tr.querySelector('.item-cantidad');
         cant.value = String(it.cantidad);
         cant.dispatchEvent(new Event('input', { bubbles: true }));
+        if (it.leche) {
+          const lbl = tr.querySelector('.item-leche'), chk = tr.querySelector('.item-leche-check');
+          if (!chk || lbl.hidden) throw new Error('Esta receta no admite leche alternativa');
+          chk.checked = true;
+          chk.dispatchEvent(new Event('change', { bubbles: true }));
+        }
       }
       document.getElementById('pedidoClienteNombre').value = cliente;
       document.getElementById('pedidoNotas').value = `Caja · Pago: ${fp.texto}` +
@@ -1228,7 +1262,7 @@
       numero: '',
       cliente: inputCliente.value.trim().toUpperCase() || 'Venta del local',
       entrega: `Ahora (${p(d.getHours())}:${p(d.getMinutes())})`,
-      items: pedido.map(it => ({ nombre: it.nombre, cantidad: it.cantidad, tipo: String(it.id).startsWith('v:') ? 'reventa' : 'receta', contenido: [] })),
+      items: pedido.map(it => ({ nombre: nombreLinea(it), cantidad: it.cantidad, tipo: String(it.id).startsWith('v:') ? 'reventa' : 'receta', contenido: [] })),
       notas: '',
       enCurso: true,
     };
@@ -1642,9 +1676,11 @@
       const idCaja = it.recetaId ? it.recetaId : it.reventaId ? 'v:' + it.reventaId : null;
       if (!idCaja) { sinCargar.push(it.nombre); return; } // paquetes: no se venden desde la Caja
       const prod = productos.find(p => p.id === idCaja);
-      const ya = nuevos.find(x => x.id === idCaja);
+      const leche = !!it.lecheAlternativa;
+      const ya = nuevos.find(x => x.id === idCaja && !!x.leche === leche);
+      const base = it.precio - (leche ? lecheConf().recargo : 0);
       if (ya) ya.cantidad += it.cantidad;
-      else nuevos.push({ id: idCaja, nombre: prod ? prod.nombre : it.nombre, precio: prod && precioValido(prod.precio) ? prod.precio : it.precio, cantidad: it.cantidad });
+      else nuevos.push({ id: idCaja, nombre: prod ? prod.nombre : (it.nombreBase || it.nombre), precio: prod && precioValido(prod.precio) ? prod.precio : base, cantidad: it.cantidad, leche });
     });
     pedido = nuevos;
     inputCliente.value = v.cliente || '';

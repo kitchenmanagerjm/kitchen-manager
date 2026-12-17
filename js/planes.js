@@ -7,7 +7,9 @@
 //  - Nunca se cambian precios de recetas, paquetes o reventa desde un plan: el precio de cada
 //    fila es solo para este plan.
 //  - Costo por porción: window.kmApp (calcReceta); costo de un paquete: window.kmProduccion.
-//    Márgenes: window.kmMargenes (MARGEN_MINIMO / MARGEN_OBJETIVO, un solo lugar).
+//    Porcentajes: window.kmMargenes, en la base de Configuración › Ganancia (sobre el costo o sobre
+//    el precio) y con el piso/techo generales. En un plan aprobado se recalculan desde el precio y el
+//    costo guardados; su margen_pct guardado sigue siendo sobre el precio, como siempre.
 //  - Lista de compras: window.kmApp.necesidadesReceta (calcularInsumosNecesarios + la misma
 //    conversión de unidades del carrito). No hay stock todavía: es lo que necesitas en total.
 //  - Nada se borra: papelera = deleted_at.
@@ -90,13 +92,13 @@
       ...inf, cantidad, precio, sinCosto,
       costoTotal: inf.costoUnit * cantidad,
       ingreso: (precio || 0) * cantidad,
-      margen: precio === null || sinCosto ? null : M.margenSobrePrecio(precio, inf.costoUnit),
+      margen: precio === null || sinCosto ? null : M.porcentaje(precio, inf.costoUnit),
     };
   }
   function totales(filas) {
     const costo = filas.reduce((s, f) => s + f.costoTotal, 0);
     const ingreso = filas.reduce((s, f) => s + f.ingreso, 0);
-    return { costo, ingreso, ganancia: ingreso - costo, margen: M.margenSobrePrecio(ingreso, costo) };
+    return { costo, ingreso, ganancia: ingreso - costo, margen: M.porcentaje(ingreso, costo) };
   }
 
   // lista de compras: recetas (y las de cada paquete) desplegadas en insumos, otros costos aparte
@@ -191,12 +193,13 @@
       generado_at: new Date().toISOString(),
       margen_minimo: M.MARGEN_MINIMO,
       margen_objetivo: M.MARGEN_OBJETIVO,
+      margen_base: M.base(),
       items: filas.map(({ it, f }) => ({
         tipo: tipoDe(it), id: idDe(it), nombre: f.nombre, cantidad: f.cantidad,
         precio_venta: f.precio, costo_unitario: r2(f.costoUnit), costo_total: r2(f.costoTotal), ingreso: r2(f.ingreso),
-        margen_pct: f.margen === null ? null : r2(f.margen), costo_incompleto: !!f.incompleto, sin_precio_venta: f.precio === null,
+        margen_pct: f.margen === null ? null : r2(M.margenSobrePrecio(f.precio, f.costoUnit)), costo_incompleto: !!f.incompleto, sin_precio_venta: f.precio === null,
       })),
-      totales: { costo: r2(t.costo), ingreso: r2(t.ingreso), ganancia: r2(t.ganancia), margen_pct: t.margen === null ? null : r2(t.margen) },
+      totales: { costo: r2(t.costo), ingreso: r2(t.ingreso), ganancia: r2(t.ganancia), margen_pct: t.margen === null ? null : r2(M.margenSobrePrecio(t.ingreso, t.costo)) },
       lista_compras: redondearLista(lista),
       // insumos y reventa con precio vencido o viejo al momento de aprobar
       precios_por_revisar: preciosPorRevisar(lista, true),
@@ -206,7 +209,7 @@
   function resumenPlan(p) {
     if (p.estado !== 'borrador' && p.snapshot && p.snapshot.totales) {
       const t = p.snapshot.totales;
-      return { costo: Number(t.costo) || 0, ingreso: Number(t.ingreso) || 0, margen: t.margen_pct === null || t.margen_pct === undefined ? null : Number(t.margen_pct) };
+      return { costo: Number(t.costo) || 0, ingreso: Number(t.ingreso) || 0, margen: t.margen_pct === null || t.margen_pct === undefined ? null : M.porcentaje(Number(t.ingreso) || 0, Number(t.costo) || 0) };
     }
     const ctx = contexto();
     return totales(p.items.map(it => calcFila(it, ctx)));
@@ -223,7 +226,7 @@
     <p class="usuarios-error" id="planError" hidden></p>
     <div class="table-wrap">
       <table class="data-table prod-tabla" id="planTabla">
-        <thead><tr><th>Plan</th><th>Tipo</th><th>Fecha del evento</th><th>Estado</th><th class="num">Costo total</th><th class="num">Ingreso esperado</th><th>Margen</th><th class="col-actions">Acciones</th></tr></thead>
+        <thead><tr><th>Plan</th><th>Tipo</th><th>Fecha del evento</th><th>Estado</th><th class="num">Costo total</th><th class="num">Ingreso esperado</th><th>Ganancia %</th><th class="col-actions">Acciones</th></tr></thead>
         <tbody id="planTbody"></tbody>
       </table>
       <p class="empty-state" id="planVacio" hidden></p>
@@ -251,7 +254,7 @@
           </div>
           <div class="table-wrap">
             <table class="data-table prod-items plan-items">
-              <thead><tr><th>Producto</th><th class="num">Cantidad</th><th class="num">Precio de venta</th><th class="num">Costo unit.</th><th class="num">Costo</th><th class="num">Ingreso</th><th>Margen</th><th></th></tr></thead>
+              <thead><tr><th>Producto</th><th class="num">Cantidad</th><th class="num">Precio de venta</th><th class="num">Costo unit.</th><th class="num">Costo</th><th class="num">Ingreso</th><th>Ganancia %</th><th></th></tr></thead>
               <tbody id="planItems"></tbody>
             </table>
           </div>
@@ -304,7 +307,7 @@
         <td data-label="Estado">${chipEstado(p.estado)}</td>
         <td data-label="Costo total" class="num">${money(r.costo)}</td>
         <td data-label="Ingreso esperado" class="num">${money(r.ingreso)}</td>
-        <td data-label="Margen">${badgeMargen(r.margen)}</td>
+        <td data-label="Ganancia %">${badgeMargen(r.margen)}</td>
         <td class="col-actions prod-acciones">
           <button type="button" class="btn btn-ghost btn-sm" data-plan-abrir="${esc(p.id)}">${p.estado === 'borrador' ? 'Editar' : 'Ver'}</button>
           <button type="button" class="btn btn-ghost btn-sm" data-plan-duplicar="${esc(p.id)}">Duplicar</button>
@@ -435,7 +438,7 @@
         nombre: s.nombre, grupo: s.tipo === 'receta' ? 'Mi producto' : s.tipo === 'paquete' ? 'Paquete' : 'Reventa',
         cantidad: Number(s.cantidad) || 0, precio: s.precio_venta === null || s.precio_venta === undefined ? null : Number(s.precio_venta),
         costoUnit: Number(s.costo_unitario) || 0, costoTotal: Number(s.costo_total) || 0, ingreso: Number(s.ingreso) || 0,
-        margen: s.margen_pct === null || s.margen_pct === undefined ? null : Number(s.margen_pct), incompleto: !!s.costo_incompleto,
+        margen: s.margen_pct === null || s.margen_pct === undefined ? null : M.porcentaje(Number(s.precio_venta), Number(s.costo_unitario) || 0), incompleto: !!s.costo_incompleto,
         sinCosto: !!s.costo_incompleto && !(Number(s.costo_unitario) > 0),
       }));
     }
@@ -455,7 +458,7 @@
         <td data-label="Costo unit." class="num">${money(f.costoUnit)}</td>
         <td data-label="Costo" class="num" data-celda="costo">${money(f.costoTotal)}</td>
         <td data-label="Ingreso" class="num" data-celda="ingreso">${money(f.ingreso)}</td>
-        <td data-label="Margen" data-celda="margen">${badgeMargen(f.margen, f.sinCosto)}</td>
+        <td data-label="Ganancia %" data-celda="margen">${badgeMargen(f.margen, f.sinCosto)}</td>
         <td class="col-actions">${ro ? '' : `<button type="button" class="btn btn-ghost btn-sm" data-plan-quitar="${i}" aria-label="Quitar ${esc(f.nombre)}">Quitar</button>`}</td></tr>`).join('')
       : `<tr><td colspan="8" class="cell-muted">${ro ? 'Sin productos.' : 'Todavía no hay productos: búscalos arriba para agregarlos.'}</td></tr>`;
     renderResumen(filas);
@@ -466,7 +469,7 @@
     const p = editor.plan;
     if (soloLectura() && p && p.snapshot && p.snapshot.totales) {
       const s = p.snapshot.totales;
-      t = { costo: Number(s.costo) || 0, ingreso: Number(s.ingreso) || 0, ganancia: Number(s.ganancia) || 0, margen: s.margen_pct === null || s.margen_pct === undefined ? null : Number(s.margen_pct) };
+      t = { costo: Number(s.costo) || 0, ingreso: Number(s.ingreso) || 0, ganancia: Number(s.ganancia) || 0, margen: s.margen_pct === null || s.margen_pct === undefined ? null : M.porcentaje(Number(s.ingreso) || 0, Number(s.costo) || 0) };
     } else t = totales(filas || filasEditor());
     const n = M.nivelMargen(t.margen);
     const res = $('planResumen');
@@ -475,7 +478,7 @@
         <div><span>Costo total</span><b id="planResCosto">${money(t.costo)}</b></div>
         <div><span>Ingreso esperado</span><b id="planResIngreso">${money(t.ingreso)}</b></div>
         <div><span>Ganancia</span><b id="planResGanancia">${money(t.ganancia)}</b></div>
-        <div><span>Margen del plan</span><b id="planResMargen">${pct(t.margen)}</b></div>
+        <div><span>${M.base() === 'precio' ? 'Margen sobre precio' : 'Ganancia sobre costo'}</span><b id="planResMargen">${M.texto(t.margen)}</b></div>
       </div>`;
   }
   // HTML de la lista de compras (sirve para la pantalla y para imprimir)
@@ -654,11 +657,11 @@
     $('planAprobarContenido').innerHTML = !avisos.length && precios.length
       ? `${seccionPrecios}<p class="field-note">Esto solo te informa: no cambia ningún precio. Si apruebas, queda anotado en el plan qué precios estaban por revisar.</p>`
       : avisos.length
-      ? `${seccionPrecios ? '' : ''}<p>Estos productos tienen margen menor a ${M.MARGEN_MINIMO} %, costo incompleto o no tienen precio:</p>
+      ? `${seccionPrecios ? '' : ''}<p>Estos productos tienen ${M.MARGEN_MINIMO === null ? '' : `${M.etiqueta()} menor a ${M.texto(M.MARGEN_MINIMO)}, `}costo incompleto o no tienen precio:</p>
         <ul class="plan-avisos">${avisos.map(f => {
           const sug = M.precioSugerido(f.costoUnit);
-          return `<li><b>${esc(f.nombre)}</b> — ${f.precio === null ? 'sin precio de venta' : `margen ${pct(f.margen)} (precio ${money(f.precio)})`}${f.incompleto ? ' · <span class="prod-alerta">costo incompleto</span>' : ''}
-            ${sug ? `<div class="cell-muted">Precio sugerido para ${M.MARGEN_OBJETIVO} %: <b>${money(sug)}</b></div>` : ''}</li>`;
+          return `<li><b>${esc(f.nombre)}</b> — ${f.precio === null ? 'sin precio de venta' : `${M.etiqueta()} ${M.texto(f.margen)} (precio ${money(f.precio)})`}${f.incompleto ? ' · <span class="prod-alerta">costo incompleto</span>' : ''}
+            ${sug ? `<div class="cell-muted">Precio sugerido para ${M.texto(M.MARGEN_OBJETIVO)}: <b>${money(sug)}</b></div>` : ''}</li>`;
         }).join('')}</ul>
         ${seccionPrecios}
         <p class="field-note">Esto solo te informa: no cambia ningún precio. Si apruebas, el plan queda guardado tal cual.</p>`

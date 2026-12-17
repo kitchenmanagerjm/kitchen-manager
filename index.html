@@ -742,15 +742,26 @@
 
       <div class="form-row form-row-split">
         <div>
-          <label>Recargo sobre costo deseado (%)</label>
+          <label for="recetaMargen">Ganancia deseada (<span class="receta-base-margen">% ganancia sobre costo</span>)</label>
           <input type="number" id="recetaMargen" min="0" step="any" value="150">
-          <p class="field-note">% de ganancia sobre el costo (markup). Ej: 100% = el precio duplica el costo.</p>
+          <p class="field-note" id="recetaMargenNota">Para el precio sugerido. Ej.: 100 % sobre el costo = el precio duplica el costo.</p>
         </div>
         <div>
-          <label>Precio de venta real (opcional)</label>
+          <label for="recetaPrecioVenta">Precio de venta real (opcional)</label>
           <input type="number" id="recetaPrecioVenta" min="0" step="any" placeholder="Déjalo vacío para usar el precio sugerido">
         </div>
       </div>
+      <div class="form-row form-row-split">
+        <div>
+          <label for="recetaPiso">Ganancia mínima (piso), <span class="receta-base-margen">% ganancia sobre costo</span></label>
+          <input type="number" id="recetaPiso" min="0" step="any" inputmode="decimal" placeholder="Vacío = usa el general">
+        </div>
+        <div>
+          <label for="recetaTecho">Ganancia máxima (techo), <span class="receta-base-margen">% ganancia sobre costo</span></label>
+          <input type="number" id="recetaTecho" min="0" step="any" inputmode="decimal" placeholder="Vacío = usa el general">
+        </div>
+      </div>
+      <p class="auth-error" id="recetaRangoError" role="alert" hidden></p>
 
       <div class="summary-panel" id="resumenReceta"></div>
 
@@ -1550,6 +1561,38 @@
           <button type="button" class="btn btn-primary" id="colaGuardar">Guardar</button>
           <button type="button" class="btn btn-ghost" id="colaRestablecer">Restablecer 10 / 20 / 30</button>
           <span class="config-negocio-estado" id="colaEstado" role="status" aria-live="polite"></span>
+        </div>
+      </section>
+      <!-- leche alternativa (solo administrador): el café se puede cambiar a esta leche con un recargo fijo (js/negocio.js) -->
+      <section class="config-negocio" id="configLeche" hidden aria-labelledby="configLecheTitulo">
+        <h3 class="config-negocio-titulo" id="configLecheTitulo">Leche alternativa</h3>
+        <p class="field-note">En los cafés con leche, el cliente puede pedir esta leche. Se cobra el recargo fijo y el costo usa este insumo en lugar de la leche de la receta (misma cantidad).</p>
+        <div class="form-row"><label for="lecheInsumo">Insumo que reemplaza a la leche</label><select id="lecheInsumo"></select><p class="field-note" id="lecheAviso"></p></div>
+        <div class="form-row form-row-split">
+          <div><label for="lecheNombre">Nombre que ven la Caja y cocina</label><input type="text" id="lecheNombre" maxlength="40" placeholder="Impostor" autocomplete="off"></div>
+          <div><label for="lecheRecargo">Recargo (Bs)</label><input type="number" id="lecheRecargo" min="0" step="any" inputmode="decimal"></div>
+        </div>
+        <div class="config-negocio-acciones">
+          <button type="button" class="btn btn-primary" id="lecheGuardar">Guardar</button>
+          <span class="config-negocio-estado" id="lecheEstado" role="status" aria-live="polite"></span>
+        </div>
+      </section>
+      <!-- ganancia (solo administrador): base de los porcentajes y márgenes mínimo/máximo generales -->
+      <section class="config-negocio" id="configGanancia" hidden aria-labelledby="configGananciaTitulo">
+        <h3 class="config-negocio-titulo" id="configGananciaTitulo">Ganancia</h3>
+        <fieldset class="seguridad-acciones">
+          <legend>Calcular la ganancia</legend>
+          <label class="seguridad-check"><input type="radio" name="margenBase" value="costo"> Sobre el costo (recomendado): (precio − costo) ÷ costo</label>
+          <label class="seguridad-check"><input type="radio" name="margenBase" value="precio"> Sobre el precio de venta: (precio − costo) ÷ precio</label>
+        </fieldset>
+        <div class="form-row form-row-split">
+          <div><label for="margenPiso">Mínimo (piso), <span class="margen-unidad">% ganancia sobre costo</span></label><input type="number" id="margenPiso" min="0" step="any" inputmode="decimal" placeholder="Sin definir"></div>
+          <div><label for="margenTecho">Máximo (techo), <span class="margen-unidad">% ganancia sobre costo</span></label><input type="number" id="margenTecho" min="0" step="any" inputmode="decimal" placeholder="Sin definir"></div>
+        </div>
+        <p class="field-note">Valen para todas las recetas que no tengan su propio mínimo y máximo. Vacío = sin alerta. Cambiar la base no cambia lo guardado: solo cómo se muestran los porcentajes.</p>
+        <div class="config-negocio-acciones">
+          <button type="button" class="btn btn-primary" id="gananciaGuardar">Guardar</button>
+          <span class="config-negocio-estado" id="gananciaEstado" role="status" aria-live="polite"></span>
         </div>
       </section>
       <!-- seguridad de caja (solo administrador): PIN de administrador, acciones que lo piden y turnos obligatorios (js/pin.js) -->

@@ -1214,6 +1214,7 @@
 
   function renderInsumos() {
     if (!tienePermiso('leerPreciosDeCompra')) { tbodyInsumos.innerHTML = ''; return; } // pestaña solo del administrador
+    avisarCostos();
     poblarFiltroCategoria(document.getElementById('filtroCategoriaInsumo'), insumos);
     poblarFiltroSubcategoriaInsumo();
     const filtrados = insumosFiltrados();
@@ -1559,31 +1560,85 @@
   }
 
   // =========================================================
-  //  MARGEN SOBRE EL PRECIO (Producción y la etiqueta "Margen sobre precio" de Recetas)
-  //  margen = (precio − costo) / precio. Es distinto del "Recargo sobre costo" de las recetas
-  //  (margenReal de calcReceta, que se calcula sobre el costo y es lo que guarda margen_pct).
-  //  Estas constantes y funciones son las únicas: js/produccion.js y js/planes.js las leen de
-  //  window.kmMargenes.
+  //  GANANCIA Y MÁRGENES — un solo lugar para toda la app (window.kmMargenes)
+  //  - Ganancia sobre costo = (precio − costo) / costo · margen sobre precio = (precio − costo) / precio.
+  //    Configuración › Ganancia elige cuál se muestra (negocio_config.margen_base, 'costo' por defecto).
+  //    Los porcentajes se calculan SIEMPRE desde precio y costo reales (nunca se lee el margen_pct
+  //    guardado en recetas o productos).
+  //  - Piso y techo (mínimo y máximo): de la receta o, si no tiene, los generales de Configuración.
+  //    Se guardan SIEMPRE como % sobre el costo; en base "precio" se convierten al mostrar y al
+  //    guardar: sobre precio = x / (1 + x), sobre costo = y / (1 − y). Sin piso ni techo no hay
+  //    alerta ni color de rango.
+  //  - Precio sugerido: apunta al medio del rango (o al piso, o al techo, si hay uno solo); sin
+  //    ninguno, al 55 % sobre el precio de antes (≈ 122 % sobre el costo), redondeado a Bs 0,50.
+  //  js/produccion.js, js/planes.js, js/aprobaciones.js y Recetas lo usan desde acá.
   // =========================================================
-  const MARGEN_MINIMO = 40;    // % sobre el precio: por debajo, "Margen bajo"
-  const MARGEN_OBJETIVO = 55;  // % sobre el precio: el precio sugerido apunta acá
+  const OBJETIVO_SIN_RANGO = (100 * 55) / (100 - 55); // el 55 % sobre precio de siempre, en base costo
   const PASO_REDONDEO_PRECIO = 0.5;
+  const confMargen = () => (window.kmNegocio && window.kmNegocio.margenes ? window.kmNegocio.margenes() : { base: 'costo', piso: null, techo: null });
+  const baseMargen = () => confMargen().base;
+  const costoAPrecio = x => (x === null || x === undefined ? null : (100 * x) / (100 + x));
+  const precioACosto = y => (y === null || y === undefined || y >= 100 ? null : (100 * y) / (100 - y));
   function margenSobrePrecio(precio, costo) {
     return precio > 0 ? ((precio - costo) / precio) * 100 : null;
   }
-  // precio para llegar al margen objetivo, redondeado hacia arriba a Bs 0,50
-  function precioSugeridoMargen(costo) {
-    if (!(costo > 0)) return null;
-    const pasos = Math.round((costo / (1 - MARGEN_OBJETIVO / 100) / PASO_REDONDEO_PRECIO) * 1e6) / 1e6; // evita 20,0000001 → 21
-    return Math.ceil(pasos) * PASO_REDONDEO_PRECIO;
+  function gananciaSobreCosto(precio, costo) {
+    return costo > 0 && precio !== null && precio !== undefined && isFinite(precio) ? ((precio - costo) / costo) * 100 : null;
   }
+  // % en la base elegida
+  function porcentajeMargen(precio, costo) { return baseMargen() === 'precio' ? margenSobrePrecio(precio, costo) : gananciaSobreCosto(precio, costo); }
+  const etiquetaMargen = () => (baseMargen() === 'precio' ? 'margen sobre precio' : 'ganancia sobre costo');
+  // un % guardado sobre el costo, en la base elegida (para mostrar) y al revés (para guardar)
+  const margenEnBase = x => (baseMargen() === 'precio' ? costoAPrecio(x) : (x === null || x === undefined ? null : x));
+  const margenDesdeBase = v => (baseMargen() === 'precio' ? precioACosto(v) : (v === null || v === undefined ? null : v));
+  // piso y techo (sobre costo) de una receta, o los generales
+  function limitesMargen(receta) {
+    const g = confMargen();
+    const def = v => (v === null || v === undefined || v === '' || !isFinite(Number(v)) ? null : Number(v));
+    const piso = def(receta && receta.margenPiso), techo = def(receta && receta.margenTecho);
+    return { piso: piso !== null ? piso : def(g.piso), techo: techo !== null ? techo : def(g.techo), propio: piso !== null || techo !== null };
+  }
+  // 'bajo' (bajo el piso), 'alto' (sobre el techo), 'ok' (dentro) o 'sin' (sin rango o sin costo/precio)
+  function estadoRango(precio, costo, receta) {
+    const g = gananciaSobreCosto(precio, costo);
+    const { piso, techo } = limitesMargen(receta);
+    if (g === null || (piso === null && techo === null)) return 'sin';
+    if (piso !== null && g < piso - 1e-9) return 'bajo';
+    if (techo !== null && g > techo + 1e-9) return 'alto';
+    return 'ok';
+  }
+  // nivel de un % ya expresado en la base elegida, contra el rango general (Producción, Planes)
   function nivelMargen(m) {
     if (m === null || m === undefined || !isFinite(m)) return 'sin';
-    if (m < MARGEN_MINIMO) return 'bajo';
-    if (m < MARGEN_OBJETIVO) return 'medio';
+    const { piso, techo } = limitesMargen(null);
+    if (piso === null && techo === null) return 'sin';
+    if (piso !== null && m < margenEnBase(piso) - 1e-9) return 'bajo';
+    if (techo !== null && m > margenEnBase(techo) + 1e-9) return 'alto';
     return 'bueno';
   }
-  window.kmMargenes = { MARGEN_MINIMO, MARGEN_OBJETIVO, margenSobrePrecio, precioSugerido: precioSugeridoMargen, nivelMargen };
+  // objetivo del precio sugerido (sobre costo)
+  function objetivoMargen(receta) {
+    const { piso, techo } = limitesMargen(receta);
+    if (piso !== null && techo !== null) return (piso + techo) / 2;
+    if (piso !== null) return piso;
+    if (techo !== null) return techo;
+    return OBJETIVO_SIN_RANGO;
+  }
+  // precio para llegar al objetivo, redondeado hacia arriba a Bs 0,50
+  function precioSugeridoMargen(costo, receta) {
+    if (!(costo > 0)) return null;
+    const pasos = Math.round(((costo * (1 + objetivoMargen(receta) / 100)) / PASO_REDONDEO_PRECIO) * 1e6) / 1e6; // evita 20,0000001 → 21
+    return Math.ceil(pasos) * PASO_REDONDEO_PRECIO;
+  }
+  const pctBase = v => (v === null || v === undefined || !isFinite(v) ? '—' : `${v >= 0 ? '+' : ''}${Number(v).toLocaleString('es-CO', { maximumFractionDigits: 1 })} %`);
+  window.kmMargenes = {
+    margenSobrePrecio, gananciaSobreCosto, porcentaje: porcentajeMargen, etiqueta: etiquetaMargen, base: baseMargen,
+    enBase: margenEnBase, desdeBase: margenDesdeBase, costoAPrecio, precioACosto, limites: limitesMargen,
+    estadoRango, nivelMargen, objetivo: objetivoMargen, precioSugerido: precioSugeridoMargen, texto: pctBase,
+    // piso y objetivo generales en la base elegida (null si no hay piso), para los textos de ayuda
+    get MARGEN_MINIMO() { const p = limitesMargen(null).piso; return p === null ? null : Math.round(margenEnBase(p) * 10) / 10; },
+    get MARGEN_OBJETIVO() { return Math.round(margenEnBase(objetivoMargen(null)) * 10) / 10; },
+  };
   // =========================================================
   //  VIGENCIA DE PRECIOS — una sola regla para toda la app (window.kmVigencia)
   //  precio_fecha / costo_fecha: desde cuándo rige (la base la pone sola al cambiar el precio).
@@ -1694,15 +1749,52 @@
   window.kmCostoReventaInfo = infoCostoReventa;
 
   function pctMargenPrecio(c) { const m = margenSobrePrecio(c.precioReferencia, c.costoPorPlato); return m === null ? '—' : pct(m); }
+  // ---- ganancia de una receta, en la base elegida, con su rango (piso/techo) ----
+  const RANGO_TEXTO = { bajo: 'Bajo el piso', alto: 'Sobre el techo', ok: 'Dentro de rango', sin: '' };
+  const RANGO_CLASE = { bajo: 'badge-bad', alto: 'badge-warn', ok: 'badge-good', sin: 'badge-sin-rango' };
+  function rangoBadgeHTML(estado) { return estado === 'sin' ? '' : `<span class="badge ${RANGO_CLASE[estado]} rango-${estado}">${RANGO_TEXTO[estado]}</span>`; }
+  // texto del rango: "piso +40 % · techo +60 %" (en la base elegida)
+  function textoRango(r) {
+    const { piso, techo } = limitesMargen(r);
+    return [piso !== null ? `piso ${pctBase(margenEnBase(piso))}` : '', techo !== null ? `techo ${pctBase(margenEnBase(techo))}` : ''].filter(Boolean).join(' · ');
+  }
+  function gananciaItemsHTML(c, r) {
+    const estado = estadoRango(c.precioReferencia, c.costoPorPlato, r);
+    const rango = textoRango(r);
+    return `<div class="summary-item"><div class="summary-label">${baseMargen() === 'precio' ? 'Margen sobre precio' : 'Ganancia sobre costo'}</div><div class="summary-value">${pctBase(porcentajeMargen(c.precioReferencia, c.costoPorPlato))} ${rangoBadgeHTML(estado)}</div>${rango ? `<div class="summary-nota">${esc(rango)}</div>` : ''}</div>`;
+  }
+  // detalle: "Con leche normal" / "Con leche Impostor" (costo, precio con recargo, ganancia en Bs y %)
+  function comparacionLecheHTML(r) {
+    const conf = lecheAlternativaConfig();
+    if (!conf.activa || !(r.ingredientes || []).some(i => i.permiteLeche)) return '';
+    const n = calcReceta(r), l = calcReceta(r, { lecheAlternativa: true });
+    const col = c => ({ costo: c.costoPorPlato, precio: c.precioReferencia, bs: c.precioReferencia - c.costoPorPlato, pct: porcentajeMargen(c.precioReferencia, c.costoPorPlato), estado: estadoRango(c.precioReferencia, c.costoPorPlato, r) });
+    const a = col(n), b = col(l);
+    const fila = (t, x, y) => `<tr><td>${t}</td><td class="num">${x}</td><td class="num">${y}</td></tr>`;
+    return `<div class="table-wrap leche-comparacion"><table class="data-table">
+        <thead><tr><th></th><th class="num">Con leche normal</th><th class="num">Con leche ${esc(conf.nombre)}</th></tr></thead>
+        <tbody>
+          ${fila('Costo por plato', money(a.costo), money(b.costo))}
+          ${fila('Precio de venta', money(a.precio), `${money(b.precio)} <span class="cell-muted">(+${money(conf.recargo)})</span>`)}
+          ${fila('Ganancia', money(a.bs), money(b.bs))}
+          ${fila(baseMargen() === 'precio' ? 'Margen sobre precio' : 'Ganancia sobre costo', `${pctBase(a.pct)} ${rangoBadgeHTML(a.estado)}`, `${pctBase(b.pct)} ${rangoBadgeHTML(b.estado)}`)}
+        </tbody></table></div>`;
+  }
 
-  function calcReceta(r) {
+  // opciones.lecheAlternativa = true: las líneas marcadas "Se puede cambiar por la leche
+  // alternativa" usan el insumo de Configuración › Leche alternativa con la MISMA cantidad y unidad
+  // (y la merma de ese insumo); el precio de referencia suma el recargo. Lo demás no cambia.
+  function calcReceta(r, opciones) {
+    const leche = opciones && opciones.lecheAlternativa ? lecheAlternativaConfig() : null;
+    const alt = leche && leche.activa && (r.ingredientes || []).some(i => i.permiteLeche) ? leche.insumoId : null;
     let costoIngredientes = 0;
     const faltantes = [];
     const detalle = r.ingredientes.map(ing => {
-      const c = calcIngrediente(ing.insumoId, ing.cantidad, ing.unidad);
+      const insumoId = alt && ing.permiteLeche ? alt : ing.insumoId;
+      const c = calcIngrediente(insumoId, ing.cantidad, ing.unidad);
       if (!c.ok) faltantes.push(c.nombre);
       costoIngredientes += c.costo;
-      return { ...ing, nombre: c.nombre, costo: c.costo, ok: c.ok };
+      return { ...ing, insumoUsado: insumoId, cambiadoPorLeche: insumoId !== ing.insumoId, nombre: c.nombre, costo: c.costo, ok: c.ok };
     });
     const costosAdicionales = (r.costosAdicionales || []).map(c => ({ ...c, costo: (c.cantidad || 0) * (c.precioUnitario || 0) }));
     const totalCostosAdicionales = costosAdicionales.reduce((s, c) => s + c.costo, 0);
@@ -1712,16 +1804,53 @@
     const margenPct = Math.max(0, r.margenPct || 0);
     // margen deseado = % de ganancia sobre el COSTO (markup), como se maneja normalmente en cocina
     // (ej: 100% = el precio duplica el costo; 200% = el precio triplica el costo).
-    const precioSugerido = costoPorPlato * (1 + margenPct / 100);
-    const precioVenta = r.precioVenta && r.precioVenta > 0 ? r.precioVenta : null;
-    const precioReferencia = precioVenta || precioSugerido;
+    let precioSugerido = costoPorPlato * (1 + margenPct / 100);
+    let precioVenta = r.precioVenta && r.precioVenta > 0 ? r.precioVenta : null;
+    let precioReferencia = precioVenta || precioSugerido;
+    if (alt) {
+      // con leche alternativa se cobra el precio de siempre (el de la receta normal) + el recargo
+      const normal = calcReceta(r);
+      precioSugerido = normal.precioSugerido + leche.recargo;
+      precioVenta = normal.precioVenta === null ? null : normal.precioVenta + leche.recargo;
+      precioReferencia = normal.precioReferencia + leche.recargo;
+    }
     const margenReal = costoPorPlato > 0 ? ((precioReferencia - costoPorPlato) / costoPorPlato) * 100 : 0;
     const utilidadPorPlato = precioReferencia - costoPorPlato;
     return {
       detalle, costoIngredientes, costosAdicionales, totalCostosAdicionales, costoTotal, costoPorPlato,
-      precioSugerido, precioVenta, precioReferencia, margenReal, utilidadPorPlato, faltantes,
+      precioSugerido, precioVenta, precioReferencia, margenReal, utilidadPorPlato, faltantes, lecheAlternativa: !!alt,
     };
   }
+  // costo por porción de una receta, con la leche elegida (función pura sobre los datos en memoria)
+  function costoReceta(r, opciones) { return calcReceta(r, opciones).costoPorPlato; }
+  window.kmCostoReceta = (r, opciones) => (tienePermiso('leerPreciosDeCompra') ? costoReceta(r, opciones) : null);
+
+  // ---------------- leche alternativa ----------------
+  // configuración (js/negocio.js) y qué recetas la admiten (alguna línea marcada). El cajero no lee
+  // los ingredientes: recibe solo los id de las recetas con una línea marcada (recetasConLeche).
+  function lecheAlternativaConfig() {
+    const c = window.kmNegocio && window.kmNegocio.lecheAlternativa ? window.kmNegocio.lecheAlternativa() : null;
+    return c && c.activa ? c : { activa: false, insumoId: null, nombre: (c && c.nombre) || 'Impostor', recargo: (c && c.recargo) || 0 };
+  }
+  let recetasConLeche = new Set();
+  function recetaAdmiteLeche(recetaId) {
+    if (!lecheAlternativaConfig().activa) return false;
+    const r = recetas.find(x => x.id === recetaId);
+    if (r && (r.ingredientes || []).length) return r.ingredientes.some(i => i.permiteLeche);
+    return recetasConLeche.has(recetaId);
+  }
+  async function leerRecetasConLeche() {
+    if (tienePermiso('verReceta') || tienePermiso('leerPreciosDeCompra')) return; // ya vienen con los ingredientes
+    try {
+      const { data, error } = await window.supabaseClient.from('receta_ingredientes').select('receta_id').eq('permite_leche_alternativa', true);
+      if (error) throw error;
+      recetasConLeche = new Set((data || []).map(x => x.receta_id));
+    } catch (err) {
+      recetasConLeche = new Set();
+      console.warn('No se pudo saber qué recetas admiten leche alternativa:', (err && err.message) || err);
+    }
+  }
+  const textoLeche = () => `con leche ${lecheAlternativaConfig().nombre}`;
 
   // Cuánto de cada insumo hace falta para preparar N platos de una receta, escalando
   // proporcionalmente sus ingredientes base (misma matemática de costo que calcReceta/
@@ -1793,13 +1922,6 @@
     return { consolidado, totalGeneral, hayRecetaSinDatos };
   }
 
-  // Umbrales pensados como markup sobre el costo (no % del precio): 150% de markup
-  // equivale a un costo de alimentos de ~40% del precio de venta (rango sano en cocina).
-  function margenBadgeClass(margenReal) {
-    if (margenReal >= 150) return 'badge-good';
-    if (margenReal >= 80) return 'badge-warn';
-    return 'badge-bad';
-  }
 
   // =========================================================
   //  RECETAS — listado
@@ -1825,12 +1947,15 @@
       ingredientes: filasIngredientes
         .filter(i => i.receta_id === fila.id)
         .sort((a, b) => a.posicion - b.posicion)
-        .map(i => ({ insumoId: i.insumo_id, cantidad: Number(i.cantidad) || 0, unidad: i.unidad })),
+        .map(i => ({ insumoId: i.insumo_id, cantidad: Number(i.cantidad) || 0, unidad: i.unidad, permiteLeche: !!i.permite_leche_alternativa })),
       costosAdicionales: filasOtrosCostos
         .filter(c => c.receta_id === fila.id)
         .sort((a, b) => a.posicion - b.posicion)
         .map(c => ({ concepto: c.concepto, cantidad: Number(c.cantidad) || 0, precioUnitario: Number(c.precio_unitario) || 0 })),
       margenPct: Number(fila.margen_pct) || 0,
+      // piso y techo propios (% sobre el costo); null = usa los generales de Configuración
+      margenPiso: fila.margen_piso === null || fila.margen_piso === undefined ? null : Number(fila.margen_piso),
+      margenTecho: fila.margen_techo === null || fila.margen_techo === undefined ? null : Number(fila.margen_techo),
       precioVenta: typeof fila.precio_venta === 'number' ? fila.precio_venta : null,
       foto: fila.foto || null,
       descripcion: fila.descripcion || '',
@@ -1880,7 +2005,7 @@
     const verReceta = tienePermiso('verReceta');
     if (idsRecetas.length && (conCostos || verReceta)) {
       const [resIng, resCost] = await Promise.all([
-        window.supabaseClient.from('receta_ingredientes').select(conCostos ? '*' : 'receta_id,insumo_id,cantidad,unidad,posicion').in('receta_id', idsRecetas),
+        window.supabaseClient.from('receta_ingredientes').select(conCostos ? '*' : 'receta_id,insumo_id,cantidad,unidad,posicion,permite_leche_alternativa').in('receta_id', idsRecetas),
         conCostos ? window.supabaseClient.from('receta_otros_costos').select('*').in('receta_id', idsRecetas) : Promise.resolve({ data: [], error: null }),
       ]);
       if (resIng.error || resCost.error) {
@@ -1940,6 +2065,7 @@
     }
 
     recetas = nuevasRecetas;
+    if (soloVenta) await leerRecetasConLeche(); // el cajero no lee ingredientes: solo qué recetas admiten la leche alternativa
     saveRecetas();
     renderRecetas();
     renderPedidos();
@@ -1964,16 +2090,32 @@
       p_foto: data.foto,
       p_descripcion: data.descripcion,
       p_preparacion: data.preparacion,
-      p_ingredientes: data.ingredientes.map(ing => ({ insumo_id: ing.insumoId, cantidad: ing.cantidad, unidad: ing.unidad })),
+      p_ingredientes: data.ingredientes.map(ing => ({ insumo_id: ing.insumoId, cantidad: ing.cantidad, unidad: ing.unidad, permite_leche_alternativa: !!ing.permiteLeche })),
       p_otros_costos: data.costosAdicionales.map(c => ({ concepto: c.concepto, cantidad: c.cantidad, precio_unitario: c.precioUnitario })),
     });
     if (error) throw error;
-    // guardar_receta_completa no recibe la subcategoría: se guarda aparte, justo después
+    // guardar_receta_completa no recibe la subcategoría ni el piso/techo: se guardan aparte, justo después
     const { error: errSub } = await window.supabaseClient.from('recetas')
-      .update({ subcategoria: (data.subcategoria || '').trim() }).eq('id', id);
+      .update({ subcategoria: (data.subcategoria || '').trim(), margen_piso: data.margenPiso ?? null, margen_techo: data.margenTecho ?? null }).eq('id', id);
     if (errSub) {
       console.error('No se pudo guardar la subcategoría:', errSub);
-      showToast(`La receta se guardó, pero no su subcategoría: ${kmTextoError(errSub)}`);
+      showToast(`La receta se guardó, pero no su subcategoría ni su ganancia mínima y máxima: ${kmTextoError(errSub)}`);
+    }
+    // "Se puede cambiar por la leche alternativa": se marca línea por línea (en el orden guardado),
+    // por si la función de guardar no recibe esa columna
+    try {
+      const { data: filas, error: errLeer } = await window.supabaseClient.from('receta_ingredientes').select('id,posicion,permite_leche_alternativa').eq('receta_id', id).order('posicion');
+      if (errLeer) throw errLeer;
+      for (let k = 0; k < (filas || []).length; k++) {
+        const quiere = !!(data.ingredientes[k] && data.ingredientes[k].permiteLeche);
+        if (!!filas[k].permite_leche_alternativa !== quiere) {
+          const { error: e2 } = await window.supabaseClient.from('receta_ingredientes').update({ permite_leche_alternativa: quiere }).eq('id', filas[k].id);
+          if (e2) throw e2;
+        }
+      }
+    } catch (errLeche) {
+      console.error('No se pudo guardar qué ingrediente se cambia por la leche alternativa:', errLeche);
+      showToast(`La receta se guardó, pero no qué ingrediente se cambia por la leche alternativa: ${kmTextoError(errLeche)}`);
     }
   }
 
@@ -2151,7 +2293,16 @@
     `;
   }
 
+  document.addEventListener('km:costos', () => { renderRecetas(); renderPedidos(); });
+  // costos o precios cambiaron: la campana 🔔 recalcula sus alertas de ganancia (sin ir a la base)
+  let avisoCostosPendiente = false;
+  function avisarCostos() {
+    if (avisoCostosPendiente) return;
+    avisoCostosPendiente = true;
+    setTimeout(() => { avisoCostosPendiente = false; document.dispatchEvent(new CustomEvent('km:costos-cambiaron')); }, 0);
+  }
   function renderRecetas() {
+    avisarCostos();
     const term = document.getElementById('buscarReceta').value.trim().toLowerCase();
     const filtroCat = document.getElementById('filtroCategoriaReceta');
     poblarFiltroCategoria(filtroCat, recetas);
@@ -2199,7 +2350,9 @@
               <h3><input type="checkbox" class="receta-sel" data-sel-receta="${r.id}" ${seleccionRecetas.has(r.id) ? 'checked' : ''} aria-label="Seleccionar ${esc(r.nombre)}">${esc(r.nombre)}</h3>
               <div class="recipe-card-cat">${esc(r.categoria) || 'Sin categoría'}${r.subcategoria ? ' · ' + esc(r.subcategoria) : ''} · ${r.porciones} porción(es)</div>
             </div>
-            <span class="badge ${margenBadgeClass(c.margenReal)}" title="Recargo sobre costo">${pct(c.margenReal)} recargo</span>
+            ${(() => { const e = estadoRango(c.precioReferencia, c.costoPorPlato, r); const eL = recetaAdmiteLeche(r.id) ? (() => { const l = calcReceta(r, { lecheAlternativa: true }); return estadoRango(l.precioReferencia, l.costoPorPlato, r); })() : 'sin';
+              const peor = e !== 'ok' && e !== 'sin' ? e : eL;
+              return `<span class="badge ${RANGO_CLASE[peor === 'sin' ? e : peor]} receta-rango rango-${peor === 'sin' ? e : peor}" title="${esc(etiquetaMargen())}${textoRango(r) ? ' · ' + esc(textoRango(r)) : ''}">${pctBase(porcentajeMargen(c.precioReferencia, c.costoPorPlato))}${peor !== 'sin' && peor !== 'ok' ? ' · ' + RANGO_TEXTO[peor] + (peor === eL && e !== peor ? ' (con leche)' : '') : ''}</span>`; })()}
           </div>
           ${(() => { const rv = insumosPorRevisar(r.ingredientes); return rv.length ? `<div class="vig-receta" title="${esc(rv.map(x => `${x.nombre}: ${x.texto}`).join(' · '))}">⚠ precios por revisar (${rv.length})</div>` : ''; })()}
           ${c.faltantes.length ? `<div class="summary-warning" style="margin:0">⚠ Ingrediente(s) eliminado(s): ${esc(c.faltantes.join(', '))}</div>` : ''}
@@ -2207,7 +2360,7 @@
             <div>Costo/plato<b>${money(c.costoPorPlato)}</b></div>
             <div>${c.precioVenta ? 'Precio venta' : 'Precio sugerido'}<b>${money(c.precioReferencia)}</b></div>
             <div>Utilidad/plato<b>${money(c.utilidadPorPlato)}</b></div>
-            <div>Margen s/ precio<b>${pctMargenPrecio(c)}</b></div>
+            <div>${baseMargen() === 'precio' ? 'Margen s/ precio' : 'Ganancia s/ costo'}<b>${pctBase(porcentajeMargen(c.precioReferencia, c.costoPorPlato))}</b></div>
           </div>
           <div class="recipe-card-actions">
             <button class="btn-icon btn-favorito ${r.favorito ? 'activo' : ''}" title="${r.favorito ? 'Quitar de favoritas' : 'Marcar como favorita'}" data-fav-receta="${r.id}">${r.favorito ? '⭐' : '☆'}</button>
@@ -2701,7 +2854,8 @@
     const insumo = insumos.find(i => i.id === firstInsumoId) || insumos[0];
     const unidad = ing ? ing.unidad : insumo.unidad;
     tr.innerHTML = `
-      <td><select class="ing-insumo">${insumoOptionsHTML(firstInsumoId)}</select></td>
+      <td><select class="ing-insumo">${insumoOptionsHTML(firstInsumoId)}</select>
+        <label class="ing-leche"><input type="checkbox" class="ing-leche-check"${ing && ing.permiteLeche ? ' checked' : ''}> Se puede cambiar por la leche alternativa</label></td>
       <td><input type="number" class="ing-cantidad" min="0" step="any" value="${ing ? ing.cantidad : ''}"></td>
       <td><select class="ing-unidad">${unidadOptionsHTML(insumo.unidad, unidad)}</select></td>
       <td class="ing-costo">${money(0)}</td>
@@ -2721,6 +2875,7 @@
     });
     selUnidad.addEventListener('change', recalcResumenReceta);
     inpCantidad.addEventListener('input', recalcResumenReceta);
+    tr.querySelector('.ing-leche-check').addEventListener('change', recalcResumenReceta);
     tr.querySelector('.btn-icon').addEventListener('click', () => { tr.remove(); recalcResumenReceta(); });
 
     recalcResumenReceta();
@@ -2733,6 +2888,7 @@
       insumoId: tr.querySelector('.ing-insumo').value,
       cantidad: parseFloat(tr.querySelector('.ing-cantidad').value) || 0,
       unidad: tr.querySelector('.ing-unidad').value,
+      permiteLeche: tr.querySelector('.ing-leche-check').checked,
     }));
   }
 
@@ -2778,7 +2934,10 @@
       porciones: parseInt(document.getElementById('recetaPorciones').value, 10) || 1,
       ingredientes: readIngredientRows(),
       costosAdicionales: readCostosAdicionalesRows(),
-      margenPct: parseFloat(document.getElementById('recetaMargen').value) || 0,
+      // lo escrito está en la base elegida; se guarda siempre sobre el costo
+      margenPct: Math.max(0, margenDeCampo('recetaMargen', 'margenPct') || 0),
+      margenPiso: margenDeCampo('recetaPiso', 'margenPiso'),
+      margenTecho: margenDeCampo('recetaTecho', 'margenTecho'),
       precioVenta: isFinite(precioVentaValor) ? precioVentaValor : null,
       foto: recetaFotoActual,
       descripcion: recetaDescripcionActual,
@@ -2786,6 +2945,33 @@
     };
   }
 
+  // un % del formulario, pasado a base costo. Si es el mismo número que se mostró para lo guardado, se
+  // conserva lo guardado (así abrir y guardar en base "precio" no lo cambia por el redondeo)
+  function margenDeCampo(id, campo) {
+    const v = numeroCampo(id);
+    const r = recetas.find(x => x.id === document.getElementById('recetaId').value);
+    const guardado = r ? r[campo] : null;
+    if (v !== null && guardado !== null && guardado !== undefined && r1(margenEnBase(guardado)) === r1(v)) return guardado;
+    return margenDesdeBase(v);
+  }
+  function numeroCampo(id) { const v = String(document.getElementById(id).value).trim().replace(',', '.'); return v === '' || !isFinite(Number(v)) ? null : Number(v); }
+  const r1 = v => (v === null || v === undefined ? '' : String(Math.round(v * 100) / 100));
+  function etiquetasBaseReceta() {
+    document.querySelectorAll('.receta-base-margen').forEach(e => { e.textContent = baseMargen() === 'precio' ? '% margen sobre precio' : '% ganancia sobre costo'; });
+    document.getElementById('recetaMargenNota').textContent = baseMargen() === 'precio'
+      ? 'Para el precio sugerido. Ej.: 50 % sobre el precio = el precio duplica el costo.'
+      : 'Para el precio sugerido. Ej.: 100 % sobre el costo = el precio duplica el costo.';
+  }
+  // piso ≤ techo, ≥ 0 y, sobre el precio, menor a 100 %
+  function errorRangoReceta() {
+    const p = numeroCampo('recetaPiso'), t = numeroCampo('recetaTecho');
+    for (const v of [p, t]) {
+      if (v !== null && v < 0) return 'La ganancia mínima y la máxima tienen que ser 0 o más.';
+      if (v !== null && baseMargen() === 'precio' && v >= 100) return 'Sobre el precio, el margen tiene que ser menor a 100 %.';
+    }
+    if (p !== null && t !== null && p > t) return 'La ganancia mínima (piso) no puede ser mayor que la máxima (techo).';
+    return null;
+  }
   function recalcResumenReceta() {
     const r = currentFormReceta();
     const c = calcReceta(r);
@@ -2823,13 +3009,13 @@
       <div class="summary-item highlight"><div class="summary-label">Costo por plato</div><div class="summary-value">${money(c.costoPorPlato)}</div></div>
       <div class="summary-item highlight"><div class="summary-label">Precio sugerido</div><div class="summary-value">${money(c.precioSugerido)}</div></div>
       <div class="summary-item"><div class="summary-label">Utilidad por plato</div><div class="summary-value">${money(c.utilidadPorPlato)}</div></div>
-      <div class="summary-item"><div class="summary-label">Recargo sobre costo</div><div class="summary-value">${pct(c.margenReal)}</div></div>
-      <div class="summary-item"><div class="summary-label">Margen sobre precio</div><div class="summary-value">${pctMargenPrecio(c)}</div></div>
+      ${gananciaItemsHTML(c, r)}
       ${c.faltantes.length ? `<div class="summary-warning">⚠ Ingrediente(s) eliminado(s) de la base de insumos: ${esc(c.faltantes.join(', '))}</div>` : ''}
+      ${comparacionLecheHTML(r)}
     `;
   }
 
-  ['recetaPorciones', 'recetaMargen', 'recetaPrecioVenta'].forEach(id => {
+  ['recetaPorciones', 'recetaMargen', 'recetaPrecioVenta', 'recetaPiso', 'recetaTecho'].forEach(id => {
     document.getElementById(id).addEventListener('input', recalcResumenReceta);
   });
 
@@ -3058,7 +3244,9 @@
       document.getElementById('recetaCategoria').value = r.categoria;
       document.getElementById('recetaSubcategoria').value = r.subcategoria || '';
       document.getElementById('recetaPorciones').value = r.porciones;
-      document.getElementById('recetaMargen').value = r.margenPct;
+      document.getElementById('recetaMargen').value = r1(margenEnBase(r.margenPct));
+      document.getElementById('recetaPiso').value = r1(margenEnBase(r.margenPiso));
+      document.getElementById('recetaTecho').value = r1(margenEnBase(r.margenTecho));
       document.getElementById('recetaPrecioVenta').value = r.precioVenta || '';
       r.ingredientes.forEach(ing => addIngredientRow(ing));
       (r.costosAdicionales || []).forEach(costo => addCostoRow(costo));
@@ -3069,12 +3257,16 @@
       document.getElementById('modalRecetaTitulo').textContent = 'Nueva receta';
       document.getElementById('recetaId').value = '';
       document.getElementById('recetaPorciones').value = 1;
-      document.getElementById('recetaMargen').value = 150;
+      document.getElementById('recetaMargen').value = r1(margenEnBase(150));
+      document.getElementById('recetaPiso').value = '';
+      document.getElementById('recetaTecho').value = '';
       addIngredientRow(null);
       recetaFotoActual = null;
       recetaDescripcionActual = '';
       recetaPreparacionActual = '';
     }
+    etiquetasBaseReceta();
+    document.getElementById('recetaRangoError').hidden = true;
     renderFotoPreview();
     actualizarBotonesTexto();
     recalcResumenReceta();
@@ -3088,6 +3280,11 @@
     const data = currentFormReceta();
     // sin ingredientes se puede guardar si tiene al menos un "Otro costo" (recetas solo de otros costos)
     if (!data.ingredientes.length && !(data.costosAdicionales || []).length) { showToast('Agrega al menos un ingrediente.'); return; }
+    const errRango = errorRangoReceta();
+    const elRango = document.getElementById('recetaRangoError');
+    elRango.textContent = errRango || '';
+    elRango.hidden = !errRango;
+    if (errRango) { document.getElementById('recetaPiso').focus(); return; }
     if (id && !confirm(`¿Guardar los cambios en "${data.nombre}"? Se sobrescribirán los datos actuales de esta receta.`)) return;
 
     const btnGuardar = document.querySelector('#formReceta button[type="submit"]');
@@ -3213,9 +3410,9 @@
         <div class="summary-item highlight"><div class="summary-label">Costo por plato</div><div class="summary-value">${money(c.costoPorPlato)}</div></div>
         <div class="summary-item highlight"><div class="summary-label">${c.precioVenta ? 'Precio de venta' : 'Precio sugerido'}</div><div class="summary-value">${money(c.precioReferencia)}</div></div>
         <div class="summary-item"><div class="summary-label">Utilidad por plato</div><div class="summary-value">${money(c.utilidadPorPlato)}</div></div>
-        <div class="summary-item"><div class="summary-label">Recargo sobre costo</div><div class="summary-value"><span class="badge ${margenBadgeClass(c.margenReal)}">${pct(c.margenReal)}</span></div></div>
-        <div class="summary-item"><div class="summary-label">Margen sobre precio</div><div class="summary-value">${pctMargenPrecio(c)}</div></div>
-      </div>`}
+        ${gananciaItemsHTML(c, r)}
+      </div>
+      ${comparacionLecheHTML(r)}`}
     `;
 
     document.querySelectorAll('#detalleContenido [data-toggle-seccion]').forEach(header => {
@@ -3952,17 +4149,21 @@
 
   // cada fila de pedido_items tiene como máximo UNO de: receta_id, producto_reventa_id, paquete_id.
   // Un ítem de receta queda exactamente como antes: { recetaId, cantidad, precioUnitario }.
+  // Una línea de receta puede llevar la leche alternativa (leche_alternativa; el recargo lo pone la
+  // base en recargo_leche y precio_unitario ya lo incluye: precio base = precio_unitario − recargo).
   function itemDesdeFila(it) {
     const base = { cantidad: Number(it.cantidad) || 0, precioUnitario: Number(it.precio_unitario) };
     if (it.producto_reventa_id) return { reventaId: it.producto_reventa_id, ...base };
     if (it.paquete_id) return { paqueteId: it.paquete_id, ...base };
-    return { recetaId: it.receta_id, ...base };
+    const r = { recetaId: it.receta_id, ...base };
+    if (it.leche_alternativa) { r.lecheAlternativa = true; r.recargoLeche = Number(it.recargo_leche) || 0; }
+    return r;
   }
   function itemAFila(it) {
     const base = { cantidad: it.cantidad, precio_unitario: it.precioUnitario };
     if (it.reventaId) return { producto_reventa_id: it.reventaId, ...base };
     if (it.paqueteId) return { paquete_id: it.paqueteId, ...base };
-    return { receta_id: it.recetaId, ...base };
+    return { receta_id: it.recetaId, ...base, leche_alternativa: !!it.lecheAlternativa };
   }
 
   async function sincronizarPedidosDesdeSupabase() {
@@ -4547,7 +4748,7 @@
       if (!pq) return 0;
       return pq.items.reduce((s, i) => s + (i.recetaId ? costoActualReceta(i.recetaId) : window.kmCostoReventa(reventaPorId.get(i.reventaId))) * (i.cantidad || 0), 0);
     }
-    return it.recetaId ? costoActualReceta(it.recetaId) : 0;
+    return it.recetaId ? costoActualReceta(it.recetaId, { lecheAlternativa: !!it.lecheAlternativa }) : 0;
   }
   // paquetes vendidos: los cuenta la BASE (paquete_unidades_vendidas: pedidos no cancelados y no
   // eliminados). Al editar un pedido se lo excluye para no contar dos veces sus unidades.
@@ -4632,9 +4833,12 @@
       // el precio se congela en el momento de guardar el pedido (ver congelarPreciosPedido),
       // para que subir precios de insumos/recetas después no altere pedidos ya registrados.
       const tienePrecioFijo = it.precioUnitario !== undefined && it.precioUnitario !== null;
-      const precioUnitario = tienePrecioFijo ? it.precioUnitario : precioVentaReceta(r);
+      const recargo = it.lecheAlternativa ? (tienePrecioFijo && it.recargoLeche !== undefined ? it.recargoLeche : lecheAlternativaConfig().recargo) : 0;
+      const precioUnitario = tienePrecioFijo ? it.precioUnitario : precioVentaReceta(r) + recargo;
       const subtotal = precioUnitario * (it.cantidad || 0);
-      return { ...it, tipo: 'receta', nombre, precioUnitario, subtotal, ok: !!r, papelera };
+      // "Latte · con leche Impostor": así sale en la Caja, la cola, cocina, la nota, la comanda y los reportes
+      const conLeche = it.lecheAlternativa ? ` · ${textoLeche()}` : '';
+      return { ...it, tipo: 'receta', nombreBase: nombre, nombre: nombre + conLeche, leche: it.lecheAlternativa ? lecheAlternativaConfig().nombre : null, recargoLeche: recargo, precioUnitario, subtotal, ok: !!r, papelera };
     });
     const total = items.reduce((s, i) => s + i.subtotal, 0);
     const totalPlatos = items.reduce((s, i) => s + (i.cantidad || 0), 0);
@@ -5361,7 +5565,8 @@
     const pedidoId = document.getElementById('pedidoId').value || null;
     const clave = item ? claveItem(item) : (recetas[0] ? 'r:' + recetas[0].id : '');
     tr.innerHTML = `
-      <td><select class="item-receta">${itemOptionsHTML(clave, pedidoId)}</select><div class="item-cupo" hidden></div></td>
+      <td><select class="item-receta">${itemOptionsHTML(clave, pedidoId)}</select><div class="item-cupo" hidden></div>
+        <label class="item-leche" hidden><input type="checkbox" class="item-leche-check"> <span class="item-leche-texto"></span></label></td>
       <td><input type="number" class="item-cantidad" min="1" step="1" value="${item ? item.cantidad : 1}"></td>
       <td class="text-right item-precio">${money(0)}</td>
       <td class="text-right item-subtotal">${money(0)}</td>
@@ -5369,12 +5574,18 @@
     `;
     if (item && item.precioUnitario !== undefined && item.precioUnitario !== null) {
       tr.dataset.precioFijo = String(item.precioUnitario);
+      // precio base congelado (sin el recargo de la leche), para cambiar la leche sin perderlo
+      tr.dataset.precioBase = String(item.precioUnitario - (item.lecheAlternativa ? (Number(item.recargoLeche) || 0) : 0));
     }
+    if (item && item.lecheAlternativa) tr.dataset.leche = '1';
     tbodyPedidoItems.appendChild(tr);
     tr.querySelector('.item-receta').addEventListener('change', () => {
       // cambiar el producto de esta fila invalida el precio congelado que tenía (era de otro);
       // recetas: se recalcula y se congela al guardar; paquetes y reventa: su precio de venta.
       delete tr.dataset.precioFijo;
+      delete tr.dataset.precioBase;
+      delete tr.dataset.leche;
+      pintarLecheFila(tr);
       const celda = tr.querySelector('.item-precio');
       if (celda.querySelector('input')) celda.textContent = money(0);
       pintarPrecioFila(tr);
@@ -5382,8 +5593,25 @@
     });
     tr.querySelector('.item-cantidad').addEventListener('input', recalcResumenPedido);
     tr.querySelector('.btn-icon').addEventListener('click', () => { tr.remove(); recalcResumenPedido(); });
+    tr.querySelector('.item-leche-check').addEventListener('change', e => {
+      tr.dataset.leche = e.target.checked ? '1' : '';
+      // con precio congelado (pedido ya guardado): precio base + recargo actual, o sin recargo
+      if (tr.dataset.precioBase !== undefined) tr.dataset.precioFijo = String(Number(tr.dataset.precioBase) + (e.target.checked ? lecheAlternativaConfig().recargo : 0));
+      recalcResumenPedido();
+    });
+    pintarLecheFila(tr);
     pintarPrecioFila(tr);
     recalcResumenPedido();
+  }
+  // "Leche Impostor (+Bs 5)": solo en recetas con una línea marcada y con la leche alternativa configurada
+  function pintarLecheFila(tr) {
+    const clave = claveFila(tr);
+    const admite = clave.startsWith('r:') && recetaAdmiteLeche(clave.slice(2));
+    const lbl = tr.querySelector('.item-leche');
+    const conf = lecheAlternativaConfig();
+    lbl.hidden = !admite && tr.dataset.leche !== '1';
+    tr.querySelector('.item-leche-check').checked = tr.dataset.leche === '1';
+    tr.querySelector('.item-leche-texto').textContent = `Leche ${conf.nombre} (+${money(conf.recargo)})`;
   }
   document.getElementById('btnAgregarPedidoItem').addEventListener('click', () => addPedidoItemRow(null));
 
@@ -5395,6 +5623,7 @@
       // una receta queda exactamente como antes: { recetaId, cantidad, precioUnitario? }
       const it = clave.startsWith('v:') ? { reventaId: id, cantidad } : clave.startsWith('p:') ? { paqueteId: id, cantidad } : { recetaId: id, cantidad };
       if (tr.dataset.precioFijo !== undefined) it.precioUnitario = parseFloat(tr.dataset.precioFijo);
+      if (it.recetaId && tr.dataset.leche === '1') { it.lecheAlternativa = true; if (tr.dataset.precioBase !== undefined) it.recargoLeche = it.precioUnitario - Number(tr.dataset.precioBase); }
       return it;
     });
   }
@@ -5406,7 +5635,7 @@
       if (it.precioUnitario !== undefined && it.precioUnitario !== null) return it;
       if (it.reventaId || it.paqueteId) return { ...it, precioUnitario: precioPorDefecto(claveItem(it)) || 0 };
       const r = recetas.find(x => x.id === it.recetaId);
-      return { ...it, precioUnitario: precioVentaReceta(r) };
+      return { ...it, precioUnitario: precioVentaReceta(r) + (it.lecheAlternativa ? lecheAlternativaConfig().recargo : 0) };
     });
   }
 
@@ -6867,7 +7096,7 @@
     const mapa = new Map(); // recetaId (o clave sintética) -> {nombre, papelera, cantidad, monto}
     pedidosVinculados.forEach(p => {
       calcPedido(p).items.forEach(it => {
-        const clave = claveItem(it) || `sin-receta:${it.nombre}`;
+        const clave = (claveItem(it) || `sin-receta:${it.nombre}`) + (it.lecheAlternativa ? '|leche' : ''); // con otra leche, otra fila
         const actual = mapa.get(clave) || { nombre: it.nombre, papelera: it.papelera, cantidad: 0, monto: 0 };
         actual.cantidad += it.cantidad || 0;
         actual.monto += it.subtotal;
@@ -7614,9 +7843,9 @@
   // en la UI). Si la receta ya no está viva, se usa 0: no existe en la app ningún snapshot de
   // costo que rescatar (ni siquiera receta_ingredientes se conserva para una receta eliminada),
   // así que inventar un número sería peor que mostrar 0 con la etiqueta "(Eliminada)" visible.
-  function costoActualReceta(recetaId) {
+  function costoActualReceta(recetaId, opciones) {
     const r = recetas.find(x => x.id === recetaId);
-    if (r) return calcReceta(r).costoPorPlato;
+    if (r) return calcReceta(r, opciones).costoPorPlato; // con la leche de la línea (leche alternativa)
     if (!recetasEliminadasPorId.has(recetaId)) {
       // esto no debería pasar -- un recetaId que no está vivo NI en la Papelera es un id que no
       // corresponde a ninguna receta real. Se deja visible en consola para no inflar en silencio
@@ -7661,7 +7890,7 @@
         dia.ingresos += it.subtotal;
         dia.costo += costoItem;
 
-        const clave = claveItem(it) || `sin-receta:${it.nombre}`;
+        const clave = (claveItem(it) || `sin-receta:${it.nombre}`) + (it.lecheAlternativa ? '|leche' : ''); // con otra leche, otra fila
         const actual = porPlatoMap.get(clave) || { nombre: it.nombre, papelera: it.papelera, cantidad: 0, ingreso: 0, costo: 0 };
         actual.cantidad += it.cantidad || 0;
         actual.ingreso += it.subtotal;
@@ -7675,15 +7904,16 @@
       .sort((a, b) => a[0].localeCompare(b[0]))
       .map(([f, v]) => ({ fecha: f, ingresos: v.ingresos, costo: v.costo, utilidad: v.ingresos - v.costo }));
 
+    // % en la base elegida (Configuración › Ganancia)
     const porPlato = Array.from(porPlatoMap.values()).map(v => ({
       ...v, utilidad: v.ingreso - v.costo,
-      margenPct: v.ingreso > 0 ? ((v.ingreso - v.costo) / v.ingreso) * 100 : 0,
+      margenPct: porcentajeMargen(v.ingreso, v.costo) ?? 0,
     }));
 
     const totalIngresos = porPlato.reduce((s, v) => s + v.ingreso, 0);
     const totalCosto = porPlato.reduce((s, v) => s + v.costo, 0);
     const totalUtilidad = totalIngresos - totalCosto;
-    const margenPct = totalIngresos > 0 ? (totalUtilidad / totalIngresos) * 100 : 0;
+    const margenPct = porcentajeMargen(totalIngresos, totalCosto) ?? 0;
 
     return { porDia, porPlato, totales: { totalIngresos, totalCosto, totalUtilidad, margenPct }, jornadasExcluidas };
   }
@@ -7715,7 +7945,9 @@
   function actualizarIndicadoresOrdenRentabilidad() {
     document.querySelectorAll('#tablaRentabilidad [data-sort]').forEach(th => {
       const columna = th.getAttribute('data-sort');
-      const etiqueta = ETIQUETA_ORDEN_RENTABILIDAD[columna];
+      // la columna del % dice en qué base está (Configuración › Ganancia)
+      if (columna === 'margen' && th.firstChild && th.firstChild.nodeType === 3) th.firstChild.nodeValue = (baseMargen() === 'precio' ? 'Margen sobre precio' : 'Ganancia sobre costo') + ' ';
+      const etiqueta = columna === 'margen' ? (baseMargen() === 'precio' ? 'Margen sobre precio' : 'Ganancia sobre costo') : ETIQUETA_ORDEN_RENTABILIDAD[columna];
       const esActiva = columna === ordenRentabilidadColumna;
       const indicador = th.querySelector('.sort-indicador');
       indicador.textContent = esActiva ? (ordenRentabilidadDireccion === 'asc' ? '▲' : '▼') : '';
@@ -7743,7 +7975,7 @@
       <div class="stat-card"><div class="stat-value">${money(totales.totalIngresos)}</div><div class="stat-label">Total ingresos</div></div>
       <div class="stat-card"><div class="stat-value">${money(totales.totalCosto)}</div><div class="stat-label">Total costo</div></div>
       <div class="stat-card"><div class="stat-value">${money(totales.totalUtilidad)}</div><div class="stat-label">Utilidad</div></div>
-      <div class="stat-card"><div class="stat-value">${totales.margenPct.toFixed(1)}%</div><div class="stat-label">Margen %</div></div>
+      <div class="stat-card"><div class="stat-value">${totales.margenPct.toFixed(1)}%</div><div class="stat-label">${baseMargen() === 'precio' ? 'Margen sobre precio' : 'Ganancia sobre costo'}</div></div>
     `;
   }
 
@@ -7823,7 +8055,7 @@
         <div class="stat-box"><div class="stat-valor">${money(totales.totalIngresos)}</div><div class="stat-label">Total ingresos</div></div>
         <div class="stat-box"><div class="stat-valor">${money(totales.totalCosto)}</div><div class="stat-label">Total costo</div></div>
         <div class="stat-box"><div class="stat-valor">${money(totales.totalUtilidad)}</div><div class="stat-label">Utilidad</div></div>
-        <div class="stat-box"><div class="stat-valor">${totales.margenPct.toFixed(1)}%</div><div class="stat-label">Margen %</div></div>
+        <div class="stat-box"><div class="stat-valor">${totales.margenPct.toFixed(1)}%</div><div class="stat-label">${baseMargen() === 'precio' ? 'Margen sobre precio' : 'Ganancia sobre costo'}</div></div>
       </div>
     `;
 
@@ -7893,7 +8125,7 @@
     <thead>
       <tr>
         <th>Plato</th><th class="num">Cantidad vendida</th><th class="num">Ingreso total</th>
-        <th class="num">Costo total</th><th class="num">Utilidad total</th><th class="num">Margen %</th>
+        <th class="num">Costo total</th><th class="num">Utilidad total</th><th class="num">${baseMargen() === 'precio' ? 'Margen sobre precio' : 'Ganancia sobre costo'}</th>
       </tr>
     </thead>
     <tbody>${filasHTML}</tbody>
@@ -7990,7 +8222,9 @@
         <li><strong>Ingredientes</strong>: elige el insumo y la cantidad usada — el costo se calcula solo (usando el costo efectivo del insumo, con merma incluida si aplica).</li>
         <li><strong>Otros costos</strong>: mano de obra, gas, empaques, etc. — se suman al costo total antes de dividir entre las porciones.</li>
         <li><strong>Recargo sobre costo deseado (%)</strong> y/o <strong>Precio de venta real</strong>: define uno o el otro, la app calcula el que falte. El recargo se calcula sobre el costo (100 % = el precio duplica el costo).</li>
-        <li><strong>Margen sobre precio</strong>: lo que te queda de cada Bs que cobras, (precio − costo) ÷ precio. Es el mismo margen que usa Producción (mínimo ${MARGEN_MINIMO} %, objetivo ${MARGEN_OBJETIVO} %). Solo se muestra, no se guarda.</li>
+        <li><strong>Ganancia</strong>: en Configuración › Ganancia eliges si los porcentajes se calculan <em>sobre el costo</em> ((precio − costo) ÷ costo, recomendado) o <em>sobre el precio de venta</em> ((precio − costo) ÷ precio). Toda la app (Recetas, Producción, Planes y Finanzas) usa esa misma base y muestra también la ganancia en Bs.</li>
+        <li><strong>Ganancia mínima y máxima (piso y techo)</strong>: opcionales en cada receta; si están vacíos, se usan los generales de Configuración. Una receta fuera de rango se marca en la lista y avisa en la campana 🔔.</li>
+        <li><strong>Leche alternativa</strong>: marca en un ingrediente «Se puede cambiar por la leche alternativa» y el café se podrá vender con esa leche (recargo fijo de Configuración); el costo usa la otra leche en la misma cantidad.</li>
         <li>Foto del plato (opcional) — se sube y se guarda en la nube.</li>
       </ul>
       <h4>Favoritas</h4>
@@ -9069,16 +9303,16 @@
     const dif = nuevo - actual, difPct = actual > 0 ? (dif / actual) * 100 : 0;
     const clase = Math.abs(dif) < 0.005 ? 'cot-igual' : dif > 0 ? 'cot-sube' : 'cot-baja';
     const M = window.kmMargenes;
-    const chip = m => `<span class="prod-margen prod-margen-${M.nivelMargen(m)}">${m === null ? 'Sin precio' : pct(m)}</span>`;
+    const chip = m => `<span class="prod-margen prod-margen-${M.nivelMargen(m)}">${m === null ? 'Sin precio' : M.texto(m)}</span>`;
     const filas = carritoActivoActual.map(f => {
       const r = recetas.find(x => x.id === f.receta_id);
       if (!r) return '';
       const cA = calcReceta(r), cN = conPreciosCotizados(() => calcReceta(r));
       const precio = cA.precioReferencia;
-      const mA = M.margenSobrePrecio(precio, cA.costoPorPlato), mN = M.margenSobrePrecio(precio, cN.costoPorPlato);
+      const mA = M.porcentaje(precio, cA.costoPorPlato), mN = M.porcentaje(precio, cN.costoPorPlato); // en la base elegida
       return `<tr data-cot-plato="${r.id}"><td data-label="Plato">${esc(r.nombre)}</td><td data-label="Cantidad" class="num">${f.cantidad_platos}</td>
         <td data-label="Costo/plato actual" class="num">${money(cA.costoPorPlato)}</td><td data-label="Costo/plato nuevo" class="num">${money(cN.costoPorPlato)}</td>
-        <td data-label="Margen s/ precio">${chip(mA)} → ${chip(mN)}</td></tr>`;
+        <td data-label="${M.base() === 'precio' ? 'Margen s/ precio' : 'Ganancia s/ costo'}">${chip(mA)} → ${chip(mN)}</td></tr>`;
     }).join('');
     cont.innerHTML = `
       <div class="cot-resumen-totales">
@@ -9086,7 +9320,7 @@
         <div><span>Costo con precios anotados</span><b id="cotTotalNuevo">${money(nuevo)}</b></div>
         <div><span>Diferencia</span><b id="cotTotalDif" class="${clase}">${dif > 0 ? '+' : dif < 0 ? '−' : ''}${money(Math.abs(dif))} (${difPct > 0 ? '+' : ''}${difPct.toLocaleString('es-CO', { maximumFractionDigits: 1 })} %)</b></div>
       </div>
-      <div class="table-wrap"><table class="data-table cot-platos"><thead><tr><th>Plato</th><th class="num">Cantidad</th><th class="num">Costo/plato actual</th><th class="num">Costo/plato nuevo</th><th>Margen s/ precio (actual → nuevo)</th></tr></thead><tbody>${filas}</tbody></table></div>
+      <div class="table-wrap"><table class="data-table cot-platos"><thead><tr><th>Plato</th><th class="num">Cantidad</th><th class="num">Costo/plato actual</th><th class="num">Costo/plato nuevo</th><th>${M.base() === 'precio' ? 'Margen s/ precio' : 'Ganancia s/ costo'} (actual → nuevo)</th></tr></thead><tbody>${filas}</tbody></table></div>
       <p class="field-note">Solo es información: los precios de los insumos cambian recién al finalizar la compra.</p>`;
   }
   // guardado automático al salir del campo (con espera corta, tiempo límite y aviso si falla)
@@ -10554,7 +10788,7 @@
       cancelado: !!p.cancelado,
       motivoAnulacion: p.motivoAnulacion || '',
       notas: p.notas || '',
-      items: c.items.map(it => ({ recetaId: it.recetaId, reventaId: it.reventaId || null, paqueteId: it.paqueteId || null, tipo: it.tipo, contenido: it.contenido || [], nombre: it.nombre, cantidad: it.cantidad || 0, precio: it.precioUnitario, subtotal: it.subtotal })),
+      items: c.items.map(it => ({ recetaId: it.recetaId, reventaId: it.reventaId || null, paqueteId: it.paqueteId || null, tipo: it.tipo, contenido: it.contenido || [], nombre: it.nombre, nombreBase: it.nombreBase || it.nombre, lecheAlternativa: !!it.lecheAlternativa, leche: it.leche || null, cantidad: it.cantidad || 0, precio: it.precioUnitario, subtotal: it.subtotal })),
       total: c.total,
     };
   }
@@ -10730,6 +10964,34 @@
     // cuenta de siempre (calcReceta).
     //  incompleto (costo incompleto) = algún ingrediente sin insumo, con unidad que no corresponde
     //  o con insumo sin precio. sinPrecioVenta va aparte (es otro aviso).
+    // ---- leche alternativa (Caja y Pedidos) ----
+    lecheAlternativa: () => ({ ...lecheAlternativaConfig() }),
+    recetaAdmiteLeche: id => recetaAdmiteLeche(id),
+    // Configuración › Leche alternativa: los insumos (solo el administrador los puede leer)
+    insumosParaConfig() { return tienePermiso('leerPreciosDeCompra') ? insumos.map(i => ({ id: i.id, nombre: i.nombre, precio: Number(i.precio) || 0, unidad: i.unidad })).sort((a, b) => a.nombre.localeCompare(b.nombre)) : []; },
+    // campana 🔔: recetas fuera de su rango de ganancia (también la variante con leche alternativa)
+    recetasFueraDeRango() {
+      if (!tienePermiso('verCostos')) return [];
+      const lista = [];
+      recetas.forEach(r => {
+        const variantes = [[calcReceta(r), false]];
+        if (recetaAdmiteLeche(r.id)) variantes.push([calcReceta(r, { lecheAlternativa: true }), true]);
+        variantes.forEach(([c, conLeche]) => {
+          if (c.faltantes.length || !(c.costoPorPlato > 0)) return;
+          const estado = estadoRango(c.precioReferencia, c.costoPorPlato, r);
+          if (estado !== 'bajo' && estado !== 'alto') return;
+          const { piso, techo } = limitesMargen(r);
+          lista.push({ id: r.id, nombre: r.nombre + (conLeche ? ` (${textoLeche()})` : ''), conLeche, estado, porcentaje: porcentajeMargen(c.precioReferencia, c.costoPorPlato), limite: margenEnBase(estado === 'bajo' ? piso : techo), etiqueta: etiquetaMargen() });
+        });
+      });
+      return lista;
+    },
+    abrirReceta(id) {
+      if (!recetas.some(r => r.id === id)) return;
+      const tab = document.querySelector('.tab-btn[data-view="recetas"]');
+      if (tab && !tab.classList.contains('active')) tab.click();
+      openDetalleReceta(id);
+    },
     recetasParaProduccion() {
       return recetas.map(r => {
         const c = calcReceta(r);

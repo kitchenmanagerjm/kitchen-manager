@@ -25,6 +25,9 @@
     [/la solicitud no est[aá] aprobada/i, 'La solicitud todavía no está aprobada.'],
     [/la solicitud no existe/i, 'La solicitud ya no existe.'],
     [/no puedes resolver tu propia solicitud/i, 'No puedes aprobar ni rechazar tu propia solicitud.'],
+    // leche alternativa (la base pone el recargo y rechaza lo que no corresponde)
+    [/esta receta no admite leche alternativa/i, 'Esta receta no admite la leche alternativa: quítala de esa línea.'],
+    [/la leche alternativa no est[aá] configurada/i, 'La leche alternativa no está configurada (Configuración › Leche alternativa).'],
   ];
   window.kmTextoError = err => {
     const t = textoDe(err);
