@@ -1036,6 +1036,11 @@ body:not([data-rol="administrador"]) .tab-btn[data-view="actividad"],
 body:not([data-rol="administrador"]) #view-actividad,
 body:not([data-rol="administrador"]) .tab-btn[data-view="produccion"],
 body:not([data-rol="administrador"]) #view-produccion,
+body:not([data-rol="administrador"]) .tab-btn[data-view="activos"],
+body:not([data-rol="administrador"]) #view-activos,
+body:not([data-rol="administrador"]) #activosModalForm,
+body:not([data-rol="administrador"]) #activosModalDetalle,
+body:not([data-rol="administrador"]) #activosModalPapelera,
 body:not([data-rol="administrador"]) .prod-modal{display:none!important}
 /* reactivar un pedido anulado: solo el administrador */
 body:not([data-rol="administrador"]) [data-reactivar-pedido]{display:none!important}
@@ -2072,3 +2077,70 @@ body.modo-tablet .btn-campana:not([hidden]){display:inline-flex;align-items:cent
 .pin-aprobacion .btn{min-height:44px;justify-content:center}
 .pin-esperando{display:flex;flex-direction:column;gap:8px;padding:10px 12px;border-radius:10px;background:var(--info-soft);font-weight:700}
 .pin-aprobacion-aviso{margin:0;padding:8px 12px;border-radius:10px;background:var(--warn-soft);font-weight:700}
+
+/* =========================================================
+   ACTIVOS FIJOS (js/activos.js, solo administrador)
+   ========================================================= */
+.activos-toolbar{flex-wrap:wrap;gap:8px}
+.activos-toolbar .btn{min-height:40px}
+.activos-resumen{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin:0 0 14px}
+.activos-tarjeta{display:flex;flex-direction:column;gap:4px;padding:12px 14px;border-radius:12px;border:1px solid var(--border);background:var(--surface)}
+.activos-tarjeta span{font-size:12px;text-transform:uppercase;color:var(--text-muted)}
+.activos-tarjeta b{font-size:20px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.activos-filtros{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:flex-end;margin:0 0 10px}
+.activos-filtros label{display:flex;flex-direction:column;gap:4px;font-size:13px;font-weight:600;color:var(--text-muted)}
+.activos-filtros select,.activos-filtros input{min-height:40px;padding:4px 10px;border:1px solid var(--border);border-radius:8px;background:var(--surface);color:var(--text);font-size:14px}
+.activos-buscar{flex:1 1 200px}
+#activosLista{container-type:inline-size}
+.activos-tabla{width:100%;border-collapse:collapse;font-size:14px;background:var(--surface);border-radius:12px}
+.activos-tabla th{text-align:left;padding:4px 6px;border-bottom:1px solid var(--border)}
+.activos-tabla th.num{text-align:right}
+.activos-orden{background:none;border:0;padding:6px 0;min-height:36px;font:inherit;font-size:12px;font-weight:700;text-transform:uppercase;color:var(--text-muted);cursor:pointer;white-space:nowrap}
+.activos-tabla td{padding:8px 6px;border-bottom:1px solid var(--border);vertical-align:middle}
+.activos-tabla .num{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.activos-tabla tfoot td{border-bottom:0;background:var(--surface-alt)}
+.activos-fila{cursor:pointer;-webkit-tap-highlight-color:transparent}
+.activos-fila:hover td{background:var(--surface-alt)}
+.activos-fila:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.ac-nombre{overflow-wrap:break-word}
+.ac-pct{white-space:nowrap;font-variant-numeric:tabular-nums}
+.activos-barra{display:inline-block;width:60px;height:8px;border-radius:4px;background:var(--surface-alt);border:1px solid var(--border);vertical-align:middle;overflow:hidden}
+.activos-barra span{display:block;height:100%;background:var(--accent)}
+.activos-estado{display:inline-block;padding:2px 8px;border-radius:999px;font-size:12px;font-weight:800;white-space:nowrap;background:var(--good-soft);color:var(--good)}
+.activos-estado.totalmente{background:var(--info-soft);color:var(--info)}
+.activos-estado.dado_de_baja{background:var(--surface-alt);color:var(--text-muted)}
+.activos-estado.vendido{background:var(--warn-soft);color:var(--warn)}
+/* angosta (celular, tablet vertical o Tamaño grande): tarjetas en vez de tabla */
+@container (max-width:760px){
+  .activos-tabla thead{display:none}
+  .activos-tabla,.activos-tabla tbody,.activos-tabla tfoot{display:block}
+  .activos-tabla tr{display:grid;grid-template-columns:1fr 1fr;gap:4px 12px;padding:12px;border-bottom:1px solid var(--border)}
+  .activos-tabla td{padding:0;border:0;text-align:left}
+  .activos-tabla .num{text-align:left}
+  .activos-tabla .ac-nombre,.activos-tabla .ac-pct{grid-column:1 / -1}
+  .activos-tabla td[data-et]::before{content:attr(data-et);display:block;font-size:11px;text-transform:uppercase;color:var(--text-muted)}
+  .activos-tabla tfoot tr{grid-template-columns:1fr 1fr}
+  .activos-tabla tfoot td:empty{display:none}
+  .activos-tabla tfoot td[colspan="3"]{grid-column:1 / -1}
+}
+.activos-form{display:flex;flex-direction:column;gap:6px}
+.activos-form-fila{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:6px 12px}
+.activos-form-fila > div{display:flex;flex-direction:column;gap:6px;min-width:0}
+.activos-form textarea{resize:vertical}
+.activos-cifras .ci-fila.ganancia b{color:var(--good)}
+.activos-cifras .ci-fila.perdida b{color:var(--bad)}
+.activos-subtitulo{margin:14px 0 6px;font-size:13px;text-transform:uppercase;color:var(--text-muted)}
+.activos-anual{width:100%;border-collapse:collapse;font-size:13.5px}
+.activos-anual th{text-align:left;font-size:12px;color:var(--text-muted);padding:4px 6px;border-bottom:1px solid var(--border)}
+.activos-anual th.num,.activos-anual td.num{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.activos-anual td{padding:4px 6px;border-bottom:1px solid var(--border)}
+.activos-acciones{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0 0}
+.activos-acciones .btn{flex:1 1 160px;min-height:44px;justify-content:center}
+.activos-peligro{color:var(--bad)}
+.activos-peligro-fondo{background:var(--bad);border-color:var(--bad)}
+.activos-subform:not(:empty){margin-top:12px;padding:12px;border:1px solid var(--border);border-radius:12px;background:var(--surface-alt);display:flex;flex-direction:column;gap:6px}
+.activos-subform h4{margin:0}
+.activos-resultado{margin:4px 0;font-weight:800}
+.activos-resultado.ganancia{color:var(--good)}
+.activos-resultado.perdida{color:var(--bad)}
+

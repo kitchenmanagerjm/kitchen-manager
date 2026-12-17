@@ -1,7 +1,7 @@
 // =========================================================
 //  RESPALDO COMPLETO, RECORDATORIO Y USO DE ALMACENAMIENTO (solo administrador)
 //  - Data › "Respaldo completo (recomendado)": rpc('exportar_respaldo_completo') devuelve las
-//    30 tablas; se descarga tal cual como kitchencost-respaldo-completo-AAAA-MM-DD.json y se
+//    tablas de la base (también activos); se descarga tal cual como kitchencost-respaldo-completo-AAAA-MM-DD.json y se
 //    muestra un resumen (filas por tabla y tamaño del archivo).
 //  - Último respaldo: la fecha es la de la base (negocio_config.ultimo_respaldo_en, la misma en
 //    todos los dispositivos; la lee js/negocio.js). Después de descargar el respaldo se llama a

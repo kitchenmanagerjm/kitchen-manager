@@ -120,7 +120,8 @@
     const v = { el: m };
     const quitar = () => { const i = pila.indexOf(v); if (i >= 0) pila.splice(i, 1); };
     v.cerrar = () => { quitar(); if (m.hidden) return; m.hidden = true; if (o.alCerrar) o.alCerrar(); };
-    v.abrir = () => { quitar(); pila.push(v); m.hidden = false; };
+    // la que se abre queda encima de las demás (p. ej. "Editar" desde un detalle abierto)
+    v.abrir = () => { quitar(); pila.push(v); if (m !== document.body.lastElementChild) document.body.appendChild(m); m.hidden = false; };
     v.abierta = () => !m.hidden;
     m.addEventListener('click', e => {
       if (e.target.closest('[data-ventana-cerrar]') || (e.target === m && !o.sinCerrarFuera)) v.cerrar();

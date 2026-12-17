@@ -9642,11 +9642,16 @@
   // =========================================================
   document.getElementById('btnAbrirDatos').addEventListener('click', () => openModal('modalDatos'));
 
-  document.getElementById('btnExport').addEventListener('click', () => {
+  document.getElementById('btnExport').addEventListener('click', async () => {
+    // activos fijos (js/activos.js, solo administrador): se leen de la base para que salgan completos.
+    // Importar no los toca (viven solo en la base; el respaldo completo también los trae).
+    let activos;
+    if (window.kmActivos && tienePermiso('verCostos')) { try { await window.kmActivos.cargar(); } catch (e) { /* van los que haya */ } activos = window.kmActivos.paraRespaldo(); }
     const payload = {
       insumos, recetas, pedidos, clientes, categoriasInsumos, categoriasRecetas,
       jornadas, gastos, capitalMovimientos, categoriasGastos, donaciones,
       pedidoPagos: [].concat(...pagosPorPedido.values()),
+      ...(activos ? { activos } : {}),
       exportadoEn: new Date().toISOString(), version: 1,
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
