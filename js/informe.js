@@ -18,6 +18,8 @@
 //     y retiros de capital.
 //  4) Detalle al tocar una línea (ventas por día, gastos de una categoría, intereses, cuotas).
 //  5) Gráfico simple (SVG) de ventas y gastos de 6 meses. 6) Descargar CSV.
+//  7) Línea informativa de mermas del mes (resumen_mermas: costo estimado con precios de hoy). NO se
+//     resta de la utilidad ni cambia otra cifra; si falla o no hay datos, la línea no aparece.
 //  No se escriben montos ni clientes en la consola. Fechas en hora de La Paz.
 // =========================================================
 (function () {
@@ -236,6 +238,7 @@
           ${fila('Depreciación de activos', r.depreciacion, a.depreciacion, 'costo', { resta: true, detalle: 'depreciacion' })}
           ${fila('= Utilidad del mes', r.utilidad, a.utilidad, 'ingreso', { clase: 'informe-total informe-utilidad' })}
         </tbody></table></div>
+        ${lineaMermas()}
         <p class="field-note">El % de la ganancia bruta es ${esc(etiquetaBase)} (Configuración › Ganancia).${r.incompletos || a.incompletos ? ' * Con el costo conocido: faltan costos de algunos ítems.' : ''} Ventas cobradas: pagos registrados en el mes (no anulados) de ventas no anuladas, como en el cierre de Caja; el costo se cuenta en la proporción cobrada. Sin impuestos.</p>
       </section>
       <section class="informe-seccion" aria-labelledby="informeCajaTit">
@@ -260,6 +263,26 @@
       </section>
       ${graficoHTML()}`;
   }
+
+  // ---------------- mermas del mes (solo informativa; Cocina hoy › Mermas) ----------------
+  const finDeMes = ym => { const [y, m] = ym.split('-').map(Number); return `${ym}-${String(new Date(Date.UTC(y, m, 0)).getUTCDate()).padStart(2, '0')}`; };
+  async function leerMermas(ym) {
+    try {
+      const { data, error } = await sb().rpc('resumen_mermas', { p_desde: `${ym}-01`, p_hasta: finDeMes(ym) });
+      if (error) throw error;
+      return data || [];
+    } catch (err) { return null; } // si falla, la línea no se muestra
+  }
+  function lineaMermas() {
+    const fs = datos && datos.mermas;
+    if (!fs || !fs.length) return '';
+    const total = r2(fs.reduce((a, f) => a + Number(f.costo_descartado || 0) + Number(f.costo_faltante || 0), 0));
+    return `<p class="informe-mermas" id="informeMermas">Mermas del mes (costo estimado, no incluidas en la utilidad): <b>${money(total)}${fs.some(f => f.costo_incompleto) ? ' *' : ''}</b> <button type="button" class="informe-link" data-ver-mermas>Ver detalle</button></p>`;
+  }
+  sub.addEventListener('click', e => {
+    if (!e.target.closest('[data-ver-mermas]') || !mes || !window.kmCocinaHoy) return;
+    window.kmCocinaHoy.abrirMermas(`${mes}-01`, finDeMes(mes));
+  });
 
   // ---------------- gráfico: ventas y gastos de los últimos 6 meses (SVG, sin librerías) ----------------
   function graficoHTML() {
@@ -343,9 +366,10 @@
     const mio = ++token;
     estado = 'cargando';
     pintar();
-    const d = await leer(mes);
+    const [d, mermas] = await Promise.all([leer(mes), leerMermas(mes)]);
     if (mio !== token || !esAdmin()) return;
     datos = d;
+    datos.mermas = mermas;
     estado = 'listo';
     pintar();
   }

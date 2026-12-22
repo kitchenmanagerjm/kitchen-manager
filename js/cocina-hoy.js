@@ -4,8 +4,10 @@
 //  directo en los lotes: todo pasa por las funciones de la base (registrar_lote, sacar_de_lote,
 //  ajustar_lote, pasar_a_congelado, descongelar_lote), que validan y dejan el movimiento. Tras
 //  cada acción se vuelven a leer los lotes: la base manda, la app no calcula cantidades sola.
-//  Sub-pestañas: Hoy (meta y lo que falta), Stock (lotes por lugar, por vencimiento), Historial y
-//  Metas (solo administrador; permiso "stockAdmin" de js/roles.js; la base igual lo exige).
+//  Sub-pestañas: Hoy (meta y lo que falta), Stock (lotes por lugar, por vencimiento), Historial,
+//  Metas y Mermas (solo administrador; permiso "stockAdmin" de js/roles.js; la base igual lo exige).
+//  Mermas: lo que se pierde y cuánto cuesta (función resumen_mermas, solo administrador): el costo
+//  es el de hoy (precios actuales de los insumos); nunca se pide para cajero ni cocina.
 //  De las recetas se leen SOLO id, nombre, categoría, porciones, disponible_caja y deleted_at:
 //  nunca márgenes, costos ni precios. Sin refrescos automáticos: "↻ Actualizar" y tras cada acción.
 //  Fechas: el "hoy" de la app (kmApp.hoy, hora de Bolivia). En la consola no se escriben
@@ -13,6 +15,10 @@
 // =========================================================
 (function () {
   'use strict';
+  // merma alta: % de unidades descartadas sobre producidas desde el que una receta se marca en rojo
+  // y va a la campana, solo si en el periodo se produjeron al menos MERMA_MIN_PRODUCIDO unidades
+  const MERMA_ALTA_PCT = 15;
+  const MERMA_MIN_PRODUCIDO = 10;
   const vista = document.getElementById('view-cocinahoy');
   if (!vista) return;
   const sb = () => window.supabaseClient;
@@ -30,6 +36,7 @@
   const HORA = new Intl.DateTimeFormat('es-BO', { timeZone: 'America/La_Paz', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
   const fechaHora = iso => { const d = new Date(iso); return isNaN(d) ? '—' : HORA.format(d); };
   const letras = t => (String(t || '').match(/\p{L}/gu) || []).length;
+  const SOLO_ADMIN = ['historial', 'metas', 'mermas'];
   const LUGARES = { vitrina: 'Vitrina', refrigerado: 'Refrigerado', congelado: 'Congelado' };
   const TIPOS = { produccion: 'Producción', vendido: 'Vendido', consumo: 'Consumo interno', descarte: 'Descarte', ajuste: 'Conteo', a_congelado: 'Pasó a congelado', desde_congelado: 'Descongelado' };
   const MOTIVOS_DESCARTE = ['Vencido', 'Se cayó', 'Mal estado', 'Otro'];
@@ -155,6 +162,7 @@
       <button type="button" class="subtab-btn" data-cocinaview="stock">Stock</button>
       <button type="button" class="subtab-btn" data-cocinaview="historial">Historial</button>
       <button type="button" class="subtab-btn" data-cocinaview="metas">Metas</button>
+      <button type="button" class="subtab-btn" data-cocinaview="mermas">Mermas</button>
     </nav>
     <p class="cocina-error" id="cocinaError" role="alert" hidden></p>
     <section class="cocina-subview active" id="cocinaview-hoy">
@@ -186,13 +194,27 @@
       </div>
       <p class="cocina-estado" id="cocinaMetasEstado" role="status"></p>
       <div id="cocinaMetas"></div>
+    </section>
+    <section class="cocina-subview" id="cocinaview-mermas">
+      <div class="view-toolbar cocina-filtros mermas-filtros">
+        <label>Periodo <select id="mermasPeriodo">
+          <option value="hoy">Hoy</option><option value="semana">Esta semana</option><option value="mes" selected>Este mes</option><option value="anterior">Mes anterior</option><option value="rango">Desde / hasta</option>
+        </select></label>
+        <label class="mermas-rango" hidden>Desde <input type="date" id="mermasDesde" class="caja-input"></label>
+        <label class="mermas-rango" hidden>Hasta <input type="date" id="mermasHasta" class="caja-input"></label>
+        <button type="button" class="btn caja-btn-tactil mermas-rango" id="mermasVer" hidden>Ver</button>
+        <button type="button" class="btn btn-ghost caja-btn-tactil empuja-derecha" id="mermasDescargar">⬇ Descargar</button>
+      </div>
+      <p class="field-note" id="mermasRangoTexto"></p>
+      <div id="mermasCuerpo"></div>
+      <p class="field-note">El costo es el de hoy (precios actuales de los insumos): sirve para dimensionar la pérdida, no es contabilidad. Organización de tus cuentas; tu contador debe confirmar.</p>
     </section>`;
 
   function mostrarError() { const e = $('cocinaError'); e.textContent = errorCarga ? `No se pudo leer: ${errorCarga}` : ''; e.hidden = !errorCarga; }
   function pintar() {
     if (!conSesion()) { ['cocinaTarjetas', 'cocinaStock', 'cocinaHistorial', 'cocinaMetas', 'cocinaDescartes', 'cocinaBannerVencidos'].forEach(id => { $(id).innerHTML = ''; }); $('cocinaResumen').textContent = ''; return; }
-    vista.querySelectorAll('[data-cocinaview="historial"],[data-cocinaview="metas"]').forEach(b => { b.hidden = !esAdmin(); });
-    if (!esAdmin() && (sub === 'historial' || sub === 'metas')) cambiarSub('hoy');
+    vista.querySelectorAll(SOLO_ADMIN.map(x => `[data-cocinaview="${x}"]`).join(',')).forEach(b => { b.hidden = !esAdmin(); });
+    if (!esAdmin() && SOLO_ADMIN.includes(sub)) cambiarSub('hoy');
     mostrarError();
     pintarHoy();
     pintarStock();
@@ -257,15 +279,17 @@
 
   // ---------------- sub-pestañas ----------------
   function cambiarSub(s) {
-    if ((s === 'historial' || s === 'metas') && !esAdmin()) s = 'hoy';
+    if (SOLO_ADMIN.includes(s) && !esAdmin()) s = 'hoy';
     sub = s;
     vista.querySelectorAll('[data-cocinaview]').forEach(b => b.classList.toggle('active', b.dataset.cocinaview === s));
     vista.querySelectorAll('.cocina-subview').forEach(x => x.classList.toggle('active', x.id === 'cocinaview-' + s));
     if (s === 'historial') cargarHistorial();
     if (s === 'metas') pintarMetas();
+    if (s === 'mermas') cargarMermas();
   }
   vista.querySelectorAll('[data-cocinaview]').forEach(b => b.addEventListener('click', () => cambiarSub(b.dataset.cocinaview)));
-  $('cocinaRecargar').addEventListener('click', cargar);
+  // ↻ Actualizar: también vuelve a pedir la merma del periodo si estás en Mermas
+  $('cocinaRecargar').addEventListener('click', () => { cargar(); if (sub === 'mermas') cargarMermas(); });
   $('cocinaVerAgotados').addEventListener('change', async e => {
     verAgotados = e.target.checked;
     if (verAgotados) { try { await leerAgotados(); } catch (err) { errorCarga = textoError(err); mostrarError(); } }
@@ -596,17 +620,187 @@
     } finally { b.disabled = false; }
   });
 
+  // ---------------- mermas (solo administrador; con costos) ----------------
+  // una consulta a resumen_mermas por periodo elegido; el detalle de una receta lee sus movimientos de
+  // descarte y ajuste del periodo. Nada de esto se pide si no eres administrador.
+  const money = n => 'Bs ' + Number(n || 0).toLocaleString('es-CO', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+  const r2 = n => Math.round((Number(n) || 0) * 100) / 100;
+  const pctMerma = f => (num(f.producido) > 0 ? num(f.descartado) / num(f.producido) * 100 : null);
+  const pctTexto = p => (p === null ? '—' : `${Number(p.toFixed(1)).toLocaleString('es-BO')} %`);
+  const esAlta = f => { const p = pctMerma(f); return p !== null && p >= MERMA_ALTA_PCT && num(f.producido) >= MERMA_MIN_PRODUCIDO; };
+  const perdido = f => r2(num(f.costo_descartado) + num(f.costo_faltante));
+  const finDeMes = ym => { const [y, m] = ym.split('-').map(Number); return `${ym}-${pad(new Date(Date.UTC(y, m, 0)).getUTCDate())}`; };
+  const mesAntes = ym => { const [y, m] = ym.split('-').map(Number); const t = y * 12 + m - 2; return `${Math.floor(t / 12)}-${pad(t % 12 + 1)}`; };
+  function rangoDe(periodo) {
+    const h = hoy();
+    if (periodo === 'hoy') return [h, h];
+    if (periodo === 'semana') { const [y, m, d] = h.split('-').map(Number); const dia = new Date(Date.UTC(y, m - 1, d)).getUTCDay(); return [sumarDias(h, -((dia + 6) % 7)), h]; }
+    if (periodo === 'anterior') { const ym = mesAntes(h.slice(0, 7)); return [`${ym}-01`, finDeMes(ym)]; }
+    if (periodo === 'rango') return [$('mermasDesde').value || '', $('mermasHasta').value || ''];
+    return [`${h.slice(0, 7)}-01`, h]; // este mes
+  }
+  let mermas = { clave: '', filas: [], error: '', desde: '', hasta: '' };
+  let leyendoMermas = null;
+  async function leerMermas(desde, hasta) {
+    const { data, error } = await conLimite(sb().rpc('resumen_mermas', { p_desde: desde, p_hasta: hasta }));
+    if (error) throw error;
+    return data || [];
+  }
+  async function cargarMermas() {
+    if (!esAdmin()) return;
+    const periodo = $('mermasPeriodo').value;
+    vista.querySelectorAll('.mermas-rango').forEach(e => { e.hidden = periodo !== 'rango'; });
+    const [desde, hasta] = rangoDe(periodo);
+    const cuerpo = $('mermasCuerpo');
+    $('mermasRangoTexto').textContent = desde && hasta ? (desde === hasta ? `Del ${fecha(desde)}.` : `Del ${fecha(desde)} al ${fecha(hasta)}.`) : '';
+    if (!desde || !hasta) { mermas = { clave: '', filas: [], error: '', desde: '', hasta: '' }; cuerpo.innerHTML = '<p class="empty-state">Elige las fechas desde y hasta.</p>'; return; }
+    if (hasta < desde) { mermas = { clave: '', filas: [], error: '', desde: '', hasta: '' }; cuerpo.innerHTML = '<p class="empty-state">La fecha "hasta" no puede ser anterior a "desde".</p>'; return; }
+    const clave = desde + '|' + hasta;
+    cuerpo.innerHTML = '<p class="empty-state">Cargando…</p>';
+    const yo = leyendoMermas = (async () => {
+      try { return { clave, filas: await leerMermas(desde, hasta), error: '', desde, hasta }; }
+      catch (err) { return { clave, filas: [], error: textoError(err), desde, hasta }; }
+    })();
+    const r = await yo;
+    if (yo !== leyendoMermas || !esAdmin()) return;
+    mermas = r;
+    pintarMermas();
+  }
+  function pintarMermas() {
+    const cuerpo = $('mermasCuerpo');
+    if (!esAdmin()) { cuerpo.innerHTML = ''; return; }
+    if (mermas.error) { cuerpo.innerHTML = `<p class="cocina-error" role="alert">No se pudo calcular la merma: ${esc(mermas.error)}</p>`; return; }
+    const fs = mermas.filas;
+    if (!fs.length) { cuerpo.innerHTML = '<p class="empty-state">Sin movimientos en este periodo.</p>'; return; }
+    const tot = k => fs.reduce((a, f) => a + num(f[k]), 0);
+    const cDesc = r2(tot('costo_descartado')), cFalt = r2(tot('costo_faltante'));
+    const prod = tot('producido'), desc = tot('descartado');
+    const incompleto = fs.some(f => f.costo_incompleto);
+    const ast = incompleto ? ' *' : '';
+    cuerpo.innerHTML = `
+      ${incompleto ? '<p class="mermas-aviso" role="status">⚠ El costo de algunas recetas está incompleto: falta el precio de algún insumo; la pérdida real puede ser mayor.</p>' : ''}
+      <div class="activos-resumen mermas-resumen">
+        <div class="activos-tarjeta"><span>Costo de descartes</span><b data-merma="descartes">${money(cDesc)}${ast}</b></div>
+        <div class="activos-tarjeta"><span>Costo de faltantes por conteo</span><b data-merma="faltantes">${money(cFalt)}${ast}</b></div>
+        <div class="activos-tarjeta mermas-total"><span>Total perdido estimado</span><b data-merma="total">${money(r2(cDesc + cFalt))}${ast}</b></div>
+        <div class="activos-tarjeta"><span>% de merma</span><b data-merma="pct">${pctTexto(prod > 0 ? desc / prod * 100 : null)}</b><small>${cant(desc)} descartadas de ${cant(prod)} producidas</small></div>
+      </div>
+      <div class="cocina-tabla-cont"><table class="cocina-tabla mermas-tabla">
+        <thead><tr><th>Receta</th><th class="num">Producido</th><th class="num">Vendido</th><th class="num">Consumo</th><th class="num">Descartado</th><th class="num">Faltante por conteo</th><th class="num">% merma</th><th class="num">Costo perdido</th></tr></thead>
+        <tbody>${fs.map(f => `<tr class="mermas-fila${esAlta(f) ? ' merma-alta' : ''}" data-merma-receta="${esc(f.receta_id)}" tabindex="0" role="button" aria-label="Ver el detalle de ${esc(f.nombre)}">
+          <td data-col="Receta"><b>${esc(f.nombre)}</b>${esAlta(f) ? ' <span class="cocina-chip merma-chip">Merma alta</span>' : ''}</td>
+          <td data-col="Producido" class="num">${cant(f.producido)}</td>
+          <td data-col="Vendido" class="num">${cant(f.vendido)}</td>
+          <td data-col="Consumo" class="num">${cant(f.consumo)}</td>
+          <td data-col="Descartado" class="num">${cant(f.descartado)}</td>
+          <td data-col="Faltante por conteo" class="num">${cant(f.faltante_conteo)}</td>
+          <td data-col="% merma" class="num" data-pct>${pctTexto(pctMerma(f))}</td>
+          <td data-col="Costo perdido" class="num" data-costo>${f.costo_unitario === null || f.costo_unitario === undefined ? 'Sin costo *' : money(perdido(f)) + (f.costo_incompleto ? ' *' : '')}</td>
+        </tr>`).join('')}</tbody>
+      </table></div>
+      <p class="field-note">% merma = unidades descartadas ÷ producidas. En rojo: ${MERMA_ALTA_PCT} % o más con al menos ${MERMA_MIN_PRODUCIDO} producidas. Costo perdido = descartes + faltantes al contar.${incompleto ? ' * Costo incompleto.' : ''} Toca una receta para ver el detalle.</p>`;
+  }
+  $('mermasPeriodo').addEventListener('change', () => {
+    if ($('mermasPeriodo').value === 'rango' && !$('mermasDesde').value) { const [d, h] = mermas.desde ? [mermas.desde, mermas.hasta] : rangoDe('mes'); $('mermasDesde').value = d; $('mermasHasta').value = h; }
+    cargarMermas();
+  });
+  $('mermasVer').addEventListener('click', cargarMermas);
+  const abrirFilaMerma = e => { const tr = e.target.closest('[data-merma-receta]'); if (tr) abrirDetalleMerma(tr.dataset.mermaReceta); };
+  $('mermasCuerpo').addEventListener('click', abrirFilaMerma);
+  $('mermasCuerpo').addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('[data-merma-receta]')) { e.preventDefault(); abrirFilaMerma(e); } });
+
+  // detalle de una receta: motivos de descarte agrupados y movimientos de descarte y ajuste del periodo
+  const vMerma = window.kmVentanas.crear('mermasDetalle', 'Merma', '<div id="mermasDetalleCuerpo"></div>',
+    '<button type="button" class="btn btn-primary caja-btn-tactil" data-ventana-cerrar>Cerrar</button>', { grande: true, clase: 'cocina-ventana' });
+  async function abrirDetalleMerma(recetaId) {
+    if (!esAdmin()) return;
+    const f = mermas.filas.find(x => x.receta_id === recetaId);
+    if (!f) return;
+    const { desde, hasta } = mermas;
+    $('mermasDetalleTitulo').textContent = `Merma: ${f.nombre}`;
+    const cuerpo = $('mermasDetalleCuerpo');
+    cuerpo.innerHTML = '<p class="empty-state">Cargando…</p>';
+    vMerma.abrir();
+    let movs;
+    try {
+      const ini = new Date(`${desde}T00:00:00-04:00`).toISOString(), fin = new Date(`${sumarDias(hasta, 1)}T00:00:00-04:00`).toISOString();
+      const { data, error } = await conLimite(sb().from('stock_movimientos').select('id,receta_id,tipo,cantidad,motivo,user_id,created_at').eq('receta_id', recetaId).in('tipo', ['descarte', 'ajuste']).gte('created_at', ini).lt('created_at', fin).order('created_at', { ascending: false }));
+      if (error) throw error;
+      movs = data || [];
+    } catch (err) {
+      cuerpo.innerHTML = `<p class="cocina-error" role="alert">No se pudieron leer los movimientos: ${esc(textoError(err))}</p>`;
+      return;
+    }
+    const cu = f.costo_unitario === null || f.costo_unitario === undefined ? null : num(f.costo_unitario);
+    const porMotivo = new Map();
+    movs.filter(m => m.tipo === 'descarte').forEach(m => { const k = m.motivo || 'Sin motivo'; porMotivo.set(k, (porMotivo.get(k) || 0) + Math.abs(num(m.cantidad))); });
+    const ast = f.costo_incompleto ? ' *' : '';
+    const costoDe = u => (cu === null ? 'Sin costo' : money(r2(u * cu)) + ast);
+    cuerpo.innerHTML = `
+      <p class="cocina-lote-info">Del ${fecha(desde)} al ${fecha(hasta)} · producido ${cant(f.producido)} · descartado ${cant(f.descartado)} · faltante al contar ${cant(f.faltante_conteo)}${num(f.sobrante_conteo) ? ` · sobrante al contar ${cant(f.sobrante_conteo)}` : ''} · costo por unidad ${cu === null ? 'sin costo' : money(cu) + ast}</p>
+      ${f.costo_incompleto ? '<p class="mermas-aviso" role="status">⚠ El costo de esta receta está incompleto: falta el precio de algún insumo; la pérdida real puede ser mayor.</p>' : ''}
+      <h4 class="activos-subtitulo">Descartes por motivo</h4>
+      ${porMotivo.size ? `<div class="cocina-tabla-cont"><table class="cocina-tabla mermas-motivos"><thead><tr><th>Motivo</th><th class="num">Unidades</th><th class="num">Costo</th></tr></thead><tbody>
+        ${[...porMotivo.entries()].sort((a, b) => b[1] - a[1]).map(([k, u]) => `<tr data-motivo="${esc(k)}"><td data-col="Motivo">${esc(k)}</td><td data-col="Unidades" class="num">${cant(u)}</td><td data-col="Costo" class="num">${costoDe(u)}</td></tr>`).join('')}
+      </tbody></table></div>` : '<p class="field-note">Sin descartes en el periodo.</p>'}
+      <h4 class="activos-subtitulo">Descartes y conteos</h4>
+      ${movs.length ? `<div class="cocina-tabla-cont"><table class="cocina-tabla mermas-movs"><thead><tr><th>Cuándo</th><th>Tipo</th><th class="num">Cantidad</th><th>Motivo</th><th>Quién</th></tr></thead><tbody>
+        ${movs.map(m => `<tr><td data-col="Cuándo">${fechaHora(m.created_at)}</td><td data-col="Tipo">${esc(TIPOS[m.tipo] || m.tipo)}</td><td data-col="Cantidad" class="num">${num(m.cantidad) > 0 ? '+' : ''}${cant(m.cantidad)}</td><td data-col="Motivo">${esc(m.motivo || '—')}</td><td data-col="Quién">${esc(quien(m.user_id))}</td></tr>`).join('')}
+      </tbody></table></div>` : '<p class="field-note">Sin descartes ni conteos en el periodo.</p>'}`;
+  }
+
+  // descargar (CSV, al navegador)
+  $('mermasDescargar').addEventListener('click', () => {
+    if (!esAdmin()) return;
+    if (!mermas.clave || mermas.error) { aviso('Espera a que cargue la merma del periodo.'); return; }
+    const c = v => { const t = String(v ?? ''); return /[",\n;]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
+    const n2 = v => (v === null || v === undefined ? '' : r2(v).toFixed(2));
+    const L = [['Mermas', `${fecha(mermas.desde)} al ${fecha(mermas.hasta)}`],
+      ['Receta', 'Producido', 'Vendido', 'Consumo', 'Descartado', 'Faltante por conteo', 'Sobrante por conteo', '% merma', 'Costo por unidad (Bs)', 'Costo descartado (Bs)', 'Costo faltante (Bs)', 'Costo perdido (Bs)', 'Costo incompleto']];
+    mermas.filas.forEach(f => { const p = pctMerma(f); L.push([f.nombre, num(f.producido), num(f.vendido), num(f.consumo), num(f.descartado), num(f.faltante_conteo), num(f.sobrante_conteo), p === null ? '' : p.toFixed(1), n2(f.costo_unitario), n2(f.costo_descartado), n2(f.costo_faltante), n2(perdido(f)), f.costo_incompleto ? 'sí' : 'no']); });
+    L.push([]);
+    L.push(['El costo es el de hoy (precios actuales de los insumos): sirve para dimensionar la pérdida, no es contabilidad.']);
+    const csv = '\ufeff' + L.map(f => f.map(c).join(',')).join('\r\n');
+    const nombre = `mermas-${mermas.desde}_${mermas.hasta}.csv`;
+    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }));
+    const a = document.createElement('a');
+    a.href = url; a.download = nombre; a.click();
+    URL.revokeObjectURL(url);
+    aviso(`Descargando ${nombre}`);
+  });
+  // abrir Mermas con un periodo (desde el Informe financiero o la campana)
+  function abrirMermas(desde, hasta) {
+    if (!esAdmin()) return;
+    const h = hoy(), ym = h.slice(0, 7);
+    const per = desde === `${ym}-01` && (hasta === h || hasta === finDeMes(ym)) ? 'mes'
+      : desde === `${mesAntes(ym)}-01` && hasta === finDeMes(mesAntes(ym)) ? 'anterior' : 'rango';
+    $('mermasPeriodo').value = per;
+    if (per === 'rango') { $('mermasDesde').value = desde; $('mermasHasta').value = hasta > h ? h : hasta; }
+    abrir('mermas');
+  }
+
   // ---------------- alertas del administrador (campana 🔔) ----------------
   // consulta liviana (solo lotes activos que vencen hasta mañana) al entrar el administrador; al abrir
   // la pestaña y tras cada acción se usan los lotes recién leídos. Sin consultas periódicas.
   let alerta = { vencidos: [], porVencer: [] };
+  let mermaAlta = []; // recetas con merma alta en los últimos 7 días (las 3 peores)
+  async function revisarMermaSemana() {
+    if (!esAdmin()) { mermaAlta = []; return; }
+    try {
+      const h = hoy();
+      const filas = await leerMermas(sumarDias(h, -6), h);
+      mermaAlta = filas.filter(esAlta).sort((a, b) => pctMerma(b) - pctMerma(a)).slice(0, 3);
+    } catch (err) { /* sin conexión o error: se mantiene lo último */ }
+    if (window.kmAprobaciones && window.kmAprobaciones.calcularAlertas) window.kmAprobaciones.calcularAlertas();
+  }
   function calcularDesde(lista) {
     const h = hoy(), m = sumarDias(h, 1);
     alerta = { vencidos: lista.filter(l => l.vence < h), porVencer: lista.filter(l => l.vence === h || l.vence === m) };
     if (window.kmAprobaciones && window.kmAprobaciones.calcularAlertas) window.kmAprobaciones.calcularAlertas();
   }
   async function revisarAlertas(conLeido) {
-    if (!esAdmin()) { alerta = { vencidos: [], porVencer: [] }; return; }
+    if (!esAdmin()) { alerta = { vencidos: [], porVencer: [] }; mermaAlta = []; return; }
+    revisarMermaSemana();
     if (conLeido && cargado) { calcularDesde(lotes); return; }
     try {
       const { data, error } = await conLimite(sb().from('stock_lotes').select('id,receta_id,ubicacion,vence').eq('estado', 'activo').lte('vence', sumarDias(hoy(), 1)));
@@ -626,6 +820,11 @@
     const r = [];
     const v = alerta.vencidos, p = alerta.porVencer;
     if (v.length) r.push({ id: 'stock-vencidos', icono: '🥐', texto: `${v.length === 1 ? '1 lote vencido' : `${v.length} lotes vencidos`} sin retirar.`, lista: v.slice(0, 10).map(linea), mas: Math.max(0, v.length - 10), acciones: [ir] });
+    if (mermaAlta.length) {
+      const h7 = sumarDias(h, -6);
+      r.push({ id: 'merma-alta', icono: '📉', texto: `Merma alta esta semana: ${mermaAlta.map(f => `${f.nombre} (${pctTexto(pctMerma(f))})`).join(', ')}.`,
+        acciones: [{ texto: 'Ver mermas', hacer: () => abrirMermas(h7, h) }] });
+    }
     if (p.length) r.push({ id: 'stock-por-vencer', icono: '🥐', texto: `${p.length === 1 ? '1 lote vence' : `${p.length} lotes vencen`} hoy o mañana.`, lista: p.slice(0, 10).map(linea), mas: Math.max(0, p.length - 10), acciones: [ir] });
     return r;
   }
@@ -639,14 +838,15 @@
   if (tab) tab.addEventListener('click', () => { if (conSesion()) { pintar(); cargar(); } });
   document.addEventListener('km:rol', () => {
     recetas = []; nombresSueltos = new Map(); config = new Map(); lotes = []; agotadosHoy = []; movimientos = []; cargado = false; errorCarga = '';
-    alerta = { vencidos: [], porVencer: [] };
-    [vProduje, vAccion, vCierre].forEach(v => v.cerrar());
+    alerta = { vencidos: [], porVencer: [] }; mermaAlta = [];
+    mermas = { clave: '', filas: [], error: '', desde: '', hasta: '' }; $('mermasPeriodo').value = 'mes'; $('mermasCuerpo').innerHTML = '';
+    [vProduje, vAccion, vCierre, vMerma].forEach(v => v.cerrar());
     cambiarSub('hoy');
     pintar();
     if (esAdmin()) revisarAlertas(false);
     if (vista.classList.contains('active') && conSesion()) cargar();
   });
 
-  window.kmCocinaHoy = { cargar, abrir, alertas: alertasCampana };
+  window.kmCocinaHoy = { cargar, abrir, alertas: alertasCampana, abrirMermas, leerMermas: (d, h) => (esAdmin() ? leerMermas(d, h) : Promise.resolve([])) };
   pintar();
 })();
