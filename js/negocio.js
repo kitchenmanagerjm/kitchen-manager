@@ -19,6 +19,9 @@
 //  - Ganancia (margen_base: 'costo' | 'precio'; margen_piso_general y margen_techo_general, guardados
 //    SIEMPRE como % de ganancia sobre el costo): cómo se muestran los porcentajes y el rango de
 //    márgenes (js/app.js, window.kmMargenes).
+//  - Stock automático (stock_auto_descuento y stock_auto_desde): si la base descuenta el stock de Cocina
+//    hoy al entregar un pedido. Se enciende y apaga SOLO con la función configurar_stock_auto
+//    (Configuración › Cocina hoy, en js/cocina-hoy.js); acá solo se lee.
 //  Se lee al iniciar sesión y se relee cada 5 minutos (así los demás equipos toman los cambios
 //  sin recargar); si la lectura falla, se usa la última copia o los valores por defecto.
 // =========================================================
@@ -35,7 +38,7 @@
   const TEXTOS = ['nombre', 'telefono', 'direccion', 'mensaje_pie'];
   const COLA = { cola_amarillo_min: COLA_AMARILLO_POR_DEFECTO, cola_rojo_min: COLA_ROJO_POR_DEFECTO, cola_encargo_aviso_min: COLA_AVISO_ENCARGO_POR_DEFECTO };
   const COLUMNAS = TEXTOS.concat(Object.keys(COLA), ['ultimo_respaldo_en', 'turnos_obligatorios', 'pin_acciones',
-    'recargo_leche_alternativa', 'leche_alternativa_insumo_id', 'leche_alternativa_nombre', 'margen_base', 'margen_piso_general', 'margen_techo_general']).join(',');
+    'recargo_leche_alternativa', 'leche_alternativa_insumo_id', 'leche_alternativa_nombre', 'margen_base', 'margen_piso_general', 'margen_techo_general', 'stock_auto_descuento', 'stock_auto_desde']).join(',');
   const RECARGO_LECHE_POR_DEFECTO = 5;
   const NOMBRE_LECHE_POR_DEFECTO = 'Impostor';
   const ACCIONES_CON_PIN = ['anular', 'anular_pago', 'reactivar'];
@@ -70,6 +73,8 @@
     d.margen_base = f && f.margen_base === 'precio' ? 'precio' : 'costo';
     d.margen_piso_general = n(f && f.margen_piso_general);
     d.margen_techo_general = n(f && f.margen_techo_general);
+    d.stock_auto_descuento = !!(f && f.stock_auto_descuento === true);
+    d.stock_auto_desde = f && typeof f.stock_auto_desde === 'string' && !isNaN(Date.parse(f.stock_auto_desde)) ? f.stock_auto_desde : null;
     return d;
   }
   function leerCache() { try { return normalizar(JSON.parse(localStorage.getItem(CLAVE))); } catch (e) { return normalizar(null); } }
@@ -318,6 +323,8 @@
     // ganancia: base de los porcentajes y piso/techo generales (siempre % sobre el costo; null = sin definir)
     margenes: () => ({ base: datos.margen_base, piso: datos.margen_piso_general, techo: datos.margen_techo_general }),
     pinAcciones: () => datos.pin_acciones.slice(),
+    // stock automático de Cocina hoy: { activo, desde (ISO o null) }; lo cambia configurar_stock_auto
+    stockAuto: () => ({ activo: !!datos.stock_auto_descuento, desde: datos.stock_auto_desde }),
     ACCIONES_CON_PIN: ACCIONES_CON_PIN.slice(),
   };
   pintarFormularios();

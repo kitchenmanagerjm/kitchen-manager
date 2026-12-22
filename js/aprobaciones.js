@@ -11,8 +11,8 @@
 //    de préstamos vencidas o que vencen en 5 días (una alerta por préstamo, js/prestamos.js) y
 //    mantenimiento de activos vencido o dentro de 7 días (UNA alerta, js/activos.js); se calculan
 //    con lo que esos módulos ya leyeron al entrar, sin consultas propias. Y lotes de Cocina hoy vencidos
-//    sin retirar o que vencen hoy/mañana, y merma alta de los últimos 7 días (hasta 3 recetas, en UNA
-//    alerta), de js/cocina-hoy.js, que hace sus propias consultas livianas al entrar el administrador,
+//    sin retirar o que vencen hoy/mañana, merma alta de los últimos 7 días (hasta 3 recetas, en UNA
+//    alerta) y lo vendido sin stock registrado en 7 días (UNA alerta, con "Ver"), de js/cocina-hoy.js, que hace sus propias consultas livianas al entrar el administrador,
 //    al abrir la pestaña y tras cada acción de stock.
 //  - Consulta de pendientes: cada 30 s dentro del ciclo de js/actualizar.js, cada 10 s con el panel
 //    abierto y al volver a la app. Una solicitud nueva (de otra persona) suena, vibra y pone "(N) " en
@@ -198,7 +198,7 @@
           lista: mant.slice(0, 10).map(m => `${m.nombre}: ${m.vencido ? `venció el ${fechaCorta(m.fecha)}` : m.hoy ? 'toca hoy' : `toca el ${fechaCorta(m.fecha)}`}`), mas: Math.max(0, mant.length - 10),
           acciones: mant.slice(0, 10).map(m => ({ texto: `Ver activo: ${m.nombre}`, hacer: () => window.kmActivos.abrir(m.id) })) });
       }
-      // Cocina hoy: lotes vencidos sin retirar, que vencen hoy o mañana, y merma alta de la semana (js/cocina-hoy.js)
+      // Cocina hoy: lotes vencidos o por vencer, merma alta de la semana y vendido sin stock registrado (js/cocina-hoy.js)
       if (window.kmCocinaHoy && window.kmCocinaHoy.alertas) window.kmCocinaHoy.alertas().forEach(a => l.push(a));
       diferencias.forEach(d => {
         const dif = Number(d.diferencia);

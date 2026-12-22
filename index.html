@@ -1638,6 +1638,13 @@
         </fieldset>
         <span class="config-negocio-estado" id="avisosEstado" role="status" aria-live="polite"></span>
       </section>
+      <!-- Cocina hoy (solo administrador): stock automático al entregar (función configurar_stock_auto; js/cocina-hoy.js) -->
+      <section class="config-negocio" id="configStockAuto" hidden aria-labelledby="configStockAutoTitulo">
+        <h3 class="config-negocio-titulo" id="configStockAutoTitulo">Cocina hoy</h3>
+        <label class="seguridad-check"><input type="checkbox" id="stockAutoInterruptor" role="switch"> Descontar stock automáticamente al entregar un pedido</label>
+        <p class="field-note" id="stockAutoDesde"></p>
+        <span class="config-negocio-estado" id="stockAutoEstado" role="status" aria-live="polite"></span>
+      </section>
       <div class="form-row">
         <label for="configAlCobrar">Al cobrar en la Caja (en este dispositivo)</label>
         <select id="configAlCobrar"><option value="mostrar">Mostrar la nota</option><option value="preguntar">Preguntar</option><option value="ocultar">No mostrar</option></select>

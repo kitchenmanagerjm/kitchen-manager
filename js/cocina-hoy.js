@@ -8,6 +8,11 @@
 //  Metas y Mermas (solo administrador; permiso "stockAdmin" de js/roles.js; la base igual lo exige).
 //  Mermas: lo que se pierde y cuánto cuesta (función resumen_mermas, solo administrador): el costo
 //  es el de hoy (precios actuales de los insumos); nunca se pide para cajero ni cocina.
+//  Stock automático (negocio_config.stock_auto_descuento): la BASE descuenta los lotes al entregar un
+//  pedido y los devuelve si se anula o deja de estar entregado; la app no hace nada al vender. Acá:
+//  el interruptor en Configuración › Cocina hoy (configurar_stock_auto, solo administrador), la línea
+//  informativa en Hoy y Stock (todos los roles), las etiquetas del historial y el aviso "Vendido sin
+//  stock registrado" (stock_descuentos_pedido con lote nulo, solo administrador).
 //  De las recetas se leen SOLO id, nombre, categoría, porciones, disponible_caja y deleted_at:
 //  nunca márgenes, costos ni precios. Sin refrescos automáticos: "↻ Actualizar" y tras cada acción.
 //  Fechas: el "hoy" de la app (kmApp.hoy, hora de Bolivia). En la consola no se escriben
@@ -38,7 +43,12 @@
   const letras = t => (String(t || '').match(/\p{L}/gu) || []).length;
   const SOLO_ADMIN = ['historial', 'metas', 'mermas'];
   const LUGARES = { vitrina: 'Vitrina', refrigerado: 'Refrigerado', congelado: 'Congelado' };
-  const TIPOS = { produccion: 'Producción', vendido: 'Vendido', consumo: 'Consumo interno', descarte: 'Descarte', ajuste: 'Conteo', a_congelado: 'Pasó a congelado', desde_congelado: 'Descongelado' };
+  const TIPOS = { produccion: 'Producción', vendido: 'Vendido', consumo: 'Consumo interno', descarte: 'Descarte', ajuste: 'Conteo', a_congelado: 'Pasó a congelado', desde_congelado: 'Descongelado', devolucion: 'Devuelto (pedido anulado o no entregado)' };
+  // venta automática de un pedido: "Venta · Pedido #N" (el número viene en el motivo)
+  const tipoTexto = m => (m.tipo === 'vendido' && m.pedido_id ? `Venta · ${m.motivo || 'Pedido'}` : (TIPOS[m.tipo] || m.tipo));
+  const motivoTexto = m => (m.tipo === 'vendido' && m.pedido_id ? '—' : (m.motivo || '—'));
+  const LINEA_AUTO = 'Stock automático: se descuenta al entregar pedidos. «Vendí» sirve para ventas fuera del sistema.';
+  const stockAuto = () => (window.kmNegocio && window.kmNegocio.stockAuto ? window.kmNegocio.stockAuto() : { activo: false, desde: null });
   const MOTIVOS_DESCARTE = ['Vencido', 'Se cayó', 'Mal estado', 'Otro'];
   const toastEl = $('toast');
   let toastTimer = null;
@@ -166,11 +176,13 @@
     </nav>
     <p class="cocina-error" id="cocinaError" role="alert" hidden></p>
     <section class="cocina-subview active" id="cocinaview-hoy">
+      <p class="cocina-auto" data-stock-auto hidden>${LINEA_AUTO}</p>
       <div id="cocinaBannerVencidos"></div>
       <p class="cocina-resumen" id="cocinaResumen" role="status"></p>
       <div class="cocina-tarjetas" id="cocinaTarjetas"></div>
     </section>
     <section class="cocina-subview" id="cocinaview-stock">
+      <p class="cocina-auto" data-stock-auto hidden>${LINEA_AUTO}</p>
       <div class="view-toolbar cocina-stock-toolbar">
         <button type="button" class="btn btn-primary caja-btn-tactil" id="cocinaCierre">Contar al cierre</button>
         <label class="cocina-interruptor"><input type="checkbox" id="cocinaVerAgotados"> Ver agotados de hoy</label>
@@ -178,6 +190,7 @@
       <div id="cocinaStock"></div>
     </section>
     <section class="cocina-subview" id="cocinaview-historial">
+      <div id="cocinaSinStock"></div>
       <div class="view-toolbar cocina-filtros">
         <label>Tipo <select id="cocinaFiltroTipo"><option value="">Todos</option>${Object.entries(TIPOS).map(([k, t]) => `<option value="${k}">${t}</option>`).join('')}</select></label>
         <label>Receta <select id="cocinaFiltroReceta"><option value="">Todas</option></select></label>
@@ -216,6 +229,8 @@
     vista.querySelectorAll(SOLO_ADMIN.map(x => `[data-cocinaview="${x}"]`).join(',')).forEach(b => { b.hidden = !esAdmin(); });
     if (!esAdmin() && SOLO_ADMIN.includes(sub)) cambiarSub('hoy');
     mostrarError();
+    pintarLineaAuto();
+    pintarSinStock();
     pintarHoy();
     pintarStock();
     if (esAdmin()) pintarMetas();
@@ -461,7 +476,16 @@
       aviso('✓ Guardado.');
       await recargarLotes();
     } catch (err) {
+      // el lote pudo cambiar (p. ej. lo descontó la entrega de un pedido): mensaje de la base tal cual
+      // y se releen los lotes para que veas lo que hay ahora
       falla(textoError(err));
+      await recargarLotes();
+      const nuevo = lotes.find(x => x.id === l.id);
+      const info = vAccion.el.querySelector('.cocina-lote-info');
+      if (vAccion.abierta() && accion && accion.lote.id === l.id) {
+        if (nuevo) { accion.lote = nuevo; if (info) info.innerHTML = `${LUGARES[nuevo.ubicacion]} · quedan <b>${cant(nuevo.cantidad)}</b> de ${cant(nuevo.cantidad_inicial)} · ${textoVence(nuevo)}`; }
+        else if (info) info.textContent = 'Este lote ya no está activo.';
+      }
     } finally { ocupado(vAccion, false); }
   });
 
@@ -523,7 +547,7 @@
         const desde = new Date(Date.now() - 30 * 86400000).toISOString();
         const todas = [];
         for (let i = 0; ; i += 1000) {
-          const { data, error } = await conLimite(sb().from('stock_movimientos').select('id,lote_id,receta_id,tipo,cantidad,motivo,user_id,created_at').gte('created_at', desde).order('created_at', { ascending: false }).range(i, i + 999));
+          const { data, error } = await conLimite(sb().from('stock_movimientos').select('id,lote_id,receta_id,tipo,cantidad,motivo,user_id,created_at,pedido_id').gte('created_at', desde).order('created_at', { ascending: false }).range(i, i + 999));
           if (error) throw error;
           todas.push(...(data || []));
           if (!data || data.length < 1000) break;
@@ -552,7 +576,7 @@
         <div class="cocina-descartes-grid"><div><h4>Por receta</h4><ul data-descartes-receta>${filas(porReceta, nombreReceta)}</ul></div><div><h4>Por motivo</h4><ul data-descartes-motivo>${filas(porMotivo, x => x)}</ul></div></div></section>` : '';
     $('cocinaHistorial').innerHTML = lista.length ? `<div class="cocina-tabla-cont"><table class="cocina-tabla">
         <thead><tr><th>Cuándo</th><th>Receta</th><th>Tipo</th><th class="num">Cantidad</th><th>Motivo</th><th>Quién</th></tr></thead>
-        <tbody>${lista.slice(0, mostrarHasta).map(m => `<tr data-tipo="${esc(m.tipo)}"><td data-col="Cuándo">${fechaHora(m.created_at)}</td><td data-col="Receta">${esc(nombreReceta(m.receta_id))}</td><td data-col="Tipo">${esc(TIPOS[m.tipo] || m.tipo)}</td><td data-col="Cantidad" class="num">${num(m.cantidad) > 0 ? '+' : ''}${cant(m.cantidad)}</td><td data-col="Motivo">${esc(m.motivo || '—')}</td><td data-col="Quién">${esc(quien(m.user_id))}</td></tr>`).join('')}</tbody>
+        <tbody>${lista.slice(0, mostrarHasta).map(m => `<tr data-tipo="${esc(m.tipo)}"><td data-col="Cuándo">${fechaHora(m.created_at)}</td><td data-col="Receta">${esc(nombreReceta(m.receta_id))}</td><td data-col="Tipo">${esc(tipoTexto(m))}</td><td data-col="Cantidad" class="num">${num(m.cantidad) > 0 ? '+' : ''}${cant(m.cantidad)}</td><td data-col="Motivo">${esc(motivoTexto(m))}</td><td data-col="Quién">${esc(m.pedido_id && !m.user_id ? 'Automático' : quien(m.user_id))}</td></tr>`).join('')}</tbody>
       </table></div>${lista.length > mostrarHasta ? `<p class="cocina-mas"><button type="button" class="btn btn-ghost caja-btn-tactil" id="cocinaHistMas">Mostrar más (${lista.length - mostrarHasta} más)</button></p>` : ''}`
       : '<p class="empty-state">No hay movimientos con ese filtro en los últimos 30 días.</p>';
   }
@@ -798,9 +822,60 @@
     alerta = { vencidos: lista.filter(l => l.vence < h), porVencer: lista.filter(l => l.vence === h || l.vence === m) };
     if (window.kmAprobaciones && window.kmAprobaciones.calcularAlertas) window.kmAprobaciones.calcularAlertas();
   }
+  // ---------------- vendido sin stock registrado (solo administrador) ----------------
+  // stock_descuentos_pedido de los últimos 7 días con lote nulo, sumado por (pedido, receta): solo
+  // lo que queda con saldo > 0 (las filas negativas cancelan faltantes de un pedido editado o anulado)
+  let sinStock = []; // [{ pedido_id, numero, receta_id, nombre, unidades }]
+  async function revisarSinStock() {
+    if (!esAdmin()) { sinStock = []; return; }
+    try {
+      const desde = new Date(Date.now() - 7 * 86400000).toISOString();
+      const { data, error } = await conLimite(sb().from('stock_descuentos_pedido').select('pedido_id,receta_id,cantidad,created_at').is('lote_id', null).gte('created_at', desde));
+      if (error) throw error;
+      const suma = new Map();
+      (data || []).forEach(f => { const k = f.pedido_id + '|' + f.receta_id; suma.set(k, (suma.get(k) || 0) + num(f.cantidad)); });
+      const con = [...suma.entries()].map(([k, u]) => { const [pedido_id, receta_id] = k.split('|'); return { pedido_id, receta_id, unidades: Math.round(u * 100) / 100 }; }).filter(x => x.unidades > 0);
+      const numeros = new Map(), nombres = new Map();
+      if (con.length) {
+        const ped = [...new Set(con.map(x => x.pedido_id))];
+        const faltan = [...new Set(con.map(x => x.receta_id))].filter(id => !recetas.some(r => r.id === id) && !nombresSueltos.has(id));
+        const [rp, rr] = await Promise.all([
+          conLimite(sb().from('pedidos').select('id,numero_pedido').in('id', ped)),
+          faltan.length ? conLimite(sb().from('recetas').select('id,nombre').in('id', faltan)) : Promise.resolve({ data: [] }),
+        ]);
+        if (!rp.error) (rp.data || []).forEach(p => numeros.set(p.id, p.numero_pedido));
+        if (!rr.error) (rr.data || []).forEach(r => nombres.set(r.id, r.nombre));
+      }
+      sinStock = con.map(x => ({ ...x, numero: numeros.get(x.pedido_id) ?? null, nombre: nombres.get(x.receta_id) || nombreReceta(x.receta_id) }))
+        .sort((a, b) => (b.numero ?? 0) - (a.numero ?? 0) || a.nombre.localeCompare(b.nombre));
+    } catch (err) { /* sin conexión: se mantiene lo último */ }
+    pintarSinStock();
+    if (window.kmAprobaciones && window.kmAprobaciones.calcularAlertas) window.kmAprobaciones.calcularAlertas();
+  }
+  const resumenSinStock = () => ({ unidades: Math.round(sinStock.reduce((a, x) => a + x.unidades, 0) * 100) / 100, pedidos: new Set(sinStock.map(x => x.pedido_id)).size });
+  function pintarSinStock() {
+    const cont = $('cocinaSinStock');
+    if (!cont) return;
+    if (!esAdmin() || !sinStock.length) { cont.innerHTML = ''; cont.dataset.html = ''; return; }
+    const r = resumenSinStock();
+    const html = `<section class="cocina-sin-stock" id="cocinaSinStockTarjeta" tabindex="-1" aria-labelledby="cocinaSinStockTit">
+        <h3 id="cocinaSinStockTit">⚠ Vendido sin stock registrado: ${cant(r.unidades)} ${r.unidades === 1 ? 'unidad' : 'unidades'} en ${r.pedidos} ${r.pedidos === 1 ? 'pedido' : 'pedidos'} (últimos 7 días)</h3>
+        <ul>${sinStock.map(x => `<li data-sin-stock="${esc(x.pedido_id)}|${esc(x.receta_id)}"><span>${esc(x.nombre)}</span><b>${cant(x.unidades)}</b><small>${x.numero !== null ? `Pedido #${esc(x.numero)}` : 'Pedido'}</small></li>`).join('')}</ul>
+        <p class="field-note">Pasa cuando se entrega algo y nadie registró la producción. Registra la producción o corrige el conteo para que el stock cuadre.</p>
+      </section>`;
+    // si no cambió, no se redibuja (así no se pierde el foco que deja "Ver")
+    if (cont.dataset.html !== html) { cont.innerHTML = html; cont.dataset.html = html; }
+  }
+  function verSinStock() {
+    abrir('historial');
+    const t = $('cocinaSinStockTarjeta');
+    if (t) { t.scrollIntoView({ block: 'start' }); t.focus({ preventScroll: true }); }
+  }
+
   async function revisarAlertas(conLeido) {
-    if (!esAdmin()) { alerta = { vencidos: [], porVencer: [] }; mermaAlta = []; return; }
+    if (!esAdmin()) { alerta = { vencidos: [], porVencer: [] }; mermaAlta = []; sinStock = []; return; }
     revisarMermaSemana();
+    revisarSinStock();
     if (conLeido && cargado) { calcularDesde(lotes); return; }
     try {
       const { data, error } = await conLimite(sb().from('stock_lotes').select('id,receta_id,ubicacion,vence').eq('estado', 'activo').lte('vence', sumarDias(hoy(), 1)));
@@ -825,9 +900,67 @@
       r.push({ id: 'merma-alta', icono: '📉', texto: `Merma alta esta semana: ${mermaAlta.map(f => `${f.nombre} (${pctTexto(pctMerma(f))})`).join(', ')}.`,
         acciones: [{ texto: 'Ver mermas', hacer: () => abrirMermas(h7, h) }] });
     }
+    if (sinStock.length) {
+      const t = resumenSinStock();
+      r.push({ id: 'sin-stock', icono: '🥐', texto: `Se vendió sin stock registrado: ${cant(t.unidades)} ${t.unidades === 1 ? 'unidad' : 'unidades'} en ${t.pedidos} ${t.pedidos === 1 ? 'pedido' : 'pedidos'} (últimos 7 días).`,
+        lista: sinStock.slice(0, 10).map(x => `${x.nombre}: ${cant(x.unidades)} · ${x.numero !== null ? `Pedido #${x.numero}` : 'Pedido'}`), mas: Math.max(0, sinStock.length - 10),
+        acciones: [{ texto: 'Ver', hacer: verSinStock }] });
+    }
     if (p.length) r.push({ id: 'stock-por-vencer', icono: '🥐', texto: `${p.length === 1 ? '1 lote vence' : `${p.length} lotes vencen`} hoy o mañana.`, lista: p.slice(0, 10).map(linea), mas: Math.max(0, p.length - 10), acciones: [ir] });
     return r;
   }
+
+  // ---------------- stock automático: línea informativa (todos) y Configuración › Cocina hoy (admin) ----------------
+  function pintarLineaAuto() {
+    const on = conSesion() && stockAuto().activo;
+    vista.querySelectorAll('[data-stock-auto]').forEach(p => { p.hidden = !on; });
+  }
+  const FECHA_HORA = new Intl.DateTimeFormat('es-BO', { timeZone: 'America/La_Paz', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+  const TEXTO_ENCENDER = 'Desde ahora, cada vez que un pedido se marque como entregado, el stock de vitrina se descontará solo (primero el lote que vence antes). Solo cuentan los pedidos creados desde este momento y solo los productos con meta en Cocina hoy › Metas. Si no hay stock registrado, la venta sigue igual y te avisamos. Si anulas un pedido o lo pasas a no entregado, el stock vuelve.';
+  const TEXTO_APAGAR = 'Los pedidos nuevos dejan de descontar. Los ya descontados siguen igual.';
+  function pintarConfigStock() {
+    const sec = $('configStockAuto');
+    if (!sec) return;
+    sec.hidden = !esAdmin();
+    if (!esAdmin()) return;
+    const e = stockAuto();
+    $('stockAutoInterruptor').checked = e.activo;
+    $('stockAutoDesde').textContent = e.activo && e.desde ? `Activo desde: ${FECHA_HORA.format(new Date(e.desde))}` : '';
+  }
+  const estadoConfig = (t, tipo) => { const el = $('stockAutoEstado'); if (el) { el.textContent = t || ''; el.className = 'config-negocio-estado' + (tipo ? ' ' + tipo : ''); } };
+  const vStockAuto = window.kmVentanas.crear('stockAutoConfirmar', 'Stock automático', '<p id="stockAutoTexto" class="stock-auto-texto"></p><p class="cocina-estado" id="stockAutoConfEstado" role="alert"></p>',
+    '<button type="button" class="btn btn-ghost caja-btn-tactil" data-ventana-cerrar>Cancelar</button><button type="button" class="btn btn-primary caja-btn-tactil" id="stockAutoSi">Encender</button>',
+    { clase: 'cocina-ventana', sinCerrarFuera: true });
+  let quiereActivo = null;
+  if ($('stockAutoInterruptor')) {
+    $('stockAutoInterruptor').addEventListener('change', e => {
+      if (!esAdmin()) return;
+      quiereActivo = e.target.checked;
+      e.target.checked = stockAuto().activo; // cambia solo si confirmas y la base lo acepta
+      $('stockAutoConfirmarTitulo').textContent = quiereActivo ? 'Encender el stock automático' : 'Apagar el stock automático';
+      $('stockAutoTexto').textContent = quiereActivo ? TEXTO_ENCENDER : TEXTO_APAGAR;
+      $('stockAutoSi').textContent = quiereActivo ? 'Encender' : 'Apagar';
+      estado('stockAutoConfEstado', '');
+      estadoConfig('');
+      vStockAuto.abrir();
+    });
+    $('stockAutoSi').addEventListener('click', async () => {
+      if (!esAdmin() || quiereActivo === null) return;
+      ocupado(vStockAuto, true);
+      estado('stockAutoConfEstado', 'Guardando…');
+      try {
+        await rpc('configurar_stock_auto', { p_activo: quiereActivo });
+        if (window.kmNegocio) await window.kmNegocio.cargar(); // el estado real (y "desde") lo da la base
+        vStockAuto.cerrar();
+        pintarConfigStock();
+        estadoConfig(quiereActivo ? '✓ Encendido: los pedidos entregados descuentan el stock.' : `✓ Apagado. ${TEXTO_APAGAR}`, 'ok');
+      } catch (err) {
+        estado('stockAutoConfEstado', textoError(err), 'error');
+      } finally { ocupado(vStockAuto, false); }
+    });
+  }
+  if ($('btnConfiguracion')) $('btnConfiguracion').addEventListener('click', () => { estadoConfig(''); pintarConfigStock(); if (esAdmin() && window.kmNegocio) window.kmNegocio.cargar(); });
+  document.addEventListener('km:negocio', () => { pintarConfigStock(); pintarLineaAuto(); });
 
   // ---------------- arranque ----------------
   const tab = document.querySelector('.tab-btn[data-view="cocinahoy"]');
@@ -838,15 +971,16 @@
   if (tab) tab.addEventListener('click', () => { if (conSesion()) { pintar(); cargar(); } });
   document.addEventListener('km:rol', () => {
     recetas = []; nombresSueltos = new Map(); config = new Map(); lotes = []; agotadosHoy = []; movimientos = []; cargado = false; errorCarga = '';
-    alerta = { vencidos: [], porVencer: [] }; mermaAlta = [];
+    alerta = { vencidos: [], porVencer: [] }; mermaAlta = []; sinStock = [];
     mermas = { clave: '', filas: [], error: '', desde: '', hasta: '' }; $('mermasPeriodo').value = 'mes'; $('mermasCuerpo').innerHTML = '';
-    [vProduje, vAccion, vCierre, vMerma].forEach(v => v.cerrar());
+    [vProduje, vAccion, vCierre, vMerma, vStockAuto].forEach(v => v.cerrar());
     cambiarSub('hoy');
     pintar();
+    pintarConfigStock();
     if (esAdmin()) revisarAlertas(false);
     if (vista.classList.contains('active') && conSesion()) cargar();
   });
 
-  window.kmCocinaHoy = { cargar, abrir, alertas: alertasCampana, abrirMermas, leerMermas: (d, h) => (esAdmin() ? leerMermas(d, h) : Promise.resolve([])) };
+  window.kmCocinaHoy = { cargar, abrir, alertas: alertasCampana, abrirMermas, verSinStock, leerMermas: (d, h) => (esAdmin() ? leerMermas(d, h) : Promise.resolve([])) };
   pintar();
 })();
