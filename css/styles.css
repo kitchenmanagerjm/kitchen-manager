@@ -1049,6 +1049,10 @@ body:not([data-rol="administrador"]) #subtabsFinanzas [data-subview="prestamos"]
 body:not([data-rol="administrador"]) #prestamosModalForm,
 body:not([data-rol="administrador"]) #prestamosModalDetalle,
 body:not([data-rol="administrador"]) #prestamosModalPapelera,
+body:not([data-rol="administrador"]) #subtabsCocina [data-cocinaview="historial"],
+body:not([data-rol="administrador"]) #subtabsCocina [data-cocinaview="metas"],
+body:not([data-rol="administrador"]) #cocinaview-historial,
+body:not([data-rol="administrador"]) #cocinaview-metas,
 body:not([data-rol="administrador"]) .prod-modal{display:none!important}
 /* reactivar un pedido anulado: solo el administrador */
 body:not([data-rol="administrador"]) [data-reactivar-pedido]{display:none!important}
@@ -2302,4 +2306,120 @@ body.modo-tablet .caja-leche-btn,body.modo-tablet .caja-leche-una{min-height:44p
   .informe-tabla .num{text-align:left;white-space:normal;overflow-wrap:anywhere}
   .informe-tabla td[data-et]::before{content:attr(data-et);display:block;font-size:11px;text-transform:uppercase;color:var(--text-muted);font-weight:600}
   .informe-total,.informe-grupo{background:var(--surface-alt)}
+}
+
+/* =========================================================
+   COCINA HOY (js/cocina-hoy.js; todos los roles, sin costos)
+   Botones grandes para usar de pie con una mano; colores de vencimiento: vencido rojo, hoy
+   naranja, mañana amarillo. Claro y oscuro con las variables del tema.
+   ========================================================= */
+:root{--cocina-naranja:#c25a00;--cocina-naranja-soft:#fde8d4}
+@media (prefers-color-scheme: dark){:root{--cocina-naranja:#f0a050;--cocina-naranja-soft:#3a2810}}
+:root[data-theme="light"]{--cocina-naranja:#c25a00;--cocina-naranja-soft:#fde8d4}
+:root[data-theme="dark"]{--cocina-naranja:#f0a050;--cocina-naranja-soft:#3a2810}
+.cocina-subview{display:none}
+.cocina-subview.active{display:block}
+#subtabsCocina .subtab-btn{min-height:44px;font-size:15px}
+.cocina-error{margin:0 0 12px;padding:10px 12px;border-radius:10px;background:var(--bad-soft);color:var(--bad);font-weight:600}
+.cocina-error[hidden]{display:none}
+.cocina-banner{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:0 0 12px;padding:12px 14px;border-radius:12px;border:1px solid var(--bad);background:var(--bad-soft);color:var(--bad);font-weight:700;font-size:15px}
+.cocina-banner .btn{margin-left:auto}
+.cocina-resumen{margin:0 0 14px;font-size:17px}
+.cocina-resumen b{font-size:22px;color:var(--accent)}
+.cocina-tarjetas{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px}
+.cocina-tarjeta{display:flex;flex-direction:column;gap:8px;padding:14px;border-radius:12px;border:1px solid var(--border);background:var(--surface);box-shadow:var(--shadow)}
+.cocina-tarjeta h3{margin:0;font-size:17px;overflow-wrap:anywhere}
+.cocina-cifras{display:flex;flex-wrap:wrap;gap:6px 16px;margin:0}
+.cocina-cifras div{display:flex;flex-direction:column}
+.cocina-cifras dt{font-size:12px;color:var(--text-muted)}
+.cocina-cifras dd{margin:0;font-size:16px;font-weight:700;font-variant-numeric:tabular-nums}
+.cocina-falta{margin:0;font-size:18px;color:var(--bad)}
+.cocina-falta b{font-size:30px;font-variant-numeric:tabular-nums}
+.cocina-falta.ok{color:var(--good);font-size:22px;font-weight:700}
+.cocina-tarjeta.listo{border-color:var(--good)}
+.cocina-btn-grande{min-height:56px;font-size:17px;justify-content:center;margin-top:auto}
+.cocina-stock-toolbar{align-items:center}
+.cocina-interruptor{display:inline-flex;align-items:center;gap:8px;min-height:44px;font-size:14.5px;cursor:pointer}
+.cocina-interruptor input{width:22px;height:22px}
+.cocina-lugar{margin:0 0 18px}
+.cocina-lugar h3{margin:0 0 8px;font-size:16px}
+.cocina-lugar h3 small{font-weight:400;color:var(--text-muted)}
+.cocina-lotes{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:10px}
+.cocina-lote{display:flex;flex-direction:column;gap:6px;padding:12px;border-radius:12px;border:1px solid var(--border);border-left-width:6px;background:var(--surface)}
+.cocina-lote-cab{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.cocina-lote h4{margin:0;font-size:15.5px;overflow-wrap:anywhere}
+.cocina-lote-cant{white-space:nowrap;color:var(--text-muted);font-variant-numeric:tabular-nums}
+.cocina-lote-cant b{font-size:20px;color:var(--text)}
+.cocina-lote-fechas{margin:0;font-size:13px;color:var(--text-muted)}
+.cocina-vence{font-weight:700}
+.cocina-lote.vence-vencido{border-color:var(--bad);background:var(--bad-soft)}
+.cocina-lote.vence-vencido .cocina-vence{color:var(--bad)}
+.cocina-lote.vence-hoy{border-color:var(--cocina-naranja);background:var(--cocina-naranja-soft)}
+.cocina-lote.vence-hoy .cocina-vence{color:var(--cocina-naranja)}
+.cocina-lote.vence-manana{border-color:var(--warn);background:var(--warn-soft)}
+.cocina-lote.vence-manana .cocina-vence{color:var(--warn)}
+.cocina-lote.agotado{opacity:.6;border-style:dashed}
+.cocina-acciones{display:grid;grid-template-columns:repeat(auto-fill,minmax(88px,1fr));gap:6px}
+.cocina-acciones .btn{justify-content:center;min-height:48px}
+.cocina-btn-descartar{color:var(--bad);border-color:var(--bad)}
+/* ventanas */
+.cocina-ventana .caja-modal-cuerpo{display:flex;flex-direction:column;gap:10px}
+.cocina-campo{display:flex;flex-direction:column;gap:4px;font-size:13.5px;font-weight:600;color:var(--text-muted)}
+.cocina-campo[hidden]{display:none}
+.cocina-campo .caja-input{min-height:48px;font-size:18px}
+.cocina-cantidad{font-variant-numeric:tabular-nums}
+.cocina-rapidos{display:flex;flex-wrap:wrap;gap:6px}
+.cocina-rapidos .btn{flex:1 1 64px;justify-content:center;min-height:48px;font-size:16px}
+.cocina-lugares{display:flex;flex-wrap:wrap;gap:6px;margin:0;padding:0;border:0}
+.cocina-lugares legend{padding:0 0 4px;font-size:13.5px;font-weight:600;color:var(--text-muted)}
+.cocina-opcion{display:inline-flex;align-items:center;gap:8px;min-height:48px;padding:0 14px;border:1px solid var(--border);border-radius:10px;background:var(--surface);cursor:pointer;font-size:15px;flex:1 1 auto}
+.cocina-opcion input{width:20px;height:20px}
+.cocina-opcion:has(input:checked){border-color:var(--accent);background:var(--accent-soft)}
+.cocina-lote-info{margin:0;font-size:14px}
+.cocina-estado{margin:0;font-size:14px;min-height:1em}
+.cocina-estado:empty{display:none}
+.cocina-estado.error{color:var(--bad);font-weight:600}
+.cocina-estado.ok{color:var(--good);font-weight:600}
+.cocina-estado.aviso{color:var(--warn);font-weight:600}
+.cocina-cierre-fila{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 10px;border:1px solid var(--border);border-left-width:6px;border-radius:10px;margin:0 0 6px}
+.cocina-cierre-fila span{display:flex;flex-direction:column;min-width:0}
+.cocina-cierre-fila small{color:var(--text-muted);font-size:12.5px}
+.cocina-cierre-fila input{width:110px;min-height:48px;font-size:18px;text-align:right;flex:0 0 auto}
+.cocina-cierre-fila.vence-vencido{border-color:var(--bad)}
+.cocina-cierre-fila.vence-hoy{border-color:var(--cocina-naranja)}
+.cocina-cierre-fila.vence-manana{border-color:var(--warn)}
+.caja-input.invalido{border-color:var(--bad);box-shadow:0 0 0 2px var(--bad-soft)}
+/* historial y metas (administrador): tablas que pasan a tarjetas en pantallas angostas */
+.cocina-filtros{align-items:flex-end}
+.cocina-filtros label{display:flex;flex-direction:column;gap:4px;font-size:13px;font-weight:600;color:var(--text-muted)}
+.cocina-filtros select{min-height:44px;padding:4px 10px;border:1px solid var(--border);border-radius:8px;background:var(--surface);color:var(--text);font-size:14px}
+.cocina-descartes{margin:0 0 14px;padding:12px 14px;border:1px solid var(--border);border-radius:12px;background:var(--surface)}
+.cocina-descartes h3{margin:0 0 8px;font-size:15px}
+.cocina-descartes h4{margin:0 0 4px;font-size:13px;color:var(--text-muted)}
+.cocina-descartes-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
+.cocina-descartes ul{list-style:none;margin:0;padding:0}
+.cocina-descartes li{display:flex;justify-content:space-between;gap:10px;padding:3px 0;border-bottom:1px solid var(--border)}
+.cocina-tabla-cont{container-type:inline-size}
+.cocina-tabla{width:100%;border-collapse:collapse;font-size:14px}
+.cocina-tabla th{text-align:left;font-size:12px;color:var(--text-muted);padding:6px 8px;border-bottom:1px solid var(--border)}
+.cocina-tabla td{padding:6px 8px;border-bottom:1px solid var(--border);vertical-align:middle}
+.cocina-tabla .num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.cocina-tabla td small{display:block;color:var(--text-muted);font-size:12px}
+.cocina-metas input{width:100px;min-height:44px;text-align:right;font-size:16px}
+.cocina-metas tr.sin-config td{background:var(--warn-soft)}
+.cocina-chip{display:inline-block;padding:1px 8px;border-radius:999px;background:var(--warn);color:var(--surface);font-size:11.5px;font-weight:700;vertical-align:middle}
+.cocina-mas{text-align:center}
+@container (max-width:600px){
+  .cocina-tabla thead{display:none}
+  .cocina-tabla,.cocina-tabla tbody,.cocina-tabla tr,.cocina-tabla td{display:block;width:100%}
+  .cocina-tabla tr{padding:8px 0;border-bottom:1px solid var(--border)}
+  .cocina-tabla td{border:0;padding:3px 4px;display:flex;justify-content:space-between;align-items:center;gap:10px;text-align:left}
+  .cocina-tabla td::before{content:attr(data-col);font-size:12px;color:var(--text-muted);font-weight:600}
+  .cocina-tabla td[data-col="Receta"]{display:block}
+  .cocina-tabla td[data-col="Receta"]::before{content:none}
+  .cocina-tabla .num{text-align:right}
+}
+@media (max-width:640px){
+  .cocina-tarjetas,.cocina-lotes{grid-template-columns:1fr}
+  .cocina-banner .btn{margin-left:0;width:100%;justify-content:center}
 }

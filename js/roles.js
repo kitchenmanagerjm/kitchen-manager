@@ -11,9 +11,9 @@
 
   // qué pestañas ve cada rol (el orden en pantalla vive en ORDEN_PESTANAS de js/pestanas.js)
   const PESTANAS = {
-    administrador: ['caja', 'pedidos', 'calendario', 'clientes', 'insumos', 'recetas', 'compras', 'finanzas', 'produccion', 'activos', 'usuarios', 'actividad'],
-    cajero: ['caja', 'pedidos', 'calendario', 'clientes'],
-    cocina: ['pedidos', 'calendario', 'recetas'],
+    administrador: ['caja', 'pedidos', 'cocinahoy', 'calendario', 'clientes', 'insumos', 'recetas', 'compras', 'finanzas', 'produccion', 'activos', 'usuarios', 'actividad'],
+    cajero: ['caja', 'pedidos', 'cocinahoy', 'calendario', 'clientes'],
+    cocina: ['pedidos', 'cocinahoy', 'calendario', 'recetas'],
   };
   const ETIQUETAS = { administrador: 'Administrador', cajero: 'Cajero', cocina: 'Cocina', cajero_cocina: 'Cajero y cocina' };
 
@@ -24,9 +24,10 @@
   //  verReceta (vista de solo lectura de cómo se prepara, sin montos) · eliminar (enviar a la
   //  papelera) · eliminarDefinitivo · turno (ver, abrir y cerrar el turno de caja) · turnosAdmin
   //  (historial de turnos, cierre forzado y Configuración › Seguridad de caja) · alertas (campana 🔔:
-  //  aprobaciones remotas y alertas; Configuración › Mis avisos)
+  //  aprobaciones remotas y alertas; Configuración › Mis avisos) · stockAdmin (Cocina hoy › Historial y
+  //  Metas; las demás sub-pestañas de Cocina hoy las usan todos los roles)
   const PERMISOS = {
-    administrador: ['cobrar', 'anular', 'reactivar', 'preparar', 'entregar', 'verMontos', 'verCostos', 'leerPreciosDeCompra', 'verReceta', 'eliminar', 'eliminarDefinitivo', 'turno', 'turnosAdmin', 'alertas'],
+    administrador: ['cobrar', 'anular', 'reactivar', 'preparar', 'entregar', 'verMontos', 'verCostos', 'leerPreciosDeCompra', 'verReceta', 'eliminar', 'eliminarDefinitivo', 'turno', 'turnosAdmin', 'alertas', 'stockAdmin'],
     cajero: ['cobrar', 'anular', 'preparar', 'entregar', 'verMontos', 'turno'],
     cocina: ['preparar', 'verReceta'],
   };
@@ -34,7 +35,7 @@
   // nada de administrador ni de costos
   const union = (...listas) => [...new Set([].concat(...listas))];
   const PESTANAS_SOLO_ADMIN = ['insumos', 'compras', 'finanzas', 'produccion', 'activos', 'usuarios', 'actividad'];
-  const PERMISOS_SOLO_ADMIN = ['reactivar', 'eliminar', 'eliminarDefinitivo', 'turnosAdmin', 'alertas'];
+  const PERMISOS_SOLO_ADMIN = ['reactivar', 'eliminar', 'eliminarDefinitivo', 'turnosAdmin', 'alertas', 'stockAdmin'];
   const PERMISOS_DE_COSTO = ['verCostos', 'leerPreciosDeCompra'];
   PESTANAS.cajero_cocina = union(PESTANAS.cajero, PESTANAS.cocina).filter(v => !PESTANAS_SOLO_ADMIN.includes(v));
   PERMISOS.cajero_cocina = union(PERMISOS.cajero, PERMISOS.cocina).filter(p => !PERMISOS_SOLO_ADMIN.includes(p) && !PERMISOS_DE_COSTO.includes(p));
