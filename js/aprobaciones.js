@@ -7,7 +7,10 @@
 //  - Alertas calculadas en pantalla, sin tabla nueva: respaldo pendiente, turno abierto hace más de
 //    12 horas, diferencias de caja en turnos cerrados de los últimos 7 días y recetas fuera de su
 //    rango de ganancia (piso/techo; también con leche alternativa). Las de ganancia van juntas en UNA
-//    alerta (cuenta 1 en el número), con hasta 10 recetas a la vista y "y N más".
+//    alerta (cuenta 1 en el número), con hasta 10 recetas a la vista y "y N más". También: cuotas
+//    de préstamos vencidas o que vencen en 5 días (una alerta por préstamo, js/prestamos.js) y
+//    mantenimiento de activos vencido o dentro de 7 días (UNA alerta, js/activos.js); se calculan
+//    con lo que esos módulos ya leyeron al entrar, sin consultas propias.
 //  - Consulta de pendientes: cada 30 s dentro del ciclo de js/actualizar.js, cada 10 s con el panel
 //    abierto y al volver a la app. Una solicitud nueva (de otra persona) suena, vibra y pone "(N) " en
 //    el título, una sola vez; nada de eso si el administrador apagó "Avisarme…" (Configuración ›
@@ -170,6 +173,27 @@
         l.push({ id: 'margenes', icono: '📊', texto: `${fuera.length === 1 ? '1 receta está' : `${fuera.length} recetas están`} fuera de su rango de ganancia.`,
           lista: fuera.slice(0, 10).map(linea), mas: Math.max(0, fuera.length - 10),
           acciones: fuera.slice(0, 10).map(f => ({ texto: `Ver receta: ${f.nombre}`, hacer: () => window.kmApp.abrirReceta(f.id) })) });
+      }
+      // cuotas de préstamos vencidas o que vencen en 5 días: una alerta por préstamo (js/prestamos.js)
+      const fechaCorta = f => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(f || '')); return m ? `${m[3]}/${m[2]}/${m[1]}` : '—'; };
+      const hoyLP = window.kmDepreciacion ? window.kmDepreciacion.hoyLaPaz() : '';
+      const cuotasAlerta = window.kmPrestamos && window.kmPrestamos.cuotasPorVencer ? window.kmPrestamos.cuotasPorVencer() : [];
+      cuotasAlerta.forEach(p => {
+        const partes = [];
+        if (p.vencidas.length) partes.push(`${p.vencidas.length === 1 ? '1 cuota vencida' : `${p.vencidas.length} cuotas vencidas`}`);
+        if (p.proximas.length) partes.push(`${p.proximas.length === 1 ? '1 cuota vence' : `${p.proximas.length} cuotas vencen`} en los próximos 5 días`);
+        const linea = (c, vencida) => `Cuota ${c.numero}: ${money(c.total)} · ${vencida ? `venció el ${fechaCorta(c.vencimiento)}` : c.vencimiento === hoyLP ? 'vence hoy' : `vence el ${fechaCorta(c.vencimiento)}`}`;
+        const lista = p.vencidas.map(c => linea(c, true)).concat(p.proximas.map(c => linea(c, false)));
+        l.push({ id: 'prestamo-' + p.id, icono: '💳', texto: `Préstamo de ${p.acreedor}: ${partes.join(' y ')} (${money(p.monto)}).`,
+          lista: lista.slice(0, 10), mas: Math.max(0, lista.length - 10),
+          acciones: [{ texto: 'Ver préstamo', hacer: () => window.kmPrestamos.abrir(p.id) }] });
+      });
+      // mantenimiento próximo (7 días) o vencido de activos en uso o fuera de uso: UNA alerta (js/activos.js)
+      const mant = window.kmActivos && window.kmActivos.mantenimientosPorVencer ? window.kmActivos.mantenimientosPorVencer() : [];
+      if (mant.length) {
+        l.push({ id: 'mantenimiento', icono: '🔧', texto: `${mant.length === 1 ? '1 equipo tiene' : `${mant.length} equipos tienen`} el mantenimiento vencido o dentro de 7 días.`,
+          lista: mant.slice(0, 10).map(m => `${m.nombre}: ${m.vencido ? `venció el ${fechaCorta(m.fecha)}` : m.hoy ? 'toca hoy' : `toca el ${fechaCorta(m.fecha)}`}`), mas: Math.max(0, mant.length - 10),
+          acciones: mant.slice(0, 10).map(m => ({ texto: `Ver activo: ${m.nombre}`, hacer: () => window.kmActivos.abrir(m.id) })) });
       }
       diferencias.forEach(d => {
         const dif = Number(d.diferencia);

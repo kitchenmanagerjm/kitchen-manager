@@ -28,6 +28,13 @@
     // leche alternativa (la base pone el recargo y rechaza lo que no corresponde)
     [/esta receta no admite leche alternativa/i, 'Esta receta no admite la leche alternativa: quítala de esa línea.'],
     [/la leche alternativa no est[aá] configurada/i, 'La leche alternativa no está configurada (Configuración › Leche alternativa).'],
+    // préstamos y mantenimiento de activos (js/prestamos.js y js/activos.js)
+    [/la cuota ya est[aá] pagada/i, 'Esta cuota ya está pagada.'],
+    [/la cuota no est[aá] pagada/i, 'Esta cuota no está pagada: no hay pago que deshacer.'],
+    [/la suma del capital/i, 'El capital de las cuotas no suma el monto financiado (se acepta hasta Bs 1 de diferencia). Corrige el plan antes de guardar.'],
+    [/la cuota es menor que el inter[eé]s/i, 'La cuota fija es menor que el interés del primer mes: con esa cuota la deuda nunca baja. Sube la cuota o déjala vacía.'],
+    [/datos del pr[eé]stamo incompletos/i, 'Completa el monto, la cantidad de cuotas y el primer vencimiento.'],
+    [/no tienes permiso para hacer esto/i, 'No tienes permiso para hacer esto'],
   ];
   window.kmTextoError = err => {
     const t = textoDe(err);

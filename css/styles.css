@@ -1041,6 +1041,11 @@ body:not([data-rol="administrador"]) #view-activos,
 body:not([data-rol="administrador"]) #activosModalForm,
 body:not([data-rol="administrador"]) #activosModalDetalle,
 body:not([data-rol="administrador"]) #activosModalPapelera,
+body:not([data-rol="administrador"]) #subview-prestamos,
+body:not([data-rol="administrador"]) #subtabsFinanzas [data-subview="prestamos"],
+body:not([data-rol="administrador"]) #prestamosModalForm,
+body:not([data-rol="administrador"]) #prestamosModalDetalle,
+body:not([data-rol="administrador"]) #prestamosModalPapelera,
 body:not([data-rol="administrador"]) .prod-modal{display:none!important}
 /* reactivar un pedido anulado: solo el administrador */
 body:not([data-rol="administrador"]) [data-reactivar-pedido]{display:none!important}
@@ -2110,6 +2115,14 @@ body.modo-tablet .btn-campana:not([hidden]){display:inline-flex;align-items:cent
 .activos-estado.totalmente{background:var(--info-soft);color:var(--info)}
 .activos-estado.dado_de_baja{background:var(--surface-alt);color:var(--text-muted)}
 .activos-estado.vendido{background:var(--warn-soft);color:var(--warn)}
+.activos-estado.fuera_de_uso{background:var(--accent-soft);color:var(--text)}
+.activos-motivo{display:block;margin-top:3px;font-size:12px;color:var(--text-muted);overflow-wrap:anywhere;white-space:normal}
+.activos-estado-linea{margin:0 0 6px}
+.activos-motivo-detalle{margin:0 0 8px;overflow-wrap:break-word}
+.activos-tarjeta small{font-size:12px;color:var(--text-muted);overflow-wrap:break-word}
+.activos-tarjeta-fuera{border-color:var(--accent)}
+.activos-mant-lista{margin:8px 0 0}
+.activos-mant p{margin:0 0 6px}
 /* angosta (celular, tablet vertical o Tamaño grande): tarjetas en vez de tabla */
 @container (max-width:760px){
   .activos-tabla thead{display:none}
@@ -2134,6 +2147,7 @@ body.modo-tablet .btn-campana:not([hidden]){display:inline-flex;align-items:cent
 .activos-anual th{text-align:left;font-size:12px;color:var(--text-muted);padding:4px 6px;border-bottom:1px solid var(--border)}
 .activos-anual th.num,.activos-anual td.num{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
 .activos-anual td{padding:4px 6px;border-bottom:1px solid var(--border)}
+.activos-anual th.num{white-space:normal} /* los títulos se parten en el celular; los montos no */
 .activos-acciones{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0 0}
 .activos-acciones .btn{flex:1 1 160px;min-height:44px;justify-content:center}
 .activos-peligro{color:var(--bad)}
@@ -2171,3 +2185,59 @@ body.modo-tablet .caja-leche-btn,body.modo-tablet .caja-leche-una{min-height:44p
 .alerta-mas{margin:0 0 8px;color:var(--text-muted);font-weight:700}
 .field-note.aviso-fuerte{color:var(--bad);font-weight:700}
 
+/* =========================================================
+   PRÉSTAMOS Y CUOTAS (Finanzas › Préstamos y cuotas; js/prestamos.js, solo administrador)
+   ========================================================= */
+.solo-lectores{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+.prestamos-toolbar{flex-wrap:wrap;gap:8px;align-items:flex-end}
+.prestamos-toolbar .btn{min-height:40px}
+.prestamos-filtro{display:flex;flex-direction:column;gap:4px;font-size:13px;font-weight:600;color:var(--text-muted)}
+.prestamos-filtro select{min-height:40px;padding:4px 10px;border:1px solid var(--border);border-radius:8px;background:var(--surface);color:var(--text);font-size:14px}
+.prestamos-nota{margin:0 0 12px}
+.prestamos-tarjeta-vencida{border-color:var(--bad)}
+.prestamos-tarjeta-vencida b{color:var(--bad)}
+.prestamos-meses{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin:0 0 14px}
+.prestamos-mes{display:flex;flex-direction:column;gap:2px;padding:8px 10px;border-radius:10px;border:1px solid var(--border);background:var(--surface)}
+.prestamos-mes span{font-size:12px;color:var(--text-muted);text-transform:capitalize}
+.prestamos-mes b{font-variant-numeric:tabular-nums;white-space:nowrap}
+#prestamosLista{container-type:inline-size}
+.prestamos-tabla .pr-proxima,.prestamos-tabla .pr-cuotas{white-space:nowrap}
+.activos-estado.prestamo-pagado{background:var(--info-soft);color:var(--info)}
+.activos-estado.prestamo-cancelado{background:var(--surface-alt);color:var(--text-muted)}
+.activos-estado.cuota-vencida{background:var(--bad-soft);color:var(--bad)}
+.activos-estado.cuota-pagada{background:var(--good-soft);color:var(--good)}
+.activos-estado.cuota-pendiente{background:var(--surface-alt);color:var(--text)}
+@container (max-width:760px){
+  .prestamos-tabla .pr-proxima,.prestamos-tabla .pr-cuotas{white-space:normal}
+  .prestamos-tabla .ac-estado{grid-column:1 / -1}
+}
+/* plan de cuotas (detalle y formulario editable): tarjetas en pantallas angostas */
+.prestamo-plan-cont{container-type:inline-size}
+.prestamo-plan{width:100%;border-collapse:collapse;font-size:13.5px}
+.prestamo-plan th{text-align:left;font-size:12px;color:var(--text-muted);padding:4px 6px;border-bottom:1px solid var(--border)}
+.prestamo-plan td{padding:4px 6px;border-bottom:1px solid var(--border);vertical-align:middle}
+.prestamo-plan .num{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.prestamo-plan tfoot td{border-bottom:0;background:var(--surface-alt)}
+.prestamo-plan tr.cuota-vencida td{background:var(--bad-soft)}
+.prestamo-plan .pp-accion{text-align:right;white-space:nowrap}
+.prestamo-plan .pp-accion .btn{min-height:36px}
+.prestamo-plan-editable input{min-width:0;width:100%;min-height:36px;padding:4px 6px;font-size:14px}
+.prestamo-plan-editable input[type="number"]{text-align:right}
+.prestamo-plan-editable td:nth-child(2){min-width:9.5em}
+.prestamo-plan-aviso{margin:6px 0 0;font-weight:700;color:var(--good)}
+.prestamo-plan-aviso.mal{color:var(--bad)}
+@container (max-width:640px){
+  .prestamo-plan thead{display:none}
+  .prestamo-plan,.prestamo-plan tbody,.prestamo-plan tfoot{display:block}
+  .prestamo-plan tr{display:grid;grid-template-columns:1fr 1fr;gap:4px 12px;padding:10px 4px;border-bottom:1px solid var(--border)}
+  .prestamo-plan td{padding:0;border:0;text-align:left}
+  .prestamo-plan .num{text-align:left}
+  .prestamo-plan td[data-et]::before{content:attr(data-et);display:block;font-size:11px;text-transform:uppercase;color:var(--text-muted)}
+  .prestamo-plan .pp-num{grid-column:1 / -1;font-weight:800}
+  .prestamo-plan .pp-num::before{content:"Cuota ";font-weight:800}
+  .prestamo-plan .pp-accion{grid-column:1 / -1;text-align:left}
+  .prestamo-plan .pp-accion:empty{display:none}
+  .prestamo-plan .pp-accion .btn{width:100%;min-height:44px;justify-content:center}
+  .prestamo-plan tfoot td[colspan="2"]{grid-column:1 / -1}
+  .prestamo-plan-editable td:nth-child(2){min-width:0}
+}

@@ -6539,7 +6539,27 @@
     renderGastos();
     renderJornadas();
     renderStatsFinanzas();
+    sumarCategoriasGastosDeLaBase();
     return true;
+  }
+  // categorías de gastos que la base ya tiene (tabla categorias_gastos; p. ej. "Mantenimiento" y
+  // "Gastos financieros", que usan los gastos que crean el mantenimiento de activos y el pago de
+  // cuotas): se SUMAN a la lista del selector si faltan; nunca se quita ninguna
+  let categoriasGastosBaseLeidas = false;
+  async function sumarCategoriasGastosDeLaBase() {
+    if (categoriasGastosBaseLeidas) return;
+    try {
+      const { data, error } = await window.supabaseClient.from('categorias_gastos').select('nombre');
+      if (error) throw error;
+      categoriasGastosBaseLeidas = true;
+      const faltan = [...new Set((data || []).map(f => String(f.nombre || '').trim()).filter(Boolean))]
+        .filter(n => !categoriasGastos.some(c => c.toLowerCase() === n.toLowerCase()));
+      if (!faltan.length) return;
+      categoriasGastos = categoriasGastos.concat(faltan).sort((a, b) => a.localeCompare(b));
+      saveCategoriasGastos();
+    } catch (err) {
+      console.warn('No se pudieron leer las categorías de gastos de la base:', (err && err.message) || err);
+    }
   }
 
   async function crearGastoEnSupabase(id, data) {
@@ -11058,6 +11078,9 @@
       return { pedidos: listaPedidos, pagos };
     },
     sincronizarPedidos() { return sincronizarPedidosDesdeSupabase(); },
+    // Activos (mantenimiento) y Préstamos (pago de cuotas): la base crea o anula un gasto; se vuelve
+    // a leer Finanzas › Gastos (solo administrador)
+    async sincronizarGastos() { if (rolActual() !== 'administrador') return false; return sincronizarGastosDesdeSupabase(); },
   };
 
   if (window.registrarInicioSincronizacion) window.registrarInicioSincronizacion(iniciarSincronizacionConSupabase);

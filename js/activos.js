@@ -11,9 +11,18 @@
 //      tabla por año calendario, y depreciación de un mes dado (para Finanzas más adelante; no se
 //      usa todavía).
 //    Se calcula con precisión completa; se redondea solo al mostrar.
-//  - Pantalla: resumen (solo activos en uso), lista con filtros/orden (tarjetas en pantallas
-//    angostas), agregar/editar, detalle con tabla por año y acciones (baja, venta, reactivar,
-//    papelera), papelera (restaurar, eliminar definitivo), imprimir A4 y exportar CSV.
+//    Un activo FUERA DE USO sigue depreciándose (solo la baja y la venta lo detienen).
+//  - Pantalla: resumen (activos vigentes: en uso y fuera de uso), lista con filtros/orden
+//    (tarjetas en pantallas angostas), agregar/editar, detalle con tabla por año y acciones (fuera
+//    de uso, volver a uso, baja, venta, reactivar, papelera; las que cambian el estado piden un
+//    motivo, que queda en motivo_estado), papelera (restaurar, eliminar definitivo), imprimir A4 y
+//    exportar CSV.
+//  - Mantenimiento por activo (tabla activos_mantenimientos): historial, registrar (RPC
+//    registrar_mantenimiento: si tiene costo, la base crea el gasto "Mantenimiento") y anular
+//    (RPC anular_mantenimiento: anula también su gasto). "Costo total de tenerlo" = precio de compra
+//    + mantenimientos no anulados. El próximo mantenimiento (7 días o vencido) va a la campana 🔔.
+//  - El préstamo de un equipo (js/prestamos.js) se muestra en su detalle, de solo lectura.
+//  Todo se lee una vez al entrar el administrador (para la campana) y al abrir la pestaña.
 // =========================================================
 (function () {
   'use strict';
@@ -86,7 +95,7 @@
     return {
       precio, residual, base, cuota, totalMeses, corte, meses, acumulada, valorLibros, totalmente, fin,
       porcentaje: base > 0 ? (acumulada / base) * 100 : (totalMeses > 0 ? 100 : 0),
-      sigueDepreciando: a.estado === 'en_uso' && !totalmente && totalMeses > 0,
+      sigueDepreciando: (a.estado === 'en_uso' || a.estado === 'fuera_de_uso') && !totalmente && totalMeses > 0,
       resultadoVenta, tabla,
     };
   }
@@ -116,10 +125,18 @@
     ['Instalaciones', 8], ['Edificaciones', 40], ['Herramientas', 4], ['Otros', 5],
   ];
   const vidaSugerida = cat => (CATEGORIAS.find(c => c[0] === cat) || [null, 5])[1];
-  const ESTADOS = { en_uso: 'En uso', totalmente: 'Totalmente depreciado', dado_de_baja: 'Dado de baja', vendido: 'Vendido' };
+  const ESTADOS = { en_uso: 'En uso', totalmente: 'Totalmente depreciado', fuera_de_uso: 'Fuera de uso', dado_de_baja: 'Dado de baja', vendido: 'Vendido' };
   const estadoDe = (a, r) => (a.estado === 'en_uso' ? (r.totalmente ? 'totalmente' : 'en_uso') : a.estado);
+  const vigente = a => a.estado === 'en_uso' || a.estado === 'fuera_de_uso'; // suman en los totales y se deprecian
+  const desdeDe = a => a.estado_desde || a.fecha_baja || null; // fecha del estado actual
+  const letras = t => (String(t || '').match(/\p{L}/gu) || []).length;
   const textoError = err => {
     const t = String((err && err.message) || err || '');
+    if (/activos_motivo_chk/i.test(t)) return 'Escribe el motivo (mínimo 3 letras).';
+    if (/activos_estado_desde_chk/i.test(t)) return 'La fecha no puede ser anterior a la compra.';
+    if (/activos_mantenimientos_descripcion_check/i.test(t)) return 'Escribe qué se hizo (mínimo 3 letras).';
+    if (/activos_mantenimientos_check/i.test(t)) return 'El próximo mantenimiento no puede ser anterior a la fecha del mantenimiento.';
+    if (/activos_mantenimientos_costo_check/i.test(t)) return 'El costo no puede ser negativo.';
     if (/check constraint|violates check/i.test(t)) return 'Revisa los datos: el precio no puede ser negativo, el valor residual no puede ser mayor que el precio y la vida útil tiene que ser mayor que 0 y de hasta 100 años.';
     if (/not-null|null value/i.test(t)) return 'Falta completar un dato obligatorio.';
     return window.kmTextoError ? window.kmTextoError(err) : t;
@@ -130,6 +147,8 @@
 
   let activos = [];   // sin los de la papelera
   let papelera = [];
+  let mantenimientos = []; // no anulados (deleted_at null), de todos los activos
+  let errorMant = '';
   let cargado = false, errorCarga = '';
   let filtro = { estado: '', categoria: '', texto: '' };
   let orden = { col: 'nombre', dir: 1 };
@@ -150,26 +169,45 @@
       <label class="activos-buscar">Buscar <input type="search" id="activosBuscar" placeholder="Nombre del activo" autocomplete="off"></label>
     </div>
     <div id="activosLista"></div>
-    <p class="field-note">Valores calculados por línea recta. Las vidas útiles son sugeridas: confírmalas con tu contador.</p>`;
+    <p class="field-note">Valores calculados por línea recta. Las vidas útiles son sugeridas: confírmalas con tu contador.</p>
+    <p class="field-note">Un activo fuera de uso sigue depreciándose hasta darlo de baja; confírmalo con tu contador.</p>`;
 
   // ---------------- datos ----------------
-  async function cargar() {
-    if (!esAdmin() || !sb()) return;
-    errorCarga = '';
-    try {
-      const { data, error } = await sb().from('activos').select('*').order('nombre');
-      if (error) throw error;
-      const filas = data || [];
-      activos = filas.filter(a => !a.deleted_at);
-      papelera = filas.filter(a => a.deleted_at);
-      cargado = true;
-    } catch (err) {
-      console.warn('Activos: no se pudo cargar', err);
-      errorCarga = textoError(err);
-    }
-    pintar();
-    if (vDetalle.abierta() && detalleId) pintarDetalle();
-    if (vPapelera.abierta()) pintarPapelera();
+  let cargando = null;
+  function cargar() {
+    if (!esAdmin() || !sb()) return Promise.resolve();
+    if (cargando) return cargando;
+    cargando = (async () => {
+      errorCarga = '';
+      const [ra, rm] = await Promise.all([
+        sb().from('activos').select('*').order('nombre').then(r => r, e => ({ error: e })),
+        sb().from('activos_mantenimientos').select('*').is('deleted_at', null).order('fecha', { ascending: false }).then(r => r, e => ({ error: e })),
+      ]);
+      if (!esAdmin()) return; // cambió la sesión mientras se leía
+      try {
+        if (ra.error) throw ra.error;
+        const filas = ra.data || [];
+        activos = filas.filter(a => !a.deleted_at);
+        papelera = filas.filter(a => a.deleted_at);
+        cargado = true;
+      } catch (err) {
+        console.warn('Activos: no se pudo cargar', err);
+        errorCarga = textoError(err);
+      }
+      if (rm.error) { console.warn('Activos: no se pudo leer el mantenimiento', rm.error); errorMant = textoError(rm.error); }
+      else { mantenimientos = rm.data || []; errorMant = ''; }
+    })().finally(() => { cargando = null; });
+    return cargando.then(() => {
+      pintar();
+      if (vDetalle.abierta() && detalleId) pintarDetalle();
+      if (vPapelera.abierta()) pintarPapelera();
+      avisarCambios();
+    });
+  }
+  // la campana y Préstamos (equipo vinculado) usan estos datos ya leídos
+  function avisarCambios() {
+    if (window.kmAprobaciones && window.kmAprobaciones.calcularAlertas) window.kmAprobaciones.calcularAlertas();
+    document.dispatchEvent(new CustomEvent('km:activos-cambiaron'));
   }
   async function guardar(id, campos) {
     const q = id ? sb().from('activos').update(campos).eq('id', id).select() : sb().from('activos').insert({ id: (crypto.randomUUID ? crypto.randomUUID() : undefined), ...campos }).select();
@@ -179,6 +217,10 @@
     await cargar();
     return data[0];
   }
+
+  // fecha y motivo del estado (fuera de uso, baja o venta), debajo de la etiqueta
+  const textoMotivo = a => (a.estado === 'en_uso' ? '' : [desdeDe(a) ? `desde el ${fecha(desdeDe(a))}` : '', a.motivo_estado || ''].filter(Boolean).join(': '));
+  const motivoCorto = a => { const t = textoMotivo(a); return t ? `<small class="activos-motivo">${esc(t)}</small>` : ''; };
 
   // ---------------- resumen, filtros y lista ----------------
   function filas() {
@@ -193,16 +235,18 @@
   }
   function pintar() {
     if (!esAdmin()) { vista.querySelector('#activosLista').innerHTML = ''; return; }
-    // resumen: solo activos en uso
-    const enUso = activos.filter(a => a.estado === 'en_uso').map(a => ({ a, r: calcular(a) }));
-    const suma = f => enUso.reduce((s, x) => s + f(x), 0);
+    // resumen: activos vigentes (en uso y fuera de uso: los dos siguen depreciándose)
+    const vigentes = activos.filter(vigente).map(a => ({ a, r: calcular(a) }));
+    const nFuera = vigentes.filter(x => x.a.estado === 'fuera_de_uso').length;
+    const suma = f => vigentes.reduce((s, x) => s + f(x), 0);
     $('activosResumen').innerHTML = [
-      ['Activos en uso', String(enUso.length)],
+      ['Activos en uso', String(vigentes.length - nFuera)],
+      ...(nFuera ? [['Fuera de uso', String(nFuera), 'Suman en los totales y siguen depreciándose']] : []),
       ['Valor de compra', money(suma(x => x.r.precio))],
       ['Depreciación acumulada', money(suma(x => x.r.acumulada))],
       ['Valor en libros', money(suma(x => x.r.valorLibros))],
       ['Depreciación mensual', money(suma(x => (x.r.sigueDepreciando ? x.r.cuota : 0)))],
-    ].map(([t, v]) => `<div class="activos-tarjeta"><span>${t}</span><b>${v}</b></div>`).join('');
+    ].map(([t, v, nota]) => `<div class="activos-tarjeta${nota ? ' activos-tarjeta-fuera' : ''}"><span>${t}</span><b>${v}</b>${nota ? `<small>${nota}</small>` : ''}</div>`).join('');
     const cont = $('activosLista');
     if (errorCarga) { cont.innerHTML = `<p class="empty-state">No se pudieron leer los activos: ${esc(errorCarga)}</p>`; return; }
     if (!cargado) { cont.innerHTML = '<p class="empty-state">Cargando…</p>'; return; }
@@ -219,7 +263,7 @@
         <td class="num ac-vida" data-et="Vida útil">${esc(num(a.vida_util_anios))} años</td>
         <td class="num ac-libros" data-et="En libros">${money(r.valorLibros)}</td>
         <td class="ac-pct"><span class="activos-barra" aria-hidden="true"><span style="width:${Math.min(100, r.porcentaje).toFixed(1)}%"></span></span> ${pct(r.porcentaje)}</td>
-        <td class="ac-estado"><span class="activos-estado ${e}">${ESTADOS[e]}</span></td>
+        <td class="ac-estado"><span class="activos-estado ${e}">${ESTADOS[e]}</span>${motivoCorto(a)}</td>
       </tr>`; }).join('')}
     </tbody><tfoot><tr><td colspan="3"><b>Total (${lista.length})</b></td><td class="num ac-precio" data-et="Precio"><b>${money(tot.precio)}</b></td><td class="ac-vida"></td><td class="num ac-libros" data-et="En libros"><b>${money(tot.libros)}</b></td><td colspan="2"></td></tr></tfoot></table>`;
   }
@@ -334,12 +378,13 @@
 
   // ---------------- detalle y acciones ----------------
   const vDetalle = window.kmVentanas.crear('activosModalDetalle', '🏷 Activo', '<div id="activosDetalle"></div>',
-    '<button type="button" class="btn btn-primary caja-btn-tactil" data-ventana-cerrar>Cerrar</button>', { grande: true, alCerrar: () => { accion = null; } });
+    '<button type="button" class="btn btn-primary caja-btn-tactil" data-ventana-cerrar>Cerrar</button>', { grande: true, alCerrar: () => { accion = null; anulandoMant = null; } });
   let detalleId = null;
-  let accion = null; // sub-formulario abierto: 'baja' | 'venta' | 'reactivar' | 'papelera'
+  let accion = null; // sub-formulario abierto: 'mant' | 'fuera' | 'volver' | 'baja' | 'venta' | 'reactivar' | 'papelera'
   function abrirDetalle(id) {
     detalleId = id;
     accion = null;
+    anulandoMant = null;
     pintarDetalle();
     vDetalle.abrir();
   }
@@ -352,9 +397,14 @@
     $('activosModalDetalleTitulo').textContent = `🏷 ${a.nombre}`;
     const fila = (t, v, clase) => `<div class="ci-fila ${clase || ''}"><span>${t}</span><b>${v}</b></div>`;
     const textos = [['Categoría', a.categoria], ['Ubicación', a.ubicacion], ['Proveedor', a.proveedor], ['Comprobante', a.comprobante], ['Descripción', a.descripcion], ['Notas', a.notas]].filter(x => x[1]);
-    const enUso = a.estado === 'en_uso';
+    const enUso = a.estado === 'en_uso', fuera = a.estado === 'fuera_de_uso';
+    const mants = mantenimientosDe(a.id);
+    const costoMant = mants.reduce((s, m) => s + num(m.costo), 0);
+    const prestamos = window.kmPrestamos && window.kmPrestamos.deActivo ? window.kmPrestamos.deActivo(a.id) : [];
     cont.innerHTML = `
-      <p><span class="activos-estado ${e}">${ESTADOS[e]}</span>${a.fecha_baja ? ` desde el ${fecha(a.fecha_baja)}` : ''}</p>
+      <p class="activos-estado-linea"><span class="activos-estado ${e}">${ESTADOS[e]}</span>${desdeDe(a) && !enUso ? ` desde el ${fecha(desdeDe(a))}` : ''}</p>
+      ${!enUso && a.motivo_estado ? `<p class="activos-motivo-detalle"><b>Motivo:</b> ${esc(a.motivo_estado)}</p>` : ''}
+      ${fuera ? '<p class="field-note">Fuera de uso: sigue sumando en los totales y depreciándose hasta darlo de baja.</p>' : ''}
       <div class="cierre activos-cifras">
         ${fila('Fecha de compra', fecha(a.fecha_compra))}
         ${fila('Precio', money(r.precio))}
@@ -371,19 +421,80 @@
       <h4 class="activos-subtitulo">Depreciación por año</h4>
       <table class="activos-anual"><thead><tr><th>Año</th><th class="num">Depreciación del año</th><th class="num">Acumulada al cierre</th><th class="num">Valor en libros</th></tr></thead>
         <tbody>${r.tabla.map(t => `<tr><td>${t.anio}</td><td class="num">${money(t.depreciacion)}</td><td class="num">${money(t.acumulada)}</td><td class="num">${money(t.valorLibros)}</td></tr>`).join('')}</tbody></table>
+      <h4 class="activos-subtitulo">Mantenimiento</h4>
+      <div class="cierre activos-cifras">
+        ${fila('Mantenimientos registrados', `${mants.length} · ${money(costoMant)}`, 'largo')}
+        ${fila('Costo total de tenerlo', money(r.precio + costoMant), 'fuerte')}
+      </div>
+      <p class="field-note">Costo total de tenerlo = precio de compra + mantenimientos. El mantenimiento con costo ya figura como gasto en Finanzas › Gastos (categoría Mantenimiento): no lo cargues otra vez.</p>
+      ${errorMant ? `<p class="empty-state">No se pudo leer el mantenimiento: ${esc(errorMant)}</p>` : mants.length ? `<div class="activos-mant-lista">${mants.map(m => mantHTML(m)).join('')}</div>` : '<p class="empty-state">Todavía no hay mantenimientos registrados.</p>'}
+      ${prestamos.length ? `<h4 class="activos-subtitulo">Préstamo asociado</h4>${prestamos.map(p => `<div class="cierre activos-cifras activos-prestamo">
+          ${fila('Acreedor', esc(p.acreedor), 'largo')}
+          ${fila('Estado', esc(p.estadoTexto))}
+          ${fila('Saldo de capital', money(p.saldo))}
+          ${fila('Próxima cuota', p.proxima ? `${fecha(p.proxima.vencimiento)} · ${money(p.proxima.total)}` : '—', 'largo')}
+        </div>`).join('')}<p class="field-note">Solo lectura: se administra en Finanzas › Préstamos y cuotas.</p>` : ''}
       <div class="activos-acciones">
         <button type="button" class="btn btn-ghost caja-btn-tactil" data-ac="editar">✎ Editar</button>
-        ${enUso ? '<button type="button" class="btn btn-ghost caja-btn-tactil" data-ac="baja">Dar de baja</button><button type="button" class="btn btn-ghost caja-btn-tactil" data-ac="venta">Registrar venta</button>'
+        ${enUso || fuera ? '<button type="button" class="btn btn-ghost caja-btn-tactil" data-ac="mant">🔧 Registrar mantenimiento</button>' : ''}
+        ${enUso ? '<button type="button" class="btn btn-ghost caja-btn-tactil" data-ac="fuera">Marcar fuera de uso</button>' : ''}
+        ${fuera ? '<button type="button" class="btn btn-ghost caja-btn-tactil" data-ac="volver">↺ Volver a uso</button>' : ''}
+        ${enUso || fuera ? '<button type="button" class="btn btn-ghost caja-btn-tactil" data-ac="baja">Dar de baja</button><button type="button" class="btn btn-ghost caja-btn-tactil" data-ac="venta">Registrar venta</button>'
           : '<button type="button" class="btn btn-ghost caja-btn-tactil" data-ac="reactivar">↺ Reactivar</button>'}
         <button type="button" class="btn btn-ghost caja-btn-tactil activos-peligro" data-ac="papelera">🗑 Enviar a la papelera</button>
       </div>
       <div class="activos-subform" id="activosSubform">${subformHTML(a, r)}</div>`;
   }
+  // mantenimientos no anulados de un activo, del más reciente al más antiguo
+  function mantenimientosDe(id) {
+    return mantenimientos.filter(m => m.activo_id === id && !m.deleted_at)
+      .sort((x, y) => String(y.fecha).localeCompare(String(x.fecha)) || String(y.created_at || '').localeCompare(String(x.created_at || '')));
+  }
+  let anulandoMant = null; // id con la confirmación de "Anular" abierta
+  function mantHTML(m) {
+    return `<article class="alerta-tarjeta activos-mant" data-mant="${esc(m.id)}">
+        <p><b>${fecha(m.fecha)}</b> · ${esc(m.descripcion)}</p>
+        <dl class="aprob-datos">
+          <div><dt>Costo</dt><dd>${money(m.costo)}</dd></div>
+          <div><dt>Proveedor</dt><dd>${esc(m.proveedor || '—')}</dd></div>
+          <div class="ancho"><dt>Próximo mantenimiento</dt><dd>${m.proximo_mantenimiento ? fecha(m.proximo_mantenimiento) : '—'}</dd></div>
+        </dl>
+        ${anulandoMant === m.id
+          ? `<p class="aprob-confirmar">¿Anular este mantenimiento?${num(m.costo) > 0 ? ` También se anula su gasto de ${money(m.costo)} en Finanzas.` : ''}</p>
+             <div class="aprob-botones"><button type="button" class="btn btn-ghost caja-btn-tactil" data-ac="mant-no">No</button><button type="button" class="btn btn-primary caja-btn-tactil activos-peligro-fondo" data-ac="mant-si" data-id="${esc(m.id)}">Sí, anular</button></div>`
+          : `<div class="aprob-botones"><button type="button" class="btn btn-ghost caja-btn-tactil activos-peligro" data-ac="mant-anular" data-id="${esc(m.id)}">Anular</button></div>`}
+      </article>`;
+  }
+  const campoMotivo = (id, ej) => `<label class="caja-label" for="${id}">Motivo *</label><input type="text" id="${id}" class="caja-input" maxlength="200" placeholder="${ej}">`;
   function subformHTML(a, r) {
+    if (accion === 'mant') return `
+      <h4>Registrar mantenimiento</h4>
+      <div class="activos-form-fila">
+        <div><label class="caja-label" for="amFecha">Fecha *</label><input type="date" id="amFecha" class="caja-input" value="${hoyLaPaz()}"></div>
+        <div><label class="caja-label" for="amCosto">Costo (Bs)</label><input type="number" id="amCosto" class="caja-input" min="0" step="any" inputmode="decimal" placeholder="0"></div>
+      </div>
+      <label class="caja-label" for="amDescripcion">Qué se hizo *</label><input type="text" id="amDescripcion" class="caja-input" maxlength="300" placeholder="Ej.: cambio de resistencia y limpieza">
+      <div class="activos-form-fila">
+        <div><label class="caja-label" for="amProveedor">Proveedor</label><input type="text" id="amProveedor" class="caja-input" maxlength="120"></div>
+        <div><label class="caja-label" for="amProximo">Próximo mantenimiento</label><input type="date" id="amProximo" class="caja-input"></div>
+      </div>
+      <p class="field-note">Si tiene costo, se registra solo como gasto en Finanzas › Gastos (categoría Mantenimiento).</p>
+      <p class="auth-error" id="amError" role="alert" hidden></p>
+      <div class="aprob-botones"><button type="button" class="btn btn-ghost caja-btn-tactil" data-ac="cancelar">Cancelar</button><button type="button" class="btn btn-primary caja-btn-tactil" data-ac="confirmar-mant">Guardar mantenimiento</button></div>`;
+    if (accion === 'fuera') return `
+      <h4>Marcar fuera de uso</h4>
+      <label class="caja-label" for="afuFecha">Desde *</label><input type="date" id="afuFecha" class="caja-input" value="${hoyLaPaz()}">
+      ${campoMotivo('afuMotivo', 'Ej.: en reparación, guardado en el depósito')}
+      <p class="field-note">Sigue sumando en los totales y depreciándose hasta darlo de baja.</p>
+      <p class="auth-error" id="afuError" role="alert" hidden></p>
+      <div class="aprob-botones"><button type="button" class="btn btn-ghost caja-btn-tactil" data-ac="cancelar">Cancelar</button><button type="button" class="btn btn-primary caja-btn-tactil" data-ac="confirmar-fuera">Confirmar</button></div>`;
+    if (accion === 'volver') return `
+      <p class="aprob-confirmar">¿Volver a usar «${esc(a.nombre)}»? Pasa a «En uso» y se borran la fecha y el motivo de «Fuera de uso».</p>
+      <div class="aprob-botones"><button type="button" class="btn btn-ghost caja-btn-tactil" data-ac="cancelar">No</button><button type="button" class="btn btn-primary caja-btn-tactil" data-ac="confirmar-volver">Sí, volver a uso</button></div>`;
     if (accion === 'baja') return `
       <h4>Dar de baja</h4>
       <label class="caja-label" for="abFecha">Fecha de baja</label><input type="date" id="abFecha" class="caja-input" value="${hoyLaPaz()}">
-      <label class="caja-label" for="abMotivo">Motivo</label><input type="text" id="abMotivo" class="caja-input" maxlength="200" placeholder="Ej.: se dañó y no tiene arreglo">
+      ${campoMotivo('abMotivo', 'Ej.: se dañó y no tiene arreglo')}
       <p class="field-note">Deja de depreciarse en esa fecha y ya no suma en los totales.</p>
       <p class="auth-error" id="abError" role="alert" hidden></p>
       <div class="aprob-botones"><button type="button" class="btn btn-ghost caja-btn-tactil" data-ac="cancelar">Cancelar</button><button type="button" class="btn btn-primary caja-btn-tactil" data-ac="confirmar-baja">Confirmar baja</button></div>`;
@@ -393,11 +504,12 @@
         <div><label class="caja-label" for="avFecha">Fecha de venta</label><input type="date" id="avFecha" class="caja-input" value="${hoyLaPaz()}"></div>
         <div><label class="caja-label" for="avPrecio">Precio de venta (Bs)</label><input type="number" id="avPrecio" class="caja-input" min="0" step="any" inputmode="decimal"></div>
       </div>
+      ${campoMotivo('avMotivo', 'Ej.: lo reemplazamos por uno nuevo')}
       <p class="activos-resultado" id="avResultado" role="status"></p>
       <p class="auth-error" id="avError" role="alert" hidden></p>
       <div class="aprob-botones"><button type="button" class="btn btn-ghost caja-btn-tactil" data-ac="cancelar">Cancelar</button><button type="button" class="btn btn-primary caja-btn-tactil" data-ac="confirmar-venta">Confirmar venta</button></div>`;
     if (accion === 'reactivar') return `
-      <p class="aprob-confirmar">¿Reactivar «${esc(a.nombre)}»? Vuelve a «En uso», se borran la fecha de baja${a.estado === 'vendido' ? ' y el precio de venta' : ''} y vuelve a sumar en los totales.</p>
+      <p class="aprob-confirmar">¿Reactivar «${esc(a.nombre)}»? Vuelve a «En uso», se borran la fecha de baja, el motivo${a.estado === 'vendido' ? ' y el precio de venta' : ''} y vuelve a sumar en los totales.</p>
       <div class="aprob-botones"><button type="button" class="btn btn-ghost caja-btn-tactil" data-ac="cancelar">No</button><button type="button" class="btn btn-primary caja-btn-tactil" data-ac="confirmar-reactivar">Sí, reactivar</button></div>`;
     if (accion === 'papelera') return `
       <p class="aprob-confirmar">¿Enviar «${esc(a.nombre)}» a la papelera? Deja de verse y de sumar; puedes restaurarlo desde «🗑 Papelera».</p>
@@ -433,6 +545,51 @@
       vDetalle.el.querySelectorAll('[data-ac]').forEach(b => { b.disabled = false; });
     }
   }
+  // la base crea o anula el gasto: Finanzas › Gastos se vuelve a leer
+  const refrescarGastos = () => { if (window.kmApp && window.kmApp.sincronizarGastos) window.kmApp.sincronizarGastos().catch(() => {}); };
+  const bloquear = si => vDetalle.el.querySelectorAll('[data-ac]').forEach(b => { b.disabled = si; });
+  async function guardarMantenimiento(a) {
+    if (ocupado) return;
+    const f = $('amFecha').value, desc = $('amDescripcion').value.trim(), costo = numeroDe('amCosto') ?? 0, prov = $('amProveedor').value.trim(), prox = $('amProximo').value;
+    if (!f) { error('amError', 'Elige la fecha del mantenimiento.'); $('amFecha').focus(); return; }
+    if (f > hoyLaPaz()) { error('amError', 'La fecha no puede ser posterior a hoy.'); $('amFecha').focus(); return; }
+    if (desc.length < 3 || letras(desc) < 3) { error('amError', 'Escribe qué se hizo (mínimo 3 letras).'); $('amDescripcion').focus(); return; }
+    if (!Number.isFinite(costo) || costo < 0) { error('amError', 'El costo no puede ser negativo.'); $('amCosto').focus(); return; }
+    if (prox && prox < f) { error('amError', 'El próximo mantenimiento no puede ser anterior a la fecha del mantenimiento.'); $('amProximo').focus(); return; }
+    ocupado = true;
+    bloquear(true);
+    try {
+      const { error: err } = await sb().rpc('registrar_mantenimiento', { p_activo: a.id, p_fecha: f, p_descripcion: desc, p_costo: costo, p_proveedor: prov || null, p_proximo: prox || null });
+      if (err) throw err;
+      accion = null;
+      aviso(costo > 0 ? `Mantenimiento registrado; gasto de ${money(costo)} en Finanzas` : 'Mantenimiento registrado');
+      refrescarGastos();
+      await cargar();
+    } catch (err) {
+      if ($('amError')) error('amError', `No se pudo guardar: ${textoError(err)}`); else aviso(`No se pudo guardar: ${textoError(err)}`);
+    } finally {
+      ocupado = false;
+      bloquear(false);
+    }
+  }
+  async function anularMantenimiento(id) {
+    if (ocupado) return;
+    ocupado = true;
+    bloquear(true);
+    try {
+      const { error: err } = await sb().rpc('anular_mantenimiento', { p_id: id });
+      if (err) throw err;
+      anulandoMant = null;
+      aviso('Mantenimiento anulado (y su gasto)');
+      refrescarGastos();
+      await cargar();
+    } catch (err) {
+      aviso(`No se pudo anular: ${textoError(err)}`);
+    } finally {
+      ocupado = false;
+      bloquear(false);
+    }
+  }
   vDetalle.el.addEventListener('input', e => { if (e.target.id === 'avPrecio' || e.target.id === 'avFecha') previaVenta(); });
   vDetalle.el.addEventListener('click', e => {
     const b = e.target.closest('[data-ac]');
@@ -441,21 +598,34 @@
     if (!a) return;
     const ac = b.dataset.ac;
     if (ac === 'editar') { abrirForm(a); return; }
-    if (['baja', 'venta', 'reactivar', 'papelera'].includes(ac)) { accion = accion === ac ? null : ac; $('activosSubform').innerHTML = subformHTML(a, calcular(a)); if (accion === 'venta') previaVenta(); const c = $('activosSubform').querySelector('input, button'); if (c) c.focus(); $('activosSubform').scrollIntoView({ block: 'nearest' }); return; }
+    if (['mant', 'fuera', 'volver', 'baja', 'venta', 'reactivar', 'papelera'].includes(ac)) { accion = accion === ac ? null : ac; $('activosSubform').innerHTML = subformHTML(a, calcular(a)); if (accion === 'venta') previaVenta(); const c = $('activosSubform').querySelector('input, button'); if (c) c.focus(); $('activosSubform').scrollIntoView({ block: 'nearest' }); return; }
     if (ac === 'cancelar') { accion = null; $('activosSubform').innerHTML = ''; return; }
-    if (ac === 'confirmar-baja') {
+    if (ac === 'mant-anular' || ac === 'mant-no') { anulandoMant = ac === 'mant-anular' ? b.dataset.id : null; pintarDetalle(); const s = anulandoMant && vDetalle.el.querySelector('[data-ac="mant-si"]'); if (s) { s.focus(); s.scrollIntoView({ block: 'nearest' }); } return; }
+    if (ac === 'mant-si') { anularMantenimiento(b.dataset.id); return; }
+    // historial en las notas: el motivo del estado se borra al volver a uso, la nota queda
+    const conNota = t => [a.notas, t].filter(Boolean).join('\n');
+    const fechaValida = (f, errId, que) => { if (!f || f < a.fecha_compra || f > hoyLaPaz()) { error(errId, `${que} tiene que estar entre la compra y hoy.`); return false; } return true; };
+    const motivoValido = (m, errId) => { if (letras(m) < 3) { error(errId, 'Escribe el motivo (mínimo 3 letras).'); $(errId.replace('Error', 'Motivo')).focus(); return false; } return true; };
+    if (ac === 'confirmar-mant') {
+      guardarMantenimiento(a);
+    } else if (ac === 'confirmar-fuera') {
+      const f = $('afuFecha').value, motivo = $('afuMotivo').value.trim();
+      if (!fechaValida(f, 'afuError', 'La fecha') || !motivoValido(motivo, 'afuError')) return;
+      cambiar(a.id, { estado: 'fuera_de_uso', estado_desde: f, motivo_estado: motivo, fecha_baja: null, precio_venta: null, notas: conNota(`Fuera de uso ${fecha(f)}: ${motivo}`) }, 'Activo marcado fuera de uso', 'afuError');
+    } else if (ac === 'confirmar-volver') {
+      cambiar(a.id, { estado: 'en_uso', estado_desde: null, motivo_estado: null, fecha_baja: null, precio_venta: null }, 'El activo volvió a uso');
+    } else if (ac === 'confirmar-baja') {
       const f = $('abFecha').value, motivo = $('abMotivo').value.trim();
-      if (!f || f < a.fecha_compra || f > hoyLaPaz()) { error('abError', 'La fecha de baja tiene que estar entre la compra y hoy.'); return; }
-      if ((motivo.match(/\p{L}/gu) || []).length < 3) { error('abError', 'Escribe el motivo (mínimo 3 letras).'); return; }
-      const notas = [a.notas, `Baja ${fecha(f)}: ${motivo}`].filter(Boolean).join('\n');
-      cambiar(a.id, { estado: 'dado_de_baja', fecha_baja: f, precio_venta: null, notas }, 'Activo dado de baja', 'abError');
+      if (!fechaValida(f, 'abError', 'La fecha de baja') || !motivoValido(motivo, 'abError')) return;
+      cambiar(a.id, { estado: 'dado_de_baja', fecha_baja: f, estado_desde: f, motivo_estado: motivo, precio_venta: null, notas: conNota(`Baja ${fecha(f)}: ${motivo}`) }, 'Activo dado de baja', 'abError');
     } else if (ac === 'confirmar-venta') {
-      const f = $('avFecha').value, p = numeroDe('avPrecio');
-      if (!f || f < a.fecha_compra || f > hoyLaPaz()) { error('avError', 'La fecha de venta tiene que estar entre la compra y hoy.'); return; }
+      const f = $('avFecha').value, p = numeroDe('avPrecio'), motivo = $('avMotivo').value.trim();
+      if (!fechaValida(f, 'avError', 'La fecha de venta')) return;
       if (p === null || !Number.isFinite(p) || p < 0) { error('avError', 'Escribe el precio de venta: 0 o más.'); return; }
-      cambiar(a.id, { estado: 'vendido', fecha_baja: f, precio_venta: p }, 'Venta registrada', 'avError');
+      if (!motivoValido(motivo, 'avError')) return;
+      cambiar(a.id, { estado: 'vendido', fecha_baja: f, estado_desde: f, precio_venta: p, motivo_estado: motivo, notas: conNota(`Venta ${fecha(f)} por ${money(p)}: ${motivo}`) }, 'Venta registrada', 'avError');
     } else if (ac === 'confirmar-reactivar') {
-      cambiar(a.id, { estado: 'en_uso', fecha_baja: null, precio_venta: null }, 'Activo reactivado');
+      cambiar(a.id, { estado: 'en_uso', fecha_baja: null, precio_venta: null, estado_desde: null, motivo_estado: null }, 'Activo reactivado');
     } else if (ac === 'confirmar-papelera') {
       cambiar(a.id, { deleted_at: new Date().toISOString() }, 'Activo enviado a la papelera');
     }
@@ -511,9 +681,9 @@
     const cuerpo = `<div class="cierre" style="max-width:none;font-size:9pt">
         <div class="ci-cab">${esc(negocio)}<br><span>ACTIVOS FIJOS · Fecha de corte ${fecha(corte)}</span></div>
         <table class="ci-tabla"><thead><tr><th>Nombre</th><th>Categoría</th><th>Compra</th><th class="n">Precio</th><th class="n">Vida</th><th class="n">Acumulada</th><th class="n">En libros</th><th class="n">%</th><th>Estado</th></tr></thead>
-          <tbody>${lista.map(({ a, r }) => `<tr><td>${esc(a.nombre)}</td><td>${esc(a.categoria || '')}</td><td>${fecha(a.fecha_compra)}</td><td class="n">${money(r.precio)}</td><td class="n">${esc(num(a.vida_util_anios))} a</td><td class="n">${money(r.acumulada)}</td><td class="n">${money(r.valorLibros)}</td><td class="n">${pct(r.porcentaje)}</td><td>${ESTADOS[estadoDe(a, r)]}</td></tr>`).join('')}
+          <tbody>${lista.map(({ a, r }) => `<tr><td>${esc(a.nombre)}</td><td>${esc(a.categoria || '')}</td><td>${fecha(a.fecha_compra)}</td><td class="n">${money(r.precio)}</td><td class="n">${esc(num(a.vida_util_anios))} a</td><td class="n">${money(r.acumulada)}</td><td class="n">${money(r.valorLibros)}</td><td class="n">${pct(r.porcentaje)}</td><td>${ESTADOS[estadoDe(a, r)]}${textoMotivo(a) ? `<br><small>${esc(textoMotivo(a))}</small>` : ''}</td></tr>`).join('')}
             <tr><td colspan="3"><b>Total (${lista.length})</b></td><td class="n"><b>${money(tot.precio)}</b></td><td></td><td class="n"><b>${money(tot.acum)}</b></td><td class="n"><b>${money(tot.libros)}</b></td><td colspan="2"></td></tr></tbody></table>
-        <p class="ci-nada">Valores calculados por línea recta; las vidas útiles son sugeridas, confírmalas con tu contador. No es un documento tributario.</p>
+        <p class="ci-nada">Valores calculados por línea recta; las vidas útiles son sugeridas, confírmalas con tu contador. Un activo fuera de uso sigue depreciándose hasta darlo de baja. No es un documento tributario.</p>
       </div>`;
     window.kmCaja.imprimirHoja(`Activos fijos ${fecha(corte)}`, cuerpo, 'a4');
   }
@@ -521,8 +691,8 @@
     const lista = filas();
     const c = v => { const s = String(v ?? ''); return /[",\n;]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
     const r2 = n => (Math.round(n * 100) / 100).toFixed(2);
-    const filasCSV = [['Nombre', 'Categoría', 'Fecha de compra', 'Precio', 'Valor residual', 'Vida útil (años)', 'Cuota mensual', 'Meses depreciados', 'Depreciación acumulada', 'Valor en libros', '% depreciado', 'Estado', 'Fecha de baja', 'Precio de venta', 'Ubicación', 'Proveedor', 'Comprobante']]
-      .concat(lista.map(({ a, r }) => [a.nombre, a.categoria, fecha(a.fecha_compra), r2(r.precio), r2(r.residual), num(a.vida_util_anios), r2(r.cuota), r.meses, r2(r.acumulada), r2(r.valorLibros), r2(r.porcentaje), ESTADOS[estadoDe(a, r)], a.fecha_baja ? fecha(a.fecha_baja) : '', a.precio_venta ?? '', a.ubicacion || '', a.proveedor || '', a.comprobante || '']));
+    const filasCSV = [['Nombre', 'Categoría', 'Fecha de compra', 'Precio', 'Valor residual', 'Vida útil (años)', 'Cuota mensual', 'Meses depreciados', 'Depreciación acumulada', 'Valor en libros', '% depreciado', 'Estado', 'Fecha de baja', 'Precio de venta', 'Ubicación', 'Proveedor', 'Comprobante', 'Estado desde', 'Motivo del estado', 'Mantenimientos (Bs)', 'Costo total de tenerlo']]
+      .concat(lista.map(({ a, r }) => { const cm = mantenimientosDe(a.id).reduce((s, m) => s + num(m.costo), 0); return [a.nombre, a.categoria, fecha(a.fecha_compra), r2(r.precio), r2(r.residual), num(a.vida_util_anios), r2(r.cuota), r.meses, r2(r.acumulada), r2(r.valorLibros), r2(r.porcentaje), ESTADOS[estadoDe(a, r)], a.fecha_baja ? fecha(a.fecha_baja) : '', a.precio_venta ?? '', a.ubicacion || '', a.proveedor || '', a.comprobante || '', a.estado !== 'en_uso' && desdeDe(a) ? fecha(desdeDe(a)) : '', a.estado !== 'en_uso' ? a.motivo_estado || '' : '', r2(cm), r2(r.precio + cm)]; }));
     const csv = '﻿' + filasCSV.map(f => f.map(c).join(',')).join('\r\n');
     const nombre = `activos-${hoyLaPaz()}.csv`.replace(/[^A-Za-z0-9.-]/g, '-');
     const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }));
@@ -537,20 +707,45 @@
   $('activosCSV').addEventListener('click', exportarCSV);
 
   // ---------------- arranque ----------------
-  // se lee cada vez que el administrador abre la pestaña; nunca para otros roles
+  // se lee una vez al entrar el administrador (campana y Préstamos) y cada vez que abre la
+  // pestaña; nunca para otros roles
   const tab = document.querySelector('.tab-btn[data-view="activos"]');
   if (tab) tab.addEventListener('click', () => { if (esAdmin()) { pintar(); cargar(); } });
   document.addEventListener('km:rol', () => {
-    activos = []; papelera = []; cargado = false; errorCarga = '';
+    activos = []; papelera = []; mantenimientos = []; cargado = false; errorCarga = ''; errorMant = '';
     [vForm, vDetalle, vPapelera].forEach(v => { v.el.hidden = true; });
     pintar();
-    if (esAdmin() && vista.classList.contains('active')) cargar();
+    avisarCambios();
+    if (esAdmin()) cargar();
   });
+  // el detalle muestra el préstamo del equipo: se redibuja cuando cambian los préstamos
+  document.addEventListener('km:prestamos-cambiaron', () => { if (vDetalle.abierta() && detalleId && accion === null) pintarDetalle(); });
+
+  // mantenimiento próximo (dentro de 7 días) o vencido, de activos vigentes: el próximo de su
+  // ÚLTIMO mantenimiento (uno más nuevo sin fecha de próximo lo reemplaza)
+  function mantenimientosPorVencer() {
+    if (!esAdmin()) return [];
+    const hoy = hoyLaPaz(), limite = (() => { const p = partes(hoy); const d = new Date(Date.UTC(p.y, p.m - 1, p.d + 7)); return iso(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate()); })();
+    return activos.filter(vigente).map(a => {
+      const ultimo = mantenimientosDe(a.id)[0];
+      const prox = ultimo && ultimo.proximo_mantenimiento;
+      return prox && prox <= limite ? { id: a.id, nombre: a.nombre, fecha: prox, vencido: prox < hoy, hoy: prox === hoy } : null;
+    }).filter(Boolean).sort((x, y) => x.fecha.localeCompare(y.fecha));
+  }
 
   window.kmActivos = {
     cargar,
     // para el respaldo de Data (Exportar): los activos tal como están en la base (solo administrador)
     paraRespaldo: () => (esAdmin() ? activos.concat(papelera).map(a => ({ ...a })) : []),
+    // Préstamos: lista de equipos para vincular y nombre de uno (vivos, sin la papelera)
+    lista: () => (esAdmin() ? activos.map(a => ({ id: a.id, nombre: a.nombre, estado: a.estado })).sort((x, y) => String(x.nombre).localeCompare(String(y.nombre))) : []),
+    nombre: id => { const a = activos.concat(papelera).find(x => x.id === id); return a ? a.nombre : ''; },
+    mantenimientosPorVencer,
+    abrir: id => {
+      const ir = () => { if (activos.some(a => a.id === id)) abrirDetalle(id); };
+      if (tab && !vista.classList.contains('active')) tab.click();
+      if (cargado) ir(); else cargar().then(ir);
+    },
   };
   pintar();
 })();

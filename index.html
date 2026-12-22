@@ -393,6 +393,7 @@
       <button class="subtab-btn" data-subview="gastos">🧾 Gastos</button>
       <button class="subtab-btn" data-subview="capital">🏦 Capital</button>
       <button class="subtab-btn" data-subview="rentabilidad">📈 Rentabilidad</button>
+      <button class="subtab-btn" data-subview="prestamos">💳 Préstamos y cuotas</button>
     </nav>
 
     <div id="subview-resumen" class="subview active">
@@ -511,6 +512,9 @@
         <p class="empty-state" id="emptyRentabilidad" hidden>No hay pedidos en este rango de fechas.</p>
       </div>
     </div>
+
+    <!-- Préstamos y cuotas (solo administrador; contenido en js/prestamos.js) -->
+    <div id="subview-prestamos" class="subview"></div>
   </section>
 
   <!-- ================= COMPRAS ================= -->
@@ -1720,6 +1724,7 @@
 <script src="js/usuarios.js"></script>
 <script src="js/produccion.js"></script>
 <script src="js/activos.js"></script>
+<script src="js/prestamos.js"></script>
 <script src="js/planes.js"></script>
 <script src="js/pestanas.js"></script>
 </body>
