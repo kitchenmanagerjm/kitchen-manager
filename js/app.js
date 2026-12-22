@@ -364,13 +364,13 @@
   // ---------------- toast ----------------
   const toastEl = document.getElementById('toast');
   let toastTimer = null;
-  function showToast(msg) {
+  function showToast(msg, ms) {
     // rechazo de permisos de la base: un mensaje claro, nunca el texto técnico
     if (/No tienes permiso para hacer esto/.test(String(msg)) || (window.kmTextoTecnicoDePermiso && window.kmTextoTecnicoDePermiso(msg))) msg = 'No tienes permiso para hacer esto.';
     toastEl.textContent = msg;
     toastEl.hidden = false;
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => { toastEl.hidden = true; }, 2600);
+    toastTimer = setTimeout(() => { toastEl.hidden = true; }, ms || 2600);
   }
 
   // ---------------- modal helpers ----------------
@@ -6562,6 +6562,16 @@
     }
   }
 
+  // Gasto creado por el pago de una cuota o por un mantenimiento (js/prestamos.js, js/activos.js): la
+  // base no deja editarlo, borrarlo ni restaurarlo y responde con un mensaje que se muestra TAL CUAL
+  // (sin el prefijo de "No se pudo…") y por más tiempo, porque dice qué hacer en su lugar.
+  const esGastoVinculado = err => /anula esa cuota o ese mantenimiento/i.test(String((err && err.message) || err || ''));
+  function avisoGastoVinculado(err) {
+    if (!esGastoVinculado(err)) return false;
+    showToast(String((err && err.message) || err), 7000);
+    return true;
+  }
+
   async function crearGastoEnSupabase(id, data) {
     const { error } = await window.supabaseClient.from('gastos').insert({
       id,
@@ -7713,6 +7723,7 @@
         closeModal('modalGasto');
       }
     } catch (err) {
+      if (avisoGastoVinculado(err)) return; // rechazo previsto de la base: solo su mensaje
       console.error(err);
       showToast(`No se pudo guardar en Supabase (sigue sin aplicarse localmente): ${kmTextoError(err)}`);
     } finally {
@@ -7728,6 +7739,7 @@
       try {
         await marcarGastoEliminadoEnSupabase(id);
       } catch (err) {
+        if (avisoGastoVinculado(err)) return; // rechazo previsto de la base: solo su mensaje
         console.error(err);
         showToast(`No se pudo eliminar en Supabase (sigue sin aplicarse localmente): ${kmTextoError(err)}`);
         return;
@@ -10570,6 +10582,7 @@
       try {
         await cfg.alRestaurar(entry.item);
       } catch (err) {
+        if (avisoGastoVinculado(err)) return; // rechazo previsto de la base: solo su mensaje
         console.error(err);
         showToast(`No se pudo restaurar en Supabase (sigue en la Papelera): ${kmTextoError(err)}`);
         return;
@@ -10608,6 +10621,7 @@
       try {
         await cfg.alEliminarDefinitivo(entry.item);
       } catch (err) {
+        if (avisoGastoVinculado(err)) return; // rechazo previsto de la base: solo su mensaje
         console.error(err);
         showToast(`No se pudo eliminar definitivamente en Supabase (sigue en la Papelera): ${kmTextoError(err)}`);
         return;
