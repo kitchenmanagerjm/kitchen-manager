@@ -1059,6 +1059,14 @@ body:not([data-rol="administrador"]) #mermasDetalle,
 body:not([data-rol="administrador"]) #configStockAuto,
 body:not([data-rol="administrador"]) #stockAutoConfirmar,
 body:not([data-rol="administrador"]) #cocinaSinStock,
+body:not([data-rol="administrador"]) #subtabsHorarios [data-horview="personas"],
+body:not([data-rol="administrador"]) #subtabsHorarios [data-horview="horas"],
+body:not([data-rol="administrador"]) #horview-personas,
+body:not([data-rol="administrador"]) #horview-horas,
+body:not([data-rol="administrador"]) #view-horarios [data-hor-admin],
+body:not([data-rol="administrador"]) #view-horarios .hor-agregar,
+body:not([data-rol="administrador"]) #horariosTurno,
+body:not([data-rol="administrador"]) #horariosPersona,
 body:not([data-rol="administrador"]) .prod-modal{display:none!important}
 /* reactivar un pedido anulado: solo el administrador */
 body:not([data-rol="administrador"]) [data-reactivar-pedido]{display:none!important}
@@ -2464,3 +2472,77 @@ body.modo-tablet .caja-leche-btn,body.modo-tablet .caja-leche-una{min-height:44p
 .cocina-sin-stock li span{overflow-wrap:anywhere}
 .cocina-sin-stock li small{color:var(--text-muted);white-space:nowrap}
 .stock-auto-texto{margin:0;font-size:15px;line-height:1.5}
+
+/* =========================================================
+   HORARIOS DEL PERSONAL (js/horarios.js; todos los roles ven la semana, solo el administrador edita)
+   Pantalla ancha: grilla personas × días. Angosta (contenedor < 700 px): lista por día.
+   ========================================================= */
+.hor-subview{display:none}
+.hor-subview.active{display:block}
+#subtabsHorarios .subtab-btn{min-height:44px;font-size:15px}
+#subtabsHorarios .subtab-btn[hidden]{display:none}
+.hor-nav{flex-wrap:wrap;gap:8px 16px;align-items:center}
+.hor-semana-nav,.hor-semana-acciones{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.hor-semana-acciones [hidden]{display:none}
+.hor-semana-titulo{font-weight:700;font-size:16px;min-width:9em;text-align:center}
+#horEstado{margin:0 0 10px}
+.hor-semana{container-type:inline-size}
+.hor-grilla-caja{overflow-x:auto;border:1px solid var(--border);border-radius:12px;background:var(--surface)}
+.hor-grilla{width:100%;border-collapse:collapse;table-layout:fixed;font-size:14px}
+.hor-grilla th,.hor-grilla td{border-bottom:1px solid var(--border);border-right:1px solid var(--border);padding:6px;vertical-align:top;text-align:left}
+.hor-grilla thead th{font-weight:600;color:var(--text-muted);background:var(--surface-alt);text-align:center}
+.hor-grilla thead th b{color:var(--text);font-size:16px}
+.hor-grilla thead th:first-child,.hor-grilla tbody th,.hor-grilla tfoot th{width:9em;text-align:left;overflow-wrap:anywhere}
+.hor-grilla thead th:last-child,.hor-total{width:5em;text-align:right;font-weight:700;white-space:nowrap}
+.hor-grilla .hor-hoy{background:var(--accent-soft)}
+.hor-grilla thead th.hor-hoy small{display:block;color:var(--accent);font-weight:700}
+.hor-celda{min-height:52px}
+.hor-turno{display:flex;flex-direction:column;gap:1px;width:100%;margin:0 0 4px;padding:5px 6px;border-radius:8px;border:1px solid var(--border);background:var(--bg);color:var(--text);font:inherit;text-align:left;line-height:1.25}
+button.hor-turno{cursor:pointer;min-height:40px}
+button.hor-turno:hover{border-color:var(--accent)}
+.hor-turno-hora{font-weight:600;font-size:13px;overflow-wrap:anywhere}
+.hor-turno-det{font-size:11.5px;color:var(--text-muted);overflow-wrap:anywhere}
+.hor-agregar{display:block;width:100%;min-height:36px;border:1px dashed var(--border);border-radius:8px;background:transparent;color:var(--text-muted);font-size:18px;cursor:pointer}
+.hor-agregar:hover{border-color:var(--accent);color:var(--accent)}
+.hor-pie{font-size:12.5px;color:var(--text-muted);text-align:center}
+.hor-nadie{display:inline-block;padding:2px 8px;border-radius:999px;background:var(--warn-soft);color:var(--warn);font-weight:700}
+.hor-baja{color:var(--text-muted);font-weight:400}
+.hor-lista{display:none}
+.hor-dia-campo{max-width:320px;margin:0 0 10px}
+.hor-pie-lista{margin:0 0 8px;font-weight:600}
+.hor-item{padding:10px 12px;margin:0 0 8px;border:1px solid var(--border);border-radius:12px;background:var(--surface)}
+.hor-item h4{margin:0 0 6px;font-size:15px;overflow-wrap:anywhere}
+.hor-item-turnos{display:flex;flex-direction:column;gap:4px}
+.hor-item .hor-turno{margin:0}
+.hor-libre{color:var(--text-muted);font-size:14px}
+@container (max-width:700px){
+  .hor-grilla-caja{display:none}
+  .hor-lista{display:block}
+}
+.hor-mio{margin:0 0 14px;padding:12px 14px;border:1px solid var(--accent);border-radius:12px;background:var(--surface)}
+.hor-mio h3{margin:0 0 6px;font-size:16px}
+.hor-mio h3 small{color:var(--text-muted);font-weight:400}
+.hor-mio ul{list-style:none;margin:0;padding:0}
+.hor-mio li{padding:4px 0;border-bottom:1px solid var(--border)}
+.hor-mio li:last-child{border-bottom:0}
+.hor-mio li.hor-hoy{font-weight:700}
+.hor-ventana-quien{margin:0 0 10px;font-size:15px}
+.hor-campos{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin:0 0 10px}
+.hor-campos .caja-input,.hor-ventana .caja-input{min-height:44px;font-size:16px}
+.hor-repetir{margin:10px 0 0;padding:8px 10px;border:1px solid var(--border);border-radius:10px;display:flex;flex-wrap:wrap;gap:6px 14px}
+.hor-repetir legend{font-size:13.5px;font-weight:600;color:var(--text-muted)}
+.hor-repetir label{display:flex;align-items:center;gap:6px;min-height:36px;font-size:15px}
+.hor-repetir input{width:20px;height:20px}
+.hor-repetir .field-note{flex-basis:100%;margin:0}
+.hor-btn-eliminar{color:var(--bad);margin-right:auto}
+.hor-btn-eliminar[hidden]{display:none}
+.hor-texto{width:100%;font-family:inherit;font-size:14px}
+.hor-personas-caja,.hor-horas-caja{overflow-x:auto;container-type:inline-size}
+.hor-personas,.hor-horas{width:100%;border-collapse:collapse;font-size:14px}
+.hor-personas th,.hor-personas td,.hor-horas th,.hor-horas td{padding:8px;border-bottom:1px solid var(--border);text-align:left;vertical-align:top}
+.hor-horas td{text-align:right;white-space:nowrap}
+.hor-horas tfoot th,.hor-horas tfoot td{font-weight:700}
+.hor-personas tr.hor-de-baja{color:var(--text-muted)}
+.hor-acciones{display:flex;flex-wrap:wrap;gap:6px}
+.hor-horas-toolbar{align-items:flex-end;gap:10px}
+.hor-nota-fija{font-weight:600}

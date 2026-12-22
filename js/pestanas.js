@@ -14,7 +14,7 @@
   // se queda en su grupo (Operación / Administración) y dentro de él se ordena según esta lista.
   // Qué pestañas ve cada rol se decide en js/roles.js.
   const ORDEN_PESTANAS = [
-    'caja', 'pedidos', 'cocinahoy', 'calendario', 'clientes',                      // Operación
+    'caja', 'pedidos', 'cocinahoy', 'calendario', 'horarios', 'clientes',          // Operación
     'insumos', 'recetas', 'produccion', 'activos', 'compras', 'finanzas', 'usuarios', 'actividad', // Administración
   ];
   const posicion = b => { const i = ORDEN_PESTANAS.indexOf(b.dataset.view); return i < 0 ? 999 : i; };
