@@ -13,7 +13,9 @@
 //       (kmDepreciacion: fuera de uso sigue; baja y venta no) y utilidad. Sin impuestos.
 //  2) Comparación con el mes anterior (monto y %; verde si mejora, rojo si empeora).
 //  3) Flujo de caja: entradas por forma de cobro; salidas = gastos + capital de cuotas pagadas +
-//     compras de activos con fecha de compra en el mes; aportes y retiros de capital.
+//     compras de activos con fecha de compra en el mes (un equipo comprado con préstamo vinculado,
+//     no borrado, cuenta solo por precio − monto financiado: el resto sale con las cuotas); aportes
+//     y retiros de capital.
 //  4) Detalle al tocar una línea (ventas por día, gastos de una categoría, intereses, cuotas).
 //  5) Gráfico simple (SVG) de ventas y gastos de 6 meses. 6) Descargar CSV.
 //  No se escriben montos ni clientes en la consola. Fechas en hora de La Paz.
@@ -92,12 +94,14 @@
   async function leer(ym) {
     const errores = {};
     const ini6 = primerDia(sumarMes(ym, -5)), ini2 = primerDia(sumarMes(ym, -1)), fin = ultimoDia(ym);
-    const [pagos, gastos, capital, cuotas, activos] = await Promise.all([
+    const [pagos, gastos, capital, cuotas, activos, prestamos] = await Promise.all([
       seguro('pagos', () => todas(() => sb().from('pedido_pagos').select('id,pedido_id,monto,forma,fecha,anulado').gte('fecha', ini6).lte('fecha', fin).eq('anulado', false).order('fecha')), errores),
       seguro('gastos', () => todas(() => sb().from('gastos').select('id,fecha,categoria,concepto,monto').gte('fecha', ini6).lte('fecha', fin).is('deleted_at', null).order('fecha')), errores),
       seguro('capital', () => todas(() => sb().from('capital_movimientos').select('id,tipo,fecha,monto,notas').gte('fecha', ini2).lte('fecha', fin).is('deleted_at', null).order('fecha')), errores),
       seguro('cuotas', () => todas(() => sb().from('prestamo_cuotas').select('id,prestamo_id,numero,capital,interes,otros,pagada_fecha').eq('estado', 'pagada').gte('pagada_fecha', ini2).lte('pagada_fecha', fin).order('pagada_fecha')), errores),
       seguro('activos', () => todas(() => sb().from('activos').select('id,nombre,fecha_compra,precio,valor_residual,vida_util_anios,estado,fecha_baja,deleted_at').order('nombre')), errores),
+      // préstamos con equipo vinculado: esa parte de la compra sale después, con las cuotas
+      seguro('prestamos', () => todas(() => sb().from('prestamos').select('id,activo_id,monto,deleted_at').not('activo_id', 'is', null)), errores),
     ]);
     // pedidos de esos pagos (para saber si están anulados) y, del mes y el anterior, sus ítems y costos
     const idsPedidos = [...new Set((pagos || []).map(p => p.pedido_id))];
@@ -107,7 +111,7 @@
     const items = idsDos.length ? await seguro('items', () => porIds('pedido_items', 'id,pedido_id,cantidad,precio_unitario', 'pedido_id', idsDos), errores) : [];
     const idsItems = (items || []).map(i => i.id).filter(Boolean);
     const costos = idsItems.length ? await seguro('costos', () => porIds('pedido_items_costos', 'item_id,costo_unitario,incompleto', 'item_id', idsItems), errores) : [];
-    return { ym, pagos, gastos, capital, cuotas, activos, pedidos, vivos, items, costos, errores };
+    return { ym, pagos, gastos, capital, cuotas, activos, prestamos, pedidos, vivos, items, costos, errores };
   }
 
   // ---------------- cálculo de un mes con lo leído ----------------
@@ -159,8 +163,11 @@
     r.gastosTotal = gastos.reduce((s, g) => s + num(g.monto), 0);
     r.cuotasLista = (d.cuotas || []).filter(c => enMes(c.pagada_fecha, ym));
     r.capitalCuotas = r.cuotasLista.reduce((s, c) => s + num(c.capital), 0);
-    r.comprasLista = activos.filter(a => enMes(a.fecha_compra, ym));
-    r.compras = r.comprasLista.reduce((s, a) => s + num(a.precio), 0);
+    // compra de un equipo: sale de la caja lo que no se financió con préstamos vinculados (no borrados);
+    // si no se pudieron leer los préstamos, el precio completo
+    const financiado = id => (d.prestamos || []).filter(p => p.activo_id === id && !p.deleted_at).reduce((s, p) => s + num(p.monto), 0);
+    r.comprasLista = activos.filter(a => enMes(a.fecha_compra, ym)).map(a => { const f = financiado(a.id); return { ...a, financiado: f, salida: Math.max(0, num(a.precio) - f) }; });
+    r.compras = r.comprasLista.reduce((s, a) => s + a.salida, 0);
     r.salidas = r.gastosTotal + r.capitalCuotas + r.compras;
     r.capitalLeido = !!d.capital;
     const caps = (d.capital || []).filter(m => enMes(m.fecha, ym));
@@ -202,7 +209,7 @@
     if (!esAdmin()) { cuerpo.innerHTML = ''; avisos.innerHTML = ''; return; }
     if (estado === 'cargando' || !datos) { avisos.innerHTML = ''; cuerpo.innerHTML = '<p class="empty-state">Cargando…</p>'; return; }
     const r = calcular(datos, mes), a = calcular(datos, sumarMes(mes, -1));
-    const NOMBRES = { pagos: 'los cobros', pedidos: 'los pedidos', items: 'los ítems vendidos', costos: 'los costos de lo vendido', gastos: 'los gastos', capital: 'los movimientos de capital', cuotas: 'las cuotas de préstamos', activos: 'los activos' };
+    const NOMBRES = { pagos: 'los cobros', pedidos: 'los pedidos', items: 'los ítems vendidos', costos: 'los costos de lo vendido', gastos: 'los gastos', capital: 'los movimientos de capital', cuotas: 'las cuotas de préstamos', activos: 'los activos', prestamos: 'los préstamos (las compras de activos van por su precio completo)' };
     const errs = Object.entries(datos.errores).filter(([k]) => k !== 'capital');
     avisos.innerHTML = errs.map(([k, t]) => `<p class="informe-aviso informe-aviso-error" role="alert">No se pudieron leer ${NOMBRES[k] || k}: ${esc(t)}. Lo que depende de eso no está en el informe.</p>`).join('')
       + (r.incompletos ? `<p class="informe-aviso informe-aviso-costo" role="status">⚠ Costo incompleto en ${r.incompletos} ítem${r.incompletos === 1 ? '' : 's'}: el costo real puede ser mayor.</p>` : '');
@@ -312,7 +319,10 @@
         + '<p class="field-note">El capital sale de la caja pero no es gasto; los intereses y cargos ya están en Gastos (Gastos financieros).</p>' : vacio('No se pagaron cuotas este mes.');
     } else if (clave === 'compras') {
       titulo = `Compras de activos · ${nombreMes(mes)}`;
-      html = r.comprasLista.length ? tablaDetalle([{ t: 'Fecha' }, { t: 'Activo' }, { t: 'Precio', num: true }], r.comprasLista.map(a => [fecha(a.fecha_compra), esc(a.nombre), money(a.precio)]), ['<b>Total</b>', '', `<b>${money(r.compras)}</b>`]) + '<p class="field-note">Si también cargaste esa compra como gasto, figura dos veces en las salidas.</p>' : vacio('No hay activos comprados este mes.');
+      html = r.comprasLista.length ? tablaDetalle([{ t: 'Fecha' }, { t: 'Activo' }, { t: 'Precio', num: true }, { t: 'Salió de caja', num: true }],
+          r.comprasLista.map(a => [fecha(a.fecha_compra), esc(a.nombre) + (a.financiado > 0 ? `<small class="activos-motivo">financiado con préstamo: ${money(a.financiado)}</small>` : ''), money(a.precio), `<b>${money(a.salida)}</b>`]),
+          ['<b>Total</b>', '', `<b>${money(r.comprasLista.reduce((s, a) => s + num(a.precio), 0))}</b>`, `<b>${money(r.compras)}</b>`])
+        + '<p class="field-note">Los equipos comprados con préstamo cuentan solo por lo que pagaste al comprar; el resto sale con las cuotas. Si también cargaste la compra como gasto, figura dos veces.</p>' : vacio('No hay activos comprados este mes.');
     } else if (clave === 'capital') {
       titulo = `Aportes y retiros de capital · ${nombreMes(mes)}`;
       html = r.capitalLista.length ? tablaDetalle([{ t: 'Fecha' }, { t: 'Tipo' }, { t: 'Nota' }, { t: 'Monto', num: true }], r.capitalLista.map(m => [fecha(m.fecha), m.tipo === 'aporte' ? 'Aporte' : 'Retiro', esc(m.notas || ''), money(m.monto)])) : vacio('No hay aportes ni retiros este mes.');
